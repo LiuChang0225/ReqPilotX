@@ -5,6 +5,14 @@ Object.assign(copy.zh, { activityMODEL: 'Agent 正在处理', activityTOOLS: '�
 Object.assign(copy.en, { activityMODEL: 'Agent is processing', activityTOOLS: 'Executing tools', activityRETRY: 'Request failed; waiting to retry', activityTURN_ENDED: 'Turn ended; results still require review', activityFAILED: 'Turn failed; inspect the conversation', activityBLOCKED: 'Waiting for a blocked conversation', activityINTERRUPTED: 'Execution interrupted', activityIDLE: 'Conversation is idle', activityUNOBSERVED: 'Execution status is unconfirmed', progressUnavailable: 'Execution status is unavailable', progressSteps: 'Model step', progressTools: 'Tool calls', progressRetries: 'Retries', progressToolFailures: 'Tool errors' });
 Object.assign(copy.zh, { reconnectTask: '核对并重新连接原任务', reconnectAccepted: '已核对并连接到原任务；可继续同一会话。', stopTurn: '停止本轮', continueTask: '继续同一任务', controlBusy: '正在提交控制请求…', stopAccepted: '已请求停止当前 Pair 会话轮次；请核对持久化成果。', continueAccepted: '已提交到原 Pair 会话；继续执行和成果仍需核对。' });
 Object.assign(copy.en, { reconnectTask: 'Verify and reconnect this task', reconnectAccepted: 'Verified and reconnected the original task. You can continue this session.', stopTurn: 'Stop current turn', continueTask: 'Continue this task', controlBusy: 'Submitting control request…', stopAccepted: 'Asked Pair to stop this turn; review the saved result.', continueAccepted: 'Submitted to the original Pair session; verify continuation and saved work.' });
+Object.assign(copy.zh, { restoringTask: '正在找回已提交的原任务…', restoreUnavailable: '暂时无法确认原任务，正在重试读取；已保存的请求仍保留。' });
+Object.assign(copy.en, { restoringTask: 'Restoring the original submitted task…', restoreUnavailable: 'Could not confirm the original task. Retrying recovery; the saved request is retained.' });
+function acceptedTaskReceipt(value, applicationId, intent) {
+  return Boolean(intent?.commandId && value?.schema === 'reqpilot-pair-launch/v1' && value.status === 'ACCEPTED'
+    && value.applicationId === applicationId && ['commandId', 'projectId', 'documentId', 'sourceSha256'].every(key => value[key] === intent[key])
+    && typeof value.sessionId === 'string' && value.sessionId.trim() && typeof value.workspaceId === 'string' && value.workspaceId.trim()
+    && /^plugin-[a-f0-9]{32}$/.test(value.workRef || ''));
+}
 const pairWorkOperations = Object.freeze({ save_feedback: 'results.feedback', confirm_map: 'results.confirm_map',
   save_engineer_response: 'results.engineer_responses', save_delivery_version: 'results.save_version' });
 function makeReadonlyHost(origin, onSelectionChange, applicationId, writes = false) {
@@ -53,6 +61,7 @@ function Catalog({ config, t, openSession }) {
   const [creating, setCreating] = React.useState(false), [name, setName] = React.useState(''), [customer, setCustomer] = React.useState('');
   const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(''), [works, setWorks] = React.useState([]), [selection, setSelection] = React.useState(null);
   const [goal, setGoal] = React.useState(''), [confirmMap, setConfirmMap] = React.useState(false), [launch, setLaunch] = React.useState(null), [launching, setLaunching] = React.useState(false);
+  const [taskError, setTaskError] = React.useState(''), [recoveryNote, setRecoveryNote] = React.useState('');
   const attempt = React.useRef(null);
   const entryBusy = React.useRef(false);
   const documentLoading = React.useRef(false);
@@ -94,17 +103,17 @@ function Catalog({ config, t, openSession }) {
         documentId: document?.project_id === projectId ? document.id : !document && documentLoading.current && prior?.projectId === projectId ? prior.documentId || '' : '' })); } catch {}
   }, [viewKey, projectId, document]);
   const intentKey = document ? 'reqpilotx:intent:' + config.applicationId + ':' + projectId + ':' + document.id + ':' + document.source_sha256 : null;
+  const activeIntent = React.useRef(intentKey); activeIntent.current = intentKey;
   React.useEffect(() => {
-    attempt.current = null; setLaunch(null); setGoal(''); setConfirmMap(false);
-    if (!intentKey) return; let live = true;
+    attempt.current = null; setLaunch(null); setGoal(''); setConfirmMap(false); setLaunching(false); setTaskError(''); setRecoveryNote('');
+    if (!intentKey) return;
     try {
       const prior = JSON.parse(localStorage.getItem(intentKey));
-      if (prior?.commandId && typeof prior.goal === 'string') {
+      if (typeof prior?.commandId === 'string' && prior.commandId && typeof prior.goal === 'string'
+        && prior.projectId === projectId && prior.documentId === document.id && prior.sourceSha256 === document.source_sha256) {
         attempt.current = prior; setGoal(prior.goal); setConfirmMap(prior.requireMapConfirmation === true);
-        fetch(PREFIX + '/tasks/' + prior.commandId).then(r => r.ok ? r.json() : null).then(value => { if (live && value) setLaunch(value); }).catch(() => { if (live) setError(t('unavailable')); });
       }
     } catch {}
-    return () => { live = false; };
   }, [intentKey]);
   React.useEffect(() => {
     setWorks([]); setSelection(null); if (!document) return; let live = true;
@@ -112,8 +121,29 @@ function Catalog({ config, t, openSession }) {
     void refresh(); const timer = setInterval(refresh, 5000);
     return () => { live = false; clearInterval(timer); };
   }, [document, projectId, request]);
-  const bound = launch?.applicationId === config.applicationId && launch.projectId === projectId
-    && launch.documentId === document?.id && launch.sourceSha256 === document?.source_sha256 ? launch : null;
+  const bound = acceptedTaskReceipt(launch, config.applicationId, { commandId: attempt.current?.commandId,
+    projectId, documentId: document?.id, sourceSha256: document?.source_sha256 }) ? launch : null;
+  React.useEffect(() => {
+    const prior = attempt.current;
+    setRecoveryNote('');
+    if (!intentKey || launching || bound || !prior || prior.goal !== goal || (prior.requireMapConfirmation === true) !== confirmMap) return;
+    let live = true, timer; const abort = new AbortController();
+    setRecoveryNote(t('restoringTask'));
+    async function recover() {
+      try {
+        const response = await fetch(PREFIX + '/tasks/' + encodeURIComponent(prior.commandId), { signal: abort.signal });
+        if (!response.ok) throw Error();
+        const value = await response.json();
+        if (!live) return;
+        if (!acceptedTaskReceipt(value, config.applicationId, prior)) throw Error();
+        setLaunch(value); setTaskError(''); setRecoveryNote('');
+        return;
+      } catch { if (live) setRecoveryNote(t('restoreUnavailable')); }
+      if (live) timer = setTimeout(recover, 3000);
+    }
+    void recover();
+    return () => { live = false; abort.abort(); clearTimeout(timer); };
+  }, [intentKey, launching, bound?.commandId, goal, confirmMap, t]);
   React.useEffect(() => {
     setExecution(null); setExecutionUnavailable(false); if (!bound?.commandId) return;
     let live = true, timer; const abort = new AbortController();
@@ -123,7 +153,7 @@ function Catalog({ config, t, openSession }) {
         if (!response.ok) throw Error();
         const value = await response.json();
         if (live) { setExecutionUnavailable(false);
-          const matches = value.applicationId === config.applicationId && value.sessionId === bound.sessionId
+          const matches = value.commandId === bound.commandId && value.applicationId === config.applicationId && value.sessionId === bound.sessionId
           && value.projectId === projectId && value.documentId === document.id && value.sourceSha256 === document.source_sha256
           && value.workRef === bound.workRef;
           setExecution(matches ? value.execution || null : null);
@@ -147,15 +177,18 @@ function Catalog({ config, t, openSession }) {
   }, [origin, config.applicationId, config.capabilities, bound, projectId, document, openSession, execution, t]);
   async function startTask(event) {
     event.preventDefault(); if (!document || launching || !goal.trim() || !config.capabilities['agent.start']) return;
-    setLaunching(true); setError('');
-    const payload = attempt.current && attempt.current.projectId === projectId && attempt.current.documentId === document.id && attempt.current.sourceSha256 === document.source_sha256 && attempt.current.goal === goal && attempt.current.requireMapConfirmation === confirmMap ? attempt.current
+    const scope = intentKey;
+    setLaunching(true); setTaskError('');
+    const payload = attempt.current && attempt.current.projectId === projectId && attempt.current.documentId === document.id && attempt.current.sourceSha256 === document.source_sha256 && attempt.current.goal === goal && (attempt.current.requireMapConfirmation === true) === confirmMap ? attempt.current
       : { commandId: crypto.randomUUID(), projectId, documentId: document.id, sourceSha256: document.source_sha256, goal, requireMapConfirmation: confirmMap };
     attempt.current = payload; try { localStorage.setItem(intentKey, JSON.stringify(payload)); } catch {}
     try {
       const response = await fetch(PREFIX + '/tasks/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       const value = await response.json(); if (!response.ok) throw Error(value.error || t('unavailable'));
-      setLaunch(value);
-    } catch (error) { setError(error.message || t('unavailable')); } finally { setLaunching(false); }
+      if (!acceptedTaskReceipt(value, config.applicationId, payload)) throw Error(t('unavailable'));
+      if (activeIntent.current === scope) setLaunch(value);
+    } catch (error) { if (activeIntent.current === scope) setTaskError(error.message || t('unavailable')); }
+    finally { if (activeIntent.current === scope) setLaunching(false); }
   }
   async function controlTask(action) {
     if (!bound || !execution?.connected || !execution.runId || controlling || !bound.controlCapabilities?.[action]
@@ -205,6 +238,8 @@ function Catalog({ config, t, openSession }) {
             h('label', null, t('goal'), h('textarea', { required: true, maxLength: 12000, value: goal, placeholder: t('goalHint'), disabled: launching, onChange: e => { setGoal(e.target.value); setLaunch(null); } })),
             h('label', null, h('input', { type: 'checkbox', checked: confirmMap, disabled: launching, onChange: e => setConfirmMap(e.target.checked) }), t('confirmMap')),
             h('button', { disabled: launching || !goal.trim() }, launching ? t('preparing') : t('startTask'))),
+          taskError && h('p', { role: 'alert' }, taskError),
+          recoveryNote && h('p', { role: 'status' }, recoveryNote),
           bound?.status === 'ACCEPTED' && h('div', { className: 'reqpilotx-pair-toolbar' }, h('p', { role: 'status' }, execution ? t('activity' + execution.activity) : executionUnavailable ? t('progressUnavailable') : t('accepted')), execution && h('span', null, t('progressSteps') + ' ' + execution.step + ' · ' + t('progressTools') + ' ' + execution.toolCalls + ' · ' + t('progressRetries') + ' ' + execution.retries + ' · ' + t('progressToolFailures') + ' ' + execution.toolFailures), h('button', { onClick: () => openSession(bound.sessionId) }, t('openTask'))),
           bound?.status === 'ACCEPTED' && execution?.connected && h('div', { className: 'reqpilotx-pair-toolbar' },
             config.capabilities['agent.reconnect'] && bound.controlCapabilities?.reconnect && ['SUCCEEDED', 'FAILED', 'INTERRUPTED', 'IDLE'].includes(execution.status) && h('button', { type: 'button', disabled: Boolean(controlling), onClick: () => void controlTask('reconnect') }, controlling ? t('controlBusy') : t('reconnectTask')),

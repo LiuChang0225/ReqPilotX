@@ -307,3 +307,36 @@ Host restart, PostgreSQL restart, target-platform employee UI, real providers an
 source semantics still require their own same-candidate evidence. Rebuild the
 Host, shared panel and Client together. The new Client rejects Host
 configurations missing `agent.reconnect` before displaying controls.
+
+## Recovering a saved task after a lost receipt
+
+The Client restores the saved launch intent for the selected application,
+project, document and source. A lost start acknowledgement or failed first
+receipt read is followed by read-only `GET /reqpilotx/tasks/{commandId}` retries
+every three seconds, with a visible recovery status. A matching accepted receipt
+restores the original Pair Session and its observed progress. Recovery does not
+post a start/control request, open a Session or submit a model prompt.
+
+Only receipts matching the application, command, project, document and source
+are adopted; accepted receipts must include the Session, workspace and work
+reference. An incomplete or mismatched receipt remains unconfirmed. Changing
+documents, editing a different task goal or unmounting cancels pending recovery
+and ignores late replies. An explicit retry of an unchanged saved request keeps
+its command identity, including older intents without the optional confirmation
+flag. Actual endpoint reconnect and task continuation remain separate explicit
+actions under the existing Host checks.
+
+Verify the current sources, then the matched built Client:
+
+```sh
+node --test integrations/pair/tests/task-recovery-ui.test.mjs
+npm run build:panel
+node integrations/pair/scripts/build.mjs
+PAIR_RECOVERY_BUILT=1 node --test integrations/pair/tests/task-recovery-ui.test.mjs
+```
+
+These tests mount the actual Client in the existing React 18 DOM fixture and
+exercise HTTP failures, lost acknowledgements, identity mismatch, pending
+acceptance, late replies, reload and changed service ports. They verify the
+Client recovery behavior; they do not claim installed Pair, employee-browser,
+real-provider, source-semantic or full product acceptance. See GitHub issue #11.
