@@ -1,7 +1,7 @@
 """Durable product orchestration for one SourceItem table scope.
 
 The job owns identity, recovery, publication, and public progress.  The concrete
-Codex transport is injected through ``SourceRequirementWindowExecutorPort`` so
+The configured transport is injected through ``SourceRequirementWindowExecutorPort`` so
 the queue contract does not become coupled to the development CLI runner.
 """
 
@@ -15,14 +15,14 @@ from typing import Any, Literal, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from reqpilotx_server.adapters.agents.codex_app_server.native_source_requirement_reference import (
+from reqpilotx_server.adapters.agents.source_requirement_receipts import (
     NativeSourceRequirementRunReceiptV1,
 )
-from reqpilotx_server.adapters.agents.codex_app_server.native_source_item_text_reference import (
+from reqpilotx_server.adapters.agents.source_item_text_receipts import (
     NativeSourceItemTextRunReceiptV1,
     SourceItemTextBatchCandidateV1,
 )
-from reqpilotx_server.adapters.agents.codex_app_server.native_source_item_text_windowed import (
+from reqpilotx_server.adapters.agents.source_item_text_windows import (
     source_item_text_request_set_sha256,
 )
 from reqpilotx_server.adapters.persistence.native_source_requirement_checkpoints import (
@@ -471,7 +471,7 @@ class SourceItemAgentRunReceiptV1(BaseModel):
     document_map_artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     model_id: str
     runner_version: str = "1.0.0"
-    transport_kind: Literal["CODEX_APP_SERVER_JSON_STAGE"] = "CODEX_APP_SERVER_JSON_STAGE"
+    transport_kind: Literal["PROVIDER_JSON_STAGE", "CODEX_APP_SERVER_JSON_STAGE"] = "PROVIDER_JSON_STAGE"
     operation: Literal["CLASSIFICATION_REVISION", "IMAGE_SCOPE"]
     request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     candidate_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -496,10 +496,10 @@ class SourceItemDirectRunReceiptV1(BaseModel):
 
 
 class SourceItemNativeLoopRunReceiptV1(BaseModel):
-    """Actual retained App Server thread, distinct from disposable JSON stages."""
+    """Evidence from a retained document Agent turn."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal["source-item-native-loop-run-receipt/v1"] = "source-item-native-loop-run-receipt/v1"
-    transport_kind: Literal["CODEX_APP_SERVER_NATIVE_LOOP", "PROVIDER_TOOL_LOOP"] = "CODEX_APP_SERVER_NATIVE_LOOP"
+    transport_kind: Literal["CODEX_APP_SERVER_NATIVE_LOOP", "PROVIDER_TOOL_LOOP"] = "PROVIDER_TOOL_LOOP"
     source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     document_map_artifact_id: str
     document_map_artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -535,7 +535,7 @@ class SourceItemNativeLoopRunReceiptV1(BaseModel):
               or receipt.get("thread_retained") is not True
               or not re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("run_state_sha256") or ""))
               or not str(receipt.get("run_state_reference") or "").strip()
-              or (receipt.get("identity") or {}).get("provider") not in {"azure", "aliyun"}):
+              or (receipt.get("identity") or {}).get("provider") not in {"azure", "aliyun", "opencode-go"}):
             raise ValueError("Provider loop requires an immutable local run-state receipt")
         return self
 
@@ -660,7 +660,7 @@ def start_source_requirement_baseline(
             detail={
                 "code": "source_requirement_baseline_runtime_not_ready",
                 "message": (
-                    "Codex Agent runtime changed and must be requalified before "
+                    "Agent runtime configuration must be verified before "
                     "this table can be processed."
                 ),
                 "reason_code": readiness_reason,
@@ -747,7 +747,7 @@ def start_source_item_text_baseline(
             detail={
                 "code": "source_item_text_runtime_not_ready",
                 "message": (
-                    "Codex Agent runtime changed and must be requalified before "
+                    "Agent runtime configuration must be verified before "
                     "this direct-text batch can be processed."
                 ),
                 "reason_code": readiness_reason,
@@ -844,7 +844,7 @@ def start_source_item_scope_revision(
             detail={
                 "code": "source_item_scope_revision_runtime_not_ready",
                 "message": (
-                    "Codex Agent runtime changed and must be requalified before "
+                    "Agent runtime configuration must be verified before "
                     "this local SourceItem revision can run."
                 ),
                 "reason_code": readiness_reason,
@@ -3108,7 +3108,7 @@ def _current_scope_matches_payload(
 
 
 def _validated_checkpoint(value: Mapping[str, Any]):  # type: ignore[no-untyped-def]
-    from reqpilotx_server.adapters.agents.codex_app_server.native_source_requirement_windowed_reference import (
+    from reqpilotx_server.adapters.agents.source_requirement_windows import (
         NativeSourceRequirementWindowedCheckpointV1,
     )
 
@@ -3116,7 +3116,7 @@ def _validated_checkpoint(value: Mapping[str, Any]):  # type: ignore[no-untyped-
 
 
 def _validated_text_checkpoint(value: Mapping[str, Any]):  # type: ignore[no-untyped-def]
-    from reqpilotx_server.adapters.agents.codex_app_server.native_source_item_text_windowed import (
+    from reqpilotx_server.adapters.agents.source_item_text_windows import (
         NativeSourceItemTextWindowedCheckpointV1,
     )
 

@@ -151,15 +151,15 @@ class DesktopReferenceAgentExecutor(PortableAgentExecutor):
             raise ValueError("desktop reference profile has the wrong runner kind")
 
 
-class CodexAppServerProductAgentExecutor(PortableAgentExecutor):
+class ProviderProductAgentExecutor(PortableAgentExecutor):
     def __init__(self, kit: PortableAgentKit, driver: PortableAgentDriver) -> None:
-        super().__init__(kit, runner_profile_id="app-server-product", driver=driver)
-        if self._profile.runner_kind is not AgentRunnerKind.APP_SERVER_PRODUCT:
-            raise ValueError("App Server product profile has the wrong runner kind")
+        super().__init__(kit, runner_profile_id="provider-product", driver=driver)
+        if self._profile.runner_kind is not AgentRunnerKind.PROVIDER_PRODUCT:
+            raise ValueError("Provider product profile has the wrong runner kind")
 
 
 __all__ = [
-    "CodexAppServerProductAgentExecutor",
+    "ProviderProductAgentExecutor",
     "DesktopReferenceAgentExecutor",
     "PortableAgentDriver",
     "PortableAgentDriverResult",

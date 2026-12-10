@@ -1393,7 +1393,7 @@ class SourceRequirementBaselineTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(
             SourceRequirementBaselineError,
-            "SOURCE_ITEM_TEXT_COVERAGE_INCOMPLETE",
+            rf"SOURCE_ITEM_TEXT_COVERAGE_INCOMPLETE: .*content_id='incomplete-content'.*uncovered=\[{len(text) - 1},{len(text)}\)",
         ):
             validate_source_item_text_slice_candidate(request, candidate)
 

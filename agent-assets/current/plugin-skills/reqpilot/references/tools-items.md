@@ -6,15 +6,15 @@ Command details for this topic; [tool index](tools.md) provides the common entry
 
 At the typed `items_apply` / `task items` entry, initial `item_key` and `record_key` may be omitted or null: the program derives them from the resolved source ranges. Supplied keys stay unchanged; existing-scope revisions still preserve returned keys. This entry also accepts lowercase hyphenated reason codes and canonicalizes them to sorted, unique underscore codes. The lower-level compiler still consumes the fully bound form; use the typed entry to avoid assembling its internal metadata.
 
-Read the exact generated scope requests and the current schemas:
+Read the selected entries in the saved Map's `scope-requests.json`. Use `ItemDecisionsRequest.schema.json` for the candidate shape. In the app, call `reqpilot_run` with operation `schemas` and a fresh `output_dir`. In the CLI:
 
 ```bash
 python3 <plugin>/scripts/reqpilot.py schemas --output-dir runtime-data/run/schemas
 ```
 
-Create `reqpilot-item-decisions/v1` with `source_sha256`, `document_map_artifact_sha256`, `text_decisions` and `table_decisions`. Each text decision contains `scope_id`, `items`, `structure_only_spans` and optional `diagnostic_codes`. Each table decision contains `logical_table_scope_id`, `records`, `context_row_groups` and optional diagnostics. Item/record shapes come from the shared candidate schemas. Omit source/map/request transport hashes inside each scope; the adapter binds them to the selected immutable requests.
+Create `reqpilot-item-decisions/v1` with `text_decisions` and `table_decisions`. Save the candidate and call `compile-items` with the saved `map_dir`. Both binding hashes can be omitted when using the typed selectors. The program binds the actual Map and issues initial item keys. If using a pre-bound candidate, supply both exact hashes.
 
-Text items cite exact `content_id`, `start_offset`, `end_offset` with half-open Python character offsets. Table records cite existing `fragment_id` and half-open `row_start`/`row_end`. The compiler copies text/cells, preserves shared context and issues stable SRC and REQ. Pure source headings go in `structure_only_spans`, not duplicate SourceItems. Table headers go in `context_row_groups` with role HEADER. Meaningful notes, definitions, legends, introductions and other non-requirements still need SRC records; do not hide them in a context group instead of the ledger. Preserve their applicability/reference links to the complete test or technical object.
+Select a whole text record with `{"content_ref": 0}` using its index within the scope, or use the exact content ID. For a partial record, add a unique verbatim `quote` or unique `start` and `end_before` markers. Table records select a `fragment_ref` or `fragment_id` and half-open `row_start`/`row_end`. The compiler copies original text/cells and issues stable SRC and REQ identities. Use `retain_map_structure: true` for already identified titles and front matter. Put table headers in `context_row_groups` with role HEADER. Keep meaningful notes, definitions, legends and introductions as SRC records with their context links.
 
 `requirementness` is REQUIREMENT or NON_REQUIREMENT. Requirements use sorted unique `requirement_kinds` from FUNCTIONAL, QUALITY, CONSTRAINT, PROJECT, PROCESS and no `non_requirement_role`. Non-requirements have empty kinds and an explicit role from the schema. The first three kinds are under SYSTEM; PROJECT and PROCESS are independent categories. Confidence is a real number, and `decision_summary`/`reason_codes` describe the public source-grounded judgment. These do not replace verification. A label is not automatically a customer number; carry explicit source numbering through the delivery annotation contract when appropriate.
 

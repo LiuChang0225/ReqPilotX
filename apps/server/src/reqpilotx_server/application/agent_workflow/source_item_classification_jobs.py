@@ -39,8 +39,9 @@ from reqpilotx_server.application.agent_workflow.runner_output_schema import (
 from reqpilotx_server.application.errors import ApplicationError
 from reqpilotx_server.application.transport import ResponseSink
 from reqpilotx_server.ports.job_queue import DurableJob, JobExecutionContext, NonRetryableJobError
-from reqpilotx_server.adapters.agents.codex_app_server.json_stage_driver import (
-    LocalCodexAppServerJsonStageDriver,
+from reqpilotx_server.adapters.agents.provider_tool_loop import provider_loop_ready
+from reqpilotx_server.adapters.agents.provider_json_stage import (
+    ProviderJsonStage,
 )
 
 ROOT = development_path()
@@ -89,7 +90,8 @@ def _carry_review_feedback(project_id, document_id, previous, successor, consume
     for status, ids in (("CONSUMED", consumed), ("ACKNOWLEDGED", pending)):
         if ids:
             _carry_feedbacks_to_baseline(source_sha256=previous.source_sha256, from_baseline_artifact_id=previous.artifact_id,
-                to_baseline_artifact_id=successor.artifact_id, feedback_ids=tuple(sorted(ids)), status=status)
+                to_baseline_artifact_id=successor.artifact_id, feedback_ids=tuple(sorted(ids)), status=status,
+                document_map_artifact_sha256=successor.document_map_artifact_sha256)
 
 
 class ClassificationCandidateV1(BaseModel):
@@ -107,7 +109,7 @@ def start_source_item_classification_review(
 ):
     response.headers.update(_no_store_headers())
     container = _container()
-    if not container.settings.codex_bin or not container.settings.codex_home:
+    if not provider_loop_ready(container.settings):
         raise ApplicationError(status_code=503, detail="当前分类Agent执行器未配置，反馈可先保存。")
     current, bundle, _source_path, previews = _source_context(
         project_id, document_id, payload.source_item_ids
@@ -234,12 +236,7 @@ def run_durable_source_item_classification_review(
         + "\n"
         + (ROOT / "docs/需求提取/分类与验证关联规则V1.md").read_text()
     )
-    driver = LocalCodexAppServerJsonStageDriver(
-        codex_bin=container.settings.codex_bin,
-        codex_home=container.settings.codex_home,
-        repository_root=ROOT,
-        model_id=container.settings.agent_model_id,
-    )
+    driver = ProviderJsonStage(container.settings)
     packet = inputs["packet"]
     attempts = []
     revised = None
@@ -291,7 +288,7 @@ def run_durable_source_item_classification_review(
                         previous_artifact=baseline,
                         previous_validation_receipt=validation,
                         decisions=candidate.decisions,
-                        model_id=container.settings.agent_model_id,
+                        model_id=driver.model_id,
                         coordinator_role="APP_SERVER_WORKING_AGENT",
                     )
                 )

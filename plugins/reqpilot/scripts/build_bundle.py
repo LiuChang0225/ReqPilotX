@@ -273,7 +273,13 @@ def build(repo: Path, output: Path, *, extraction_only: bool = False, engine_whe
     agent_assets = asset_registry.release_asset_manifest(repo)
     asset_catalog = asset_registry.load_catalog(repo)
     skill_source = _asset_source(repo, asset_catalog, "current-portable-skills")
-    pdf_source = _asset_source(repo, asset_catalog, "vendor-pdf-26-905-11957")
+    pdf_groups = [group for group in asset_catalog["groups"]
+                  if group.get("classification") == "CURRENT"
+                  and group.get("asset_kind") == "VENDORED_PDF_SKILL_RELEASE"
+                  and group.get("bundle_root") == "capabilities/pdf"]
+    if len(pdf_groups) != 1:
+        raise ValueError("Exactly one current PDF capability must be declared")
+    pdf_source = _asset_source(repo, asset_catalog, pdf_groups[0]["id"])
     selection = select_core(repo, extraction_only=extraction_only)
     engine_manifest = None
     if engine_wheel is not None and extraction_only:

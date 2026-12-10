@@ -15,12 +15,6 @@ from .runtime_isolation import activate_test_runtime
 
 activate_test_runtime()
 
-from reqpilotx_server.adapters.agents.codex_app_server.lifecycle import (  # noqa: E402
-    LifecycleProbeError,
-)
-from reqpilotx_server.adapters.agents.codex_app_server.pdf_skill_canary import (  # noqa: E402
-    _copy_runtime_skills,
-)
 from reqpilotx_server.adapters.agents.portable_kit import (  # noqa: E402
     load_portable_agent_kit,
 )
@@ -57,7 +51,7 @@ class AgentAssetRegistryTests(unittest.TestCase):
         kit = load_portable_agent_kit(ROOT / "agent-kit")
         self.assertEqual(kit.lock.kit_version, "0.16.0")
         self.assertEqual(kit.lock.bundle_sha256,
-            "b07f2285b26400fce3e119f48b25b804b94c66feabe349441a6a3bb72506ffb9")
+            "52fb78fe791cf4dc2cba49e79eeb4911218f299df92bb558abb9f51a51334c68")
 
     def test_projection_tamper_missing_file_and_path_escape_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory(prefix="reqpilotx-agent-assets-") as raw:
@@ -222,48 +216,6 @@ class AgentAssetRegistryTests(unittest.TestCase):
                 asset_registry.assert_release_inputs_match_commit(repo, commit)
 
 
-class CompatibilitySkillConsumerTests(unittest.TestCase):
-    def test_runtime_skill_consumer_uses_registered_asset_root(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="reqpilotx-runtime-skills-") as raw:
-            workspace = Path(raw) / "workspace"
-            workspace.mkdir()
-            paths, manifest = _copy_runtime_skills(
-                SimpleNamespace(sterile_cwd=workspace),
-                repository_root=ROOT,
-            )
-            self.assertEqual(
-                set(paths),
-                {
-                    "reqpilotx-pdf-understanding",
-                    "reqpilotx-structure-tree-generation",
-                },
-            )
-            self.assertEqual(set(manifest), set(paths))
-            for path in paths.values():
-                self.assertTrue(path.is_file())
-                self.assertTrue(path.is_relative_to(workspace.resolve()))
-
-    def test_runtime_skill_consumer_rejects_missing_and_unsafe_names(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="reqpilotx-runtime-skills-") as raw:
-            root = Path(raw)
-            workspace = root / "workspace"
-            workspace.mkdir()
-            with self.assertRaisesRegex(
-                LifecycleProbeError, "PRODUCT_SKILL_SOURCE_MISSING"
-            ):
-                _copy_runtime_skills(
-                    SimpleNamespace(sterile_cwd=workspace),
-                    repository_root=root,
-                )
-
-            with self.assertRaisesRegex(
-                LifecycleProbeError, "PRODUCT_SKILL_NAME_INVALID"
-            ):
-                _copy_runtime_skills(
-                    SimpleNamespace(sterile_cwd=workspace),
-                    repository_root=ROOT,
-                    skill_names=("../escape",),
-                )
 
 
 if __name__ == "__main__":

@@ -1466,7 +1466,7 @@ export function RequirementMatrixWorkbench({
     }>
   >([]);
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
-  const [setTreePaneElement, matrixPaneWidth, treePaneRef] =
+  const [setTreePaneElement, matrixPaneWidth] =
     useMeasuredElementWidth<HTMLElement>();
   const treeScrollTopRef = useRef(scrollTop);
   const treeScrollUpdateFrameRef = useRef<number | null>(null);

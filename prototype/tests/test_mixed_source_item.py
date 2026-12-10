@@ -17,21 +17,21 @@ from openpyxl import load_workbook
 from app.application.agent_workflow import source_requirement_baseline as core
 from app.application.agent_workflow.source_item_delivery import build_delivery_snapshot, export_delivery_xlsx
 from app.application.agent_workflow import document_map_revision
-from app.adapters.agents.codex_app_server.native_source_requirement_windowed_reference import (
+from reqpilotx_server.adapters.agents.source_requirement_windows import (
     SourceRequirementBoundaryAgentCandidateV1, _compile_boundary_plan,
 )
-from app.adapters.agents.codex_app_server.native_source_item_text_windowed import (
+from reqpilotx_server.adapters.agents.source_item_text_windows import (
     SourceItemTextBoundaryAgentCandidateV1, SourceItemTextBoundaryAgentRecordV1,
     compile_source_item_text_boundary_plan,
 )
 from .test_source_requirement_baseline import _public_reference, _table_preview, _fragment, _candidate, _record
 from .test_source_requirement_jobs import _Context, _job, _current
 from app.adapters.storage.local_object_store import LocalObjectStore
-from app.adapters.agents.codex_app_server.native_source_requirement_reference import NativeSourceRequirementRunReceiptV1
-from app.adapters.agents.codex_app_server.native_source_item_text_reference import NativeSourceItemTextRunReceiptV1, SourceItemTextBatchCandidateV1
+from reqpilotx_server.adapters.agents.source_requirement_receipts import NativeSourceRequirementRunReceiptV1
+from reqpilotx_server.adapters.agents.source_item_text_receipts import NativeSourceItemTextRunReceiptV1, SourceItemTextBatchCandidateV1
 from app.application.agent_workflow.source_requirement_jobs import run_durable_source_requirement_baseline
-from app.adapters.agents.codex_app_server.native_source_item_text_windowed import source_item_text_request_set_sha256
-from app.adapters.agents.codex_app_server.source_item_text_executor import _validate_reserved_table_owned_spans
+from reqpilotx_server.adapters.agents.source_item_text_windows import source_item_text_request_set_sha256
+from reqpilotx_server.adapters.agents.source_item_text_executor import _validate_reserved_table_owned_spans
 from app.ports.source_requirement_window_executor import SourceRequirementWindowExecutionV1
 from app.ports.source_item_text_executor import SourceItemTextExecutionV1
 

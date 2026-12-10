@@ -1992,14 +1992,6 @@ def _best_native_text_owner(
     return min(candidates)[2]
 
 
-def _accepted_scope_owner_lookup(reference: dict[str, Any]) -> dict[str, str]:
-    return {
-        str(block.get("logical_table_scope_id") or ""): str(node.get("node_id") or "")
-        for node in reference.get("document_tree", {}).get("nodes", ())
-        for block in node.get("content_blocks", ())
-    }
-
-
 __all__ = [
     "NATIVE_STRUCTURE_ACCEPTED_BASELINE_SCHEMA_VERSION",
     "NativeStructureAcceptedBaselineV1",

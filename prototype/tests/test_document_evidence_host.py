@@ -24,7 +24,7 @@ from app.adapters.agents.document_evidence_host import (
     prepare_document_evidence,
 )
 from app.adapters.agents.portable_kit import load_portable_agent_kit
-from app.adapters.agents.codex_app_server.synthetic_pdf_fixture import (
+from tests.synthetic_pdf_fixture import (
     build_synthetic_pdf,
 )
 from app.application.agent_workflow.document_understanding import (

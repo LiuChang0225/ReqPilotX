@@ -12,7 +12,7 @@ Read this once for a new document. Start with the ordinary route; consult a spec
 
 ## Bounded reading and repair
 
-After PDF capture use the [reading workspace](tools-capture.md) when offered: establish an overview, read complete page Markdown/table context in semantic scopes, inspect original pixels, then revise the hypothesis if evidence disagrees. Reuse matching-source views. Contact sheets are navigation only; 2x pages may still require focused crops for formulas or nested small tables. `reading-packet` is optional data inspection, not the default whole-document reading method.
+Survey the current SourceIR using the host's compact source index. Batch exact authoring reads for related pages or source refs. Inspect original pages or crops where layout, tables, numbers or gaps affect a decision. Reuse matching-source observations and views, including page images saved during OCR. Use the [reading workspace](tools-capture.md) when a task needs several page layouts or full-page Markdown. Contact sheets are for navigation; small formulas or tables may need focused crops.
 
 For declared reference-parity runs, inspect every page in the declared scope at readable resolution and record actual checks. Selected method experiments and adaptive product reading have different scopes; never claim full-document visual coverage from representative pages. Parser candidates and risk flags cannot restrict access to other authorized evidence. Do not preload later-stage manuals.
 

@@ -47,7 +47,7 @@ class PortableAgentKitTests(unittest.TestCase):
             AGENT_EXTRACTION_STAGE_ORDER,
         )
         reference = kit.runner_profile("desktop-reference")
-        product = kit.runner_profile("app-server-product")
+        product = kit.runner_profile("provider-product")
         self.assertEqual(reference.model_id, product.model_id)
         self.assertEqual(reference.reasoning_effort, product.reasoning_effort)
         self.assertEqual(reference.skill_ids, product.skill_ids)
@@ -523,7 +523,7 @@ class PortableAgentKitTests(unittest.TestCase):
             product = materialize_agent_kit(
                 kit,
                 Path(raw) / "app-server",
-                runner_profile_id="app-server-product",
+                runner_profile_id="provider-product",
             )
 
             self.assertEqual(desktop.identity, product.identity)

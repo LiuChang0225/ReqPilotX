@@ -37,7 +37,7 @@ else:
 
 
 class NativeStructureBaselineJobTests(unittest.TestCase):
-    def test_worker_persists_private_artifact_and_enqueues_parent_job(self) -> None:
+    def test_worker_persists_private_artifact(self) -> None:
         fixture = NativeStructureAcceptedBaselineTests(methodName="runTest")
         fixture.setUp()
         compilation = fixture.compile()
@@ -85,10 +85,6 @@ class NativeStructureBaselineJobTests(unittest.TestCase):
                     "app.application.agent_workflow.native_structure_baseline_jobs.resolve_source_record_path",
                     return_value=source_path,
                 ),
-                patch(
-                    "app.application.agent_workflow.native_parent_provision_jobs.enqueue_native_parent_provision_recognition",
-                    return_value={"job_id": "job-parent", "status": "PENDING"},
-                ) as enqueue_parent,
             ):
                 result = run_durable_native_structure_baseline_acceptance(
                     _job(identity),
@@ -97,7 +93,7 @@ class NativeStructureBaselineJobTests(unittest.TestCase):
 
             self.assertEqual(result["status"], "ACCEPTED")
             self.assertEqual(result["baseline"], identity.model_dump(mode="json"))
-            self.assertEqual(result["parent_job"]["job_id"], "job-parent")
+            self.assertEqual(result["next_action"], "START_SOURCE_ITEMS")
             self.assertEqual(context.publication_count, 1)
             self.assertEqual(
                 [item["stage"] for item in context.progress],
@@ -113,7 +109,6 @@ class NativeStructureBaselineJobTests(unittest.TestCase):
                     stream.read()
                 )
             self.assertEqual(stored.identity, identity)
-            enqueue_parent.assert_called_once()
 
 
 class _Context(JobExecutionContext):

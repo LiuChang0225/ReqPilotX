@@ -3006,7 +3006,7 @@ describe("RequirementTreePanel recovery reason", () => {
         severity: "BLOCKING",
       },
     ];
-    enableCodexBaseline(workspace);
+    enableLocalCapture(workspace);
     const startExtraction = vi
       .spyOn(api, "startExtraction")
       .mockResolvedValue({ job_id: "runtime-refresh-job" });
@@ -3022,10 +3022,11 @@ describe("RequirementTreePanel recovery reason", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("正文需要视觉恢复")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "重新解析全文…" }));
-    await user.click(screen.getByRole("button", { name: "启动 Agent 原文基线" }));
+    await user.click(screen.getByRole("button", { name: "使用本地规则重新解析" }));
     expect(startExtraction).toHaveBeenCalledWith(
       "persist-project",
       "persist-document",
+      expect.objectContaining({ llm_provider: "none" }),
     );
   });
 
@@ -4992,14 +4993,14 @@ describe("RequirementTreePanel parsing diagnosis", () => {
     );
   });
 
-  it("opens whole-document rerun without a job and starts one explicit Codex baseline", async () => {
+  it("opens whole-document rerun without a job and starts one explicit local extraction", async () => {
     const user = userEvent.setup();
     const workspace = diagnosticWorkspaceValue();
     const runAction = vi.fn(
       async (_label: string, action: () => Promise<unknown>) => action(),
     );
     workspace.runAction = runAction as WorkspaceContextValue["runAction"];
-    enableCodexBaseline(workspace);
+    enableLocalCapture(workspace);
     vi.spyOn(api, "sourcePage").mockResolvedValue(diagnosticPagePayload());
     vi.spyOn(api, "parsingDiagnostics").mockResolvedValue(
       parsingRiskPayload({ severe: 0, blocking: 0 }),
@@ -5023,18 +5024,19 @@ describe("RequirementTreePanel parsing diagnosis", () => {
       screen.getByText(/系统目前只支持整份文档重新解析/),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "启动 Agent 原文基线" }));
+    await user.click(screen.getByRole("button", { name: "使用本地规则重新解析" }));
     await waitFor(() => expect(startExtraction).toHaveBeenCalledOnce());
     expect(startExtraction).toHaveBeenCalledWith(
       "persist-project",
       "persist-document",
+      expect.objectContaining({ llm_provider: "none" }),
     );
     expect(runAction).toHaveBeenCalledWith(
-      "Codex Agent 原文基线重新生成",
+      "本地规则重新生成",
       expect.any(Function),
       {
         refresh: "document",
-        successNotice: "Codex Agent 原文基线任务已提交，正在生成",
+        successNotice: "本地规则重新生成已提交，正在生成",
       },
     );
   });
@@ -5042,7 +5044,7 @@ describe("RequirementTreePanel parsing diagnosis", () => {
   it("starts the authorized whole-document fast OCR override from the recovery dialog", async () => {
     const user = userEvent.setup();
     const workspace = diagnosticWorkspaceValue();
-    enableCodexBaseline(workspace);
+    enableLocalCapture(workspace);
     workspace.runtimeCapabilities = [
       ...(workspace.runtimeCapabilities || []),
       {
@@ -5091,7 +5093,7 @@ describe("RequirementTreePanel parsing diagnosis", () => {
           complex_vision: null,
           auto_escalation: false,
         },
-        llm_provider: "codex",
+        llm_provider: "none",
         force_visual_pages: [],
       },
     );
@@ -5113,7 +5115,7 @@ describe("RequirementTreePanel parsing diagnosis", () => {
   it("keeps the current facts visible when an explicit whole-document rerun fails", async () => {
     const user = userEvent.setup();
     const workspace = diagnosticWorkspaceValue();
-    enableCodexBaseline(workspace);
+    enableLocalCapture(workspace);
     workspace.runAction = async (_label, action) => {
       try {
         return await action();
@@ -5137,7 +5139,7 @@ describe("RequirementTreePanel parsing diagnosis", () => {
 
     expect(await screen.findByText("本页完整解析文字")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "重新解析全文…" }));
-    await user.click(screen.getByRole("button", { name: "启动 Agent 原文基线" }));
+    await user.click(screen.getByRole("button", { name: "使用本地规则重新解析" }));
 
     expect(screen.getByText("生成新的全文解析结果")).toBeInTheDocument();
     expect(screen.getByText("本页完整解析文字")).toBeInTheDocument();
@@ -5319,7 +5321,7 @@ function diagnosticWorkspaceValue({
   return workspace;
 }
 
-function enableCodexBaseline(workspace: WorkspaceContextValue): void {
+function enableLocalCapture(workspace: WorkspaceContextValue): void {
   workspace.processingProfile = {
     schema_version: "project-processing-profile/v1",
     project_id: "persist-project",
@@ -5329,7 +5331,7 @@ function enableCodexBaseline(workspace: WorkspaceContextValue): void {
       complex_vision: null,
       auto_escalation: true,
     },
-    llm_provider: "codex",
+    llm_provider: "none",
     knowledge_backend: "none",
     revision: 0,
     canonical_sha256: "9".repeat(64),
@@ -5340,16 +5342,6 @@ function enableCodexBaseline(workspace: WorkspaceContextValue): void {
       category: "document_parser",
       provider: "local",
       label: "PyMuPDF",
-      state: "READY",
-      ready: true,
-      reason_code: "",
-      message: "",
-    },
-    {
-      capability_id: "codex.agent",
-      category: "llm",
-      provider: "codex",
-      label: "Codex Agent",
       state: "READY",
       ready: true,
       reason_code: "",
@@ -5706,7 +5698,6 @@ describe("RequirementTreePanel navigation continuity", () => {
       editable: false,
       reason: "structure_derivation_rerun_not_complete",
     });
-    const user = userEvent.setup();
 
     render(
       <WorkspaceProvider value={workspace}>
@@ -7173,7 +7164,6 @@ describe("RequirementTreePanel navigation continuity", () => {
 
     vi.stubGlobal("ResizeObserver", TestResizeObserver);
     vi.spyOn(api, "sourcePage").mockResolvedValue({});
-    const user = userEvent.setup();
     const value = navigationWorkspaceValue();
     value.route = { ...value.route, checkpoint: "list" };
     const currentWorkbench = value.structure?.structure_workbench as JsonRecord;

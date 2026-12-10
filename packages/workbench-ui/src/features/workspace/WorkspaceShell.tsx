@@ -6,6 +6,8 @@ import {
   type ViewedWork,
 } from "./documentWorkSelection";
 import {
+  lazy,
+  Suspense,
   type PropsWithChildren,
   useEffect,
   useRef,
@@ -17,10 +19,12 @@ import { cx } from "../../shared/lib/format";
 import { knowledgeGate } from "../../shared/runtime/processingCapabilities";
 import { Brand } from "../../shared/ui/Brand";
 import { Dialog } from "../../shared/ui/Dialog";
+import { LoadingBlock } from "../../shared/ui/Feedback";
 import { Icon, type IconName } from "../../shared/ui/Icon";
-import { SettingsPanel } from "../settings/SettingsPanel";
 import { useWorkspace } from "./WorkspaceContext";
 import type { WorkspaceTask } from "./route";
+
+const SettingsPanel = lazy(async () => ({ default: (await import("../settings/SettingsPanel")).SettingsPanel }));
 
 const primaryNavigation: Array<{
   task: WorkspaceTask;
@@ -109,7 +113,7 @@ export function WorkspaceShell({ children }: PropsWithChildren) {
     () => window.innerWidth < SIDEBAR_RAIL_BREAKPOINT,
   );
   const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsVisibility, setSettingsVisibility] = useState<"unopened" | "open" | "closed">("unopened");
   const sidebarRef = useRef<HTMLElement>(null);
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
   const requirementCount = workspace?.requirements?.length || 0;
@@ -386,7 +390,7 @@ export function WorkspaceShell({ children }: PropsWithChildren) {
               type="button"
               aria-label="管理员设置"
               title="管理员设置"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => setSettingsVisibility("open")}
             >
               <Icon name="settings" />
             </button>
@@ -415,10 +419,10 @@ export function WorkspaceShell({ children }: PropsWithChildren) {
       </section>
 
       <Dialog
-        open={settingsOpen}
+        open={settingsVisibility === "open"}
         title="管理员设置"
         className="settings-dialog"
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => setSettingsVisibility("closed")}
       >
         <header className="dialog-command-header">
           <div>
@@ -429,12 +433,14 @@ export function WorkspaceShell({ children }: PropsWithChildren) {
             className="icon-button"
             type="button"
             aria-label="关闭设置"
-            onClick={() => setSettingsOpen(false)}
+            onClick={() => setSettingsVisibility("closed")}
           >
             <Icon name="close" />
           </button>
         </header>
-        {route.reviewCase ? <p>当前入口用于核对已生成的原文候选；运行配置在常规项目入口管理。</p> : <SettingsPanel />}
+        {settingsVisibility !== "unopened" && (route.reviewCase
+          ? <p>当前入口用于核对已生成的原文候选；运行配置在常规项目入口管理。</p>
+          : <Suspense fallback={<LoadingBlock label="正在打开设置" />}><SettingsPanel /></Suspense>)}
       </Dialog>
     </div>
   );

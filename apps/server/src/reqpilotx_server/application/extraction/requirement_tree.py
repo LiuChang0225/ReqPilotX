@@ -4599,22 +4599,6 @@ def _is_toc_heading_text(text: str) -> bool:
     return normalized in {"目录", "contents", "tableofcontents"}
 
 
-def _toc_page_number(value: str) -> int | None:
-    value = value.strip().upper()
-    if value.isdigit():
-        return _positive_int(value)
-    roman_values = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
-    if not value or any(character not in roman_values for character in value):
-        return None
-    total = 0
-    previous = 0
-    for character in reversed(value):
-        current = roman_values[character]
-        total += -current if current < previous else current
-        previous = max(previous, current)
-    return total or None
-
-
 def _resolve_toc_target(
     entry: dict[str, Any],
     *,

@@ -30,7 +30,6 @@ import type {
   EntryClassificationResponse,
   EntryClassificationType,
   JsonRecord,
-  NativeParentProvisionStatusV1,
   NativeStructureBaselineStatusV1,
   SourceRequirementBaselineStatusV1,
   RequirementAtomizationScopeState,
@@ -144,6 +143,7 @@ import {
   type NativeStructureAdvancementState,
 } from "./NativeStructureReferenceDock";
 import { useDocumentAgent } from "../workspace/DocumentAgentContext";
+import { isActiveJobStatus } from "../workspace/documentWorkSummary";
 import { DocumentTaskHome } from "../workspace/DocumentTaskHome";
 import { SourceDocumentActions, startSourceDocumentGraph, sourceGraphJobActive, type SourceGraphJob, type SourceDocumentActivity } from "./SourceDocumentActions";
 import {
@@ -668,7 +668,7 @@ function extractionStageLabel(stage: string): string {
     agent_document_understanding: "识别文档结构与原文条目边界",
     scope_planning: "确定需求范围",
     batch_planning: "准备文档条款分析",
-    planned: "启动 Codex 文档分析",
+    planned: "启动文档分析",
     running: "分析文档条款",
     finalizing: "发布新的解析结果",
   };
@@ -2089,7 +2089,6 @@ function RequirementTreeOrganizePanel() {
     busyAction,
     refreshing,
     runAction,
-    refreshDocument,
     refreshExtraction,
     refreshStructure,
     refreshStructureOptimization,
@@ -2725,8 +2724,6 @@ function RequirementTreeOrganizePanel() {
     });
   const [nativeBaselineStatus, setNativeBaselineStatus] =
     useState<NativeStructureBaselineStatusV1 | null>(null);
-  const [nativeParentStatus, setNativeParentStatus] =
-    useState<NativeParentProvisionStatusV1 | null>(null);
   const [sourceRequirementStatus, setSourceRequirementStatus] =
     useState<SourceRequirementBaselineStatusV1 | null>(null);
   const [nativeAdvanceError, setNativeAdvanceError] = useState("");
@@ -2872,14 +2869,6 @@ function RequirementTreeOrganizePanel() {
     parsingDiagnostics.sourceSha256 === sourcePageSourceSha256 &&
     parsingDiagnostics.activeParseArtifactId === sourcePageSnapshotId,
   );
-  const parsingGatePassed = Boolean(
-    treeState === "READY" &&
-    !latestExtractionRunning &&
-    sourcePagesReady &&
-    parsingDiagnosticsCurrent &&
-    ["READY", "READY_WITH_RISKS"].includes(parsingDiagnostics.status) &&
-    parsingDiagnostics.hardBlockerCount === 0,
-  );
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -2902,6 +2891,8 @@ function RequirementTreeOrganizePanel() {
   const showSourceEvidenceLens = Boolean(
     activeCheckpoint === "structure" && sourceEvidenceOpen,
   );
+  const showDocumentTaskHome = Boolean(documentAgent && nativeReferenceLookupReady &&
+    !nativeStructureReferenceAvailable && !showSourceEvidenceLens);
   useEffect(() => {
     setSourceEvidenceOpen(rawRequestedCheckpoint === "diagnose");
   }, [rawRequestedCheckpoint, route.documentId, route.projectId]);
@@ -2924,7 +2915,6 @@ function RequirementTreeOrganizePanel() {
   useEffect(() => {
     if (!nativeStructureAdvancement.available) {
       setNativeBaselineStatus(null);
-      setNativeParentStatus(null);
       setNativeAdvanceError("");
       return;
     }
@@ -2932,26 +2922,14 @@ function RequirementTreeOrganizePanel() {
     let timer: number | null = null;
     const poll = async () => {
       try {
-        const [baseline, parent] = await Promise.all([
-          api.nativeStructureBaselineStatus(
-            route.projectId,
-            route.documentId,
-            controller.signal,
-          ),
-          api.nativeParentProvisionStatus(
-            route.projectId,
-            route.documentId,
-            controller.signal,
-          ),
-        ]);
+        const baseline = await api.nativeStructureBaselineStatus(
+          route.projectId, route.documentId, controller.signal,
+        );
         if (controller.signal.aborted) return;
         setNativeBaselineStatus(baseline);
-        setNativeParentStatus(parent);
         setNativeAdvanceError("");
         if (
-          [baseline.status, parent.status].some((status) =>
-            ["PENDING", "RUNNING", "CANCEL_REQUESTED"].includes(status),
-          )
+          isActiveJobStatus(baseline.status)
         ) {
           timer = window.setTimeout(poll, 1500);
         }
@@ -4407,11 +4385,6 @@ function RequirementTreeOrganizePanel() {
     runtimeCapabilities,
     CAPABILITY_IDS.pymupdf,
   );
-  const codexBaselineReady = Boolean(
-    localRulesReady &&
-      processingProfile?.llm_provider === "codex" &&
-      capabilityReady(runtimeCapabilities, CAPABILITY_IDS.codexAgent),
-  );
   const structureAiReady =
     processingProfile?.llm_provider === "aliyun"
       ? capabilityReady(runtimeCapabilities, CAPABILITY_IDS.aliyunLlm)
@@ -5142,19 +5115,10 @@ function RequirementTreeOrganizePanel() {
         successNotice: "本地规则重新生成已提交，正在生成",
       },
     );
-    if (started) setReorganizeDialogOpen(false);
-  };
-
-  const rerunParsingWithCodexAgent = async () => {
-    const started = await runAction(
-      "Codex Agent 原文基线重新生成",
-      () => api.startExtraction(route.projectId, route.documentId),
-      {
-        refresh: "document",
-        successNotice: "Codex Agent 原文基线任务已提交，正在生成",
-      },
-    );
-    if (started) setParsingRerunDialogOpen(false);
+    if (started) {
+      setReorganizeDialogOpen(false);
+      setParsingRerunDialogOpen(false);
+    }
   };
 
   const restoreSourceAndExtract = async () => {
@@ -6629,82 +6593,12 @@ function RequirementTreeOrganizePanel() {
   const nativeBaselineJobStatus = String(
     nativeBaselineStatus?.job?.status || nativeBaselineStatus?.status || "IDLE",
   ).toUpperCase();
-  const nativeParentJobStatus = String(
-    nativeParentStatus?.job?.status || nativeParentStatus?.status || "IDLE",
-  ).toUpperCase();
-  const nativeAdvanceRunning = [nativeBaselineJobStatus, nativeParentJobStatus].some(
-    (status) => ["PENDING", "RUNNING", "CANCEL_REQUESTED"].includes(status),
-  );
+  const nativeAdvanceRunning = isActiveJobStatus(nativeBaselineJobStatus);
   const nativeAdvanceLabel = sourceRequirementReady
     ? "进入原文需求清单"
-    : nativeParentJobStatus === "RUNNING"
-      ? "旧诊断运行中 · 不作为新基线"
-      : nativeBaselineJobStatus === "RUNNING"
-        ? "正在验证原文基线"
-        : "原文需求清单切片尚未发布";
-  const nativeParentProgress = asRecord(nativeParentStatus?.job?.progress);
-  const nativeBaselineProgress = asRecord(nativeBaselineStatus?.job?.progress);
-  const nativeActiveProgress = Object.keys(nativeParentProgress).length
-    ? nativeParentProgress
-    : nativeBaselineProgress;
-  const nativeCurrentWindow = Math.max(
-    0,
-    Number(nativeActiveProgress.current_window || 0),
-  );
-  const nativeTotalWindows = Math.max(
-    0,
-    Number(nativeActiveProgress.total_windows || 0),
-  );
-  const nativeCheckpointCount = Math.max(
-    0,
-    Number(
-      nativeActiveProgress.checkpoint_count ||
-        nativeActiveProgress.completed_window_count ||
-        0,
-    ),
-  );
-  const nativeReconciliationCheckpointCount = Math.max(
-    0,
-    Number(nativeActiveProgress.reconciliation_checkpoint_count || 0),
-  );
-  const nativeActiveStage = String(nativeActiveProgress.stage || "");
-  const nativeReconciliationActive = nativeActiveStage.includes("RECONCIL");
-  const nativeValidatedBatchCount = Math.max(
-    0,
-    Number(nativeActiveProgress.validated_batch_count || 0),
-  );
-  const nativeTotalModelBatchCount = Math.max(
-    0,
-    Number(nativeActiveProgress.total_model_batch_count || 0),
-  );
-  const nativeOverallTotalWindows = Math.max(
-    0,
-    Number(
-      nativeActiveProgress.overall_total_windows ||
-        (nativeCheckpointCount > 0 ? nativeTotalWindows : 0),
-    ),
-  );
-  const nativeRemainingWindowTotal = Math.max(
-    0,
-    nativeReconciliationActive
-      ? nativeTotalWindows
-      : nativeActiveProgress.overall_total_windows
-        ? nativeTotalWindows
-        : nativeOverallTotalWindows - nativeCheckpointCount,
-  );
-  const nativeAgentCallCount = Math.max(
-    0,
-    Number(nativeActiveProgress.agent_call_count || 0),
-  );
-  const nativeActiveTargetCount = Math.max(
-    0,
-    Number(nativeActiveProgress.active_target_count || 0),
-  );
-  const nativeAttempt = Math.max(1, Number(nativeActiveProgress.attempt || 1));
-  const nativeWindowElapsedSeconds = Math.max(
-    0,
-    Number(nativeActiveProgress.elapsed_seconds || 0),
-  );
+    : nativeBaselineJobStatus === "RUNNING"
+      ? "正在验证原文基线"
+      : "原文需求清单切片尚未发布";
   const optimizeStructure = async () => {
     if (structureArtifactReadOnly) return;
     const started = await runAction(
@@ -7281,6 +7175,7 @@ function RequirementTreeOrganizePanel() {
           mapArtifactId={nativeStructureAdvancement.artifactId || ""}
           ready={nativeReferenceLookupReady && (!nativeStructureReferenceAvailable || !!nativeStructureAdvancement.artifactId)}
           externalJobs={sourceGraphJobs}
+          showStatus={!showDocumentTaskHome}
           onActivityChange={setSourceDocumentActivity}
           collaborationRequest={sourceCollaborationRequest}
           onUpdated={() => setSourceGraphRefresh(value => value + 1)} />}
@@ -7356,7 +7251,7 @@ function RequirementTreeOrganizePanel() {
                 ? "原文需求清单代表性切片已就绪"
                 : nativeAdvanceError
                   ? "Agent 基线状态同步异常"
-                  : "旧父条款诊断仍在运行"
+                  : "正在验证原文基线"
             }
             tone={sourceRequirementReady ? "success" : nativeAdvanceError ? "warning" : "info"}
           >
@@ -7364,35 +7259,8 @@ function RequirementTreeOrganizePanel() {
               {sourceRequirementReady
                 ? sourceRequirementStatus?.message
                 : nativeAdvanceError ||
-                  "旧515条结果只保留为诊断，不会进入原子化、分析或正式导出。"}
+                  "正在核对原文与版本。"}
             </span>
-            {!sourceRequirementReady &&
-            nativeCurrentWindow > 0 &&
-            nativeRemainingWindowTotal > 0 ? (
-              <span>
-                {nativeReconciliationActive ? "跨对象协调" : "待补来源窗口"}{" "}
-                {nativeCurrentWindow}/{nativeRemainingWindowTotal}
-                {nativeActiveTargetCount > 0
-                  ? ` · 当前 ${nativeActiveTargetCount} 个对象`
-                  : ""}
-                {nativeValidatedBatchCount > 0 && nativeTotalModelBatchCount > 0
-                  ? ` · 已验证对象 ${nativeValidatedBatchCount}/${nativeTotalModelBatchCount}`
-                  : ""}
-                {nativeCheckpointCount > 0
-                  ? ` · 对象检查点 ${nativeCheckpointCount}`
-                  : ""}
-                {nativeReconciliationCheckpointCount > 0
-                  ? ` · 协调检查点 ${nativeReconciliationCheckpointCount}`
-                  : ""}
-                {nativeAttempt > 1 ? ` · 第 ${nativeAttempt} 次尝试` : ""}
-                {nativeAgentCallCount > 0
-                  ? ` · 本轮 Agent 调用 ${nativeAgentCallCount} 次`
-                  : ""}
-                {nativeWindowElapsedSeconds > 0
-                  ? ` · 本次 ${Math.round(nativeWindowElapsedSeconds)} 秒`
-                  : ""}
-              </span>
-            ) : null}
             {sourceRequirementReady ? (
               <span>
                 当前覆盖 {sourceRequirementStatus?.covered_scope_ids?.length || 0} 个范围、
@@ -7989,7 +7857,7 @@ function RequirementTreeOrganizePanel() {
         )}
       </div>
 
-      {documentAgent && nativeReferenceLookupReady && !nativeStructureReferenceAvailable && !showSourceEvidenceLens ? (
+      {showDocumentTaskHome ? (
         <DocumentTaskHome fileName={selectedDocument.file_name} sourceFileUrl={sourceFileUrl} />
       ) : showSourceDocumentTask && !showSourceEvidenceLens ? (
         <EmptyState
@@ -9219,27 +9087,18 @@ function RequirementTreeOrganizePanel() {
             <div className="reorganize-tree-option-copy">
               <Icon name="refresh" />
               <div>
-                <h3>Codex Agent 原文基线</h3>
-                <p>
-                  重新读取当前文件，建立原文结构、完整条目边界与需求属性判断；默认不执行原子化。Parser/Resolver 只提供来源事实和建议。
-                </p>
+                <h3>本地规则解析</h3>
+                <p>从当前原件重新生成全文解析结果。</p>
               </div>
             </div>
             <button
               className="button secondary"
               type="button"
-              disabled={
-                !codexBaselineReady ||
-                Boolean(busyAction) ||
-                connectionMismatchRetryBlocked
-              }
-              onClick={() => void rerunParsingWithCodexAgent()}
+              disabled={!localRulesReady || Boolean(busyAction) || connectionMismatchRetryBlocked}
+              onClick={() => void regenerateWithLocalRules()}
             >
-              启动 Agent 原文基线
+              使用本地规则重新解析
             </button>
-            {!codexBaselineReady && (
-              <small>当前 Codex Agent 或本地来源读取能力尚未就绪。</small>
-            )}
           </section>
           <section>
             <div className="reorganize-tree-option-copy">

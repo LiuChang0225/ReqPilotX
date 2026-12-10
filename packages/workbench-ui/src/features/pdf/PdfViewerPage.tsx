@@ -7,7 +7,7 @@ import {
   type CSSProperties,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { GlobalWorkerOptions, TextLayer, getDocument } from "pdfjs-dist";
+import { GlobalWorkerOptions, MissingPDFException, TextLayer, getDocument } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { asArray, asRecord } from "../../shared/api/client";
 import type { JsonRecord } from "../../shared/api/contracts";
@@ -560,7 +560,9 @@ export function PdfViewerPage() {
       })
       .catch((cause) => {
         if (!cancelled) {
-          setError(cause instanceof Error ? cause : new Error(String(cause)));
+          setError(cause instanceof MissingPDFException
+            ? new Error("原件文件不可用。恢复原件后重新打开预览。")
+            : cause instanceof Error ? cause : new Error(String(cause)));
         }
       })
       .finally(() => {

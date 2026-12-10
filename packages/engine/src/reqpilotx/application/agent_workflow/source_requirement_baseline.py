@@ -5,6 +5,7 @@ import json
 import math
 import re
 import unicodedata
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -1767,6 +1768,35 @@ def build_source_item_text_scope_request(
     return SourceItemTextScopeRequestV1(**values, request_sha256=digest)
 
 
+def require_source_text_span_bounds(
+    scope_id: str, content: DocumentMapSourceContentV1, span: SourceItemTextSpanV1,
+) -> None:
+    limit = len(content.text)
+    if span.end_offset > limit:
+        raise SourceRequirementBaselineError(
+            f"SOURCE_ITEM_TEXT_SPAN_OUT_OF_RANGE: scope={scope_id!r}, content_id={content.content_id!r}, "
+            f"span=[{span.start_offset},{span.end_offset}), valid_offsets=[0,{limit})"
+        )
+
+
+def require_complete_source_text_coverage(
+    request: SourceItemTextScopeRequestV1, assignments: Mapping[tuple[str, int], str],
+) -> None:
+    """Locate the first gap among already validated text assignments."""
+    for content in request.source_content:
+        content_id = content.content_id
+        missing = next((offset for offset, character in enumerate(content.text)
+                        if not character.isspace() and (content_id, offset) not in assignments), None)
+        if missing is None:
+            continue
+        limit = len(content.text)
+        end = next((offset for offset in range(missing + 1, limit) if (content_id, offset) in assignments), limit)
+        raise SourceRequirementBaselineError(
+            f"SOURCE_ITEM_TEXT_COVERAGE_INCOMPLETE: scope={request.scope_id!r}, content_id={content_id!r}, "
+            f"uncovered=[{missing},{end}), valid_offsets=[0,{limit})"
+        )
+
+
 def validate_source_item_text_slice_candidate(
     request: SourceItemTextScopeRequestV1,
     candidate: SourceItemTextSliceCandidateV1,
@@ -1799,8 +1829,7 @@ def validate_source_item_text_slice_candidate(
         content = content_by_id.get(span.content_id)
         if content is None:
             raise unknown_content(span.content_id)
-        if span.end_offset > len(content.text):
-            raise SourceRequirementBaselineError("SOURCE_ITEM_TEXT_SPAN_OUT_OF_RANGE")
+        require_source_text_span_bounds(request.scope_id, content, span)
         selected = content.text[span.start_offset : span.end_offset]
         if not selected.strip():
             raise SourceRequirementBaselineError("SOURCE_ITEM_TEXT_SPAN_EMPTY")
@@ -1866,14 +1895,7 @@ def validate_source_item_text_slice_candidate(
             f"table:{disposition.logical_table_scope_id}:{disposition.record_key}",
             structure_only=False,
         )
-    expected = {
-        (content.content_id, offset)
-        for content in request.source_content
-        for offset, character in enumerate(content.text)
-        if not character.isspace()
-    }
-    if set(assignments) != expected:
-        raise SourceRequirementBaselineError("SOURCE_ITEM_TEXT_COVERAGE_INCOMPLETE")
+    require_complete_source_text_coverage(request, assignments)
 
 
 def _is_structure_only_title(

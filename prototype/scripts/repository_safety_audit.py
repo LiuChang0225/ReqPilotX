@@ -105,6 +105,13 @@ MACHINE_PATH_RE = re.compile(
     rb"(?:/Users/[^/\s]+/|/home/(?!site/)[^/\s]+/|[A-Za-z]:\\Users\\[^\\\s]+\\)",
     re.IGNORECASE,
 )
+# The upstream, SHA-pinned PDF plugin publishes a role-based vendor contact.
+# Preserve its exact provenance without relaxing email checks for other contents.
+PUBLIC_VENDOR_EMAIL_METADATA = {
+    "agent-assets/vendor/openai-primary-runtime-pdf/releases/26.1026.10807/provenance/openai-primary-runtime-pdf.plugin.json",
+    "plugins/reqpilot/capabilities/pdf/provenance/openai-primary-runtime-pdf.plugin.json",
+}
+PUBLIC_VENDOR_METADATA_SHA256 = "cb6234036158a5bd90f376fde7ef3fc7e6f0de772df4b570dfe491653eda830f"
 EMAIL_RE = re.compile(rb"\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}\b", re.IGNORECASE)
 SECRET_PATTERNS = {
     "private_key": re.compile(rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"),
@@ -182,7 +189,9 @@ def audit_file(
         if pattern.search(data):
             findings.append(Finding("credential_pattern", path, name))
 
-    for match in EMAIL_RE.findall(data):
+    public_vendor_metadata = (path in PUBLIC_VENDOR_EMAIL_METADATA and
+                              hashlib.sha256(data).hexdigest() == PUBLIC_VENDOR_METADATA_SHA256)
+    for match in EMAIL_RE.findall(data) if not public_vendor_metadata else ():
         email = match.decode("ascii", errors="ignore").lower()
         if not email.endswith(("@example.com", "@example.invalid")):
             findings.append(Finding("personal_email", path, "non-placeholder email address in tracked text"))

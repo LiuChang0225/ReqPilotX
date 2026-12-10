@@ -13,9 +13,6 @@ import unittest
 from reqpilotx.ports.agent_structure_handoff_executor import (
     CanonicalStructureHandoffBindingV1,
 )
-from reqpilotx_server.adapters.agents.codex_app_server.canonical_document_session import (
-    CanonicalStructureHandoffBindingV1 as HostBinding,
-)
 from reqpilotx_server.infrastructure.runtime_settings import RuntimeSettings
 from reqpilotx_server.resource_paths import postgres_migration_dir
 
@@ -70,8 +67,6 @@ class RepositoryProductizationR3Tests(unittest.TestCase):
             checked += 1
         self.assertGreater(checked, 90)
 
-    def test_handoff_binding_keeps_one_class_identity(self):
-        self.assertIs(CanonicalStructureHandoffBindingV1, HostBinding)
 
     def test_installed_migration_resource_and_legacy_path_are_same_files(self):
         installed = postgres_migration_dir()

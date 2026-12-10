@@ -588,3 +588,20 @@ class NativeSourceGraphTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 validate_native_source_graph(changed)
+
+    def test_completed_opencode_go_turn_can_publish_native_graph(self):
+        graph = graph_fixture()
+        graph.pop("artifact_sha256")
+        graph["runtime_receipt"].update(
+            adapter_id="reqpilotx-provider-tool-loop",
+            transport_kind="PROVIDER_TOOL_LOOP",
+            local_state_persisted=True,
+            run_state_sha256="b" * 64,
+            run_state_reference="turn-state-synthetic.json",
+            identity={"provider": "opencode-go", "model_id": "deepseek-v4.1-flash"},
+        )
+        published = seal_native_source_graph(**graph)
+        self.assertEqual(published["runtime_receipt"]["identity"]["provider"], "opencode-go")
+        graph["runtime_receipt"]["local_state_persisted"] = False
+        with self.assertRaisesRegex(ValueError, "completed retained run"):
+            seal_native_source_graph(**graph)

@@ -36,8 +36,8 @@ def main() -> int:
         )
         product = materialize_agent_kit(
             kit,
-            base / "app-server-product",
-            runner_profile_id="app-server-product",
+            base / "provider-product",
+            runner_profile_id="provider-product",
         )
         payload = {
             "schema_version": "reqpilotx-agent-kit-conformance/v1",

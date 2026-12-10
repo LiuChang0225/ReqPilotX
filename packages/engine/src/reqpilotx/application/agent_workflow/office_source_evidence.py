@@ -116,7 +116,6 @@ def read_native_office_source_image(source_path, expected_source_sha256, source_
 def verify_office_map_against_source(source_path, document_map, table_previews, *, baseline=None):
     """Revalidate exported/imported Office locations against actual source bytes."""
     from reqpilotx.application.agent_workflow import source_requirement_baseline as core
-    from reqpilotx.domain.extraction.source_ir import NativeLocator
     mapping = core.DocumentMapArtifactV1.model_validate(document_map)
     snapshot = capture_native_office_source(source_path, mapping.source_sha256)
     if any(node.native_locator.format.value != mapping.source_format for node in snapshot.nodes):

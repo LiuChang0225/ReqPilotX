@@ -8,7 +8,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../shared/api/client";
+import { api, ApiError } from "../../shared/api/client";
 import type { WorkspaceRoute } from "./route";
 import { WorkspacePage } from "./WorkspacePage";
 
@@ -241,6 +241,20 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it("keeps an incompatible structure out of the reading error state", async () => {
+  harness.route = { ...harness.route, task: "reading" };
+  vi.mocked(api.structure).mockRejectedValue(new ApiError("Unsupported structure", 409, {
+    detail: { code: "structure_agent_schema_incompatible" },
+  }));
+  const { rerender } = render(<WorkspacePage />);
+  expect(await screen.findByTestId("reading-workspace-embedded")).toHaveTextContent("true");
+  expect(screen.queryByText("Unsupported structure")).not.toBeInTheDocument();
+
+  harness.route = { ...harness.route, task: "extraction" };
+  rerender(<WorkspacePage />);
+  expect(await screen.findByText("旧版原文结构需要重新生成")).toBeInTheDocument();
 });
 
 describe("WorkspacePage scope lifecycle", () => {

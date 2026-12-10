@@ -20,12 +20,10 @@ from reqpilotx_server.services.appendix_scopes import (
     APPENDIX_EVIDENCE_EXPLICIT,
     APPENDIX_EVIDENCE_HEADING,
     APPENDIX_EVIDENCE_TABLE_HEADER,
-    APPENDIX_EVIDENCE_TOC,
     MAIN_SCOPE_ID,
     MAIN_SCOPE_TITLE,
     TEST_OUTLINE_INFERRED_GENERIC_TITLE,
     infer_generic_test_outline_title,
-    is_test_outline_scope_value,
     normalize_scope_id,
     normalize_scope_text,
     normalize_test_outline_scope,
@@ -278,15 +276,6 @@ def _looks_like_formal_section_heading_line(text: str) -> bool:
     if not value or EXPLICIT_VISUAL_TITLE_LINE_RE.match(value):
         return False
     return bool(FORMAL_SECTION_HEADING_LINE_RE.match(value))
-
-
-def _looks_like_table_note_marker_line(text: str) -> bool:
-    value = str(text or "").strip()
-    if not value:
-        return False
-    if value in {"注", "Note", "NOTE"}:
-        return True
-    return bool(re.match(r"^(?:注|Note|NOTE)\s*\d*[：:]?$", value))
 
 
 def _is_running_header_or_footer_line(text: str) -> bool:
@@ -965,7 +954,6 @@ def _extract_section_level_tail_notes_from_layout_groups(
     if not rows or not row_specs or len(rows) != len(row_specs):
         return groups, []
     tail_row = rows[-1]
-    tail_spec = row_specs[-1]
     label = _normalize_layout_table_label_text(tail_row[0] if tail_row else "")
     body = str(tail_row[1] if len(tail_row) > 1 else "").strip()
     if label != "备注：" or not body:
@@ -2356,24 +2344,6 @@ def _write_section_window_source_snapshot(
     }
 
 
-def _page_visual_count(
-    parser_diagnostics: dict[str, Any],
-    *,
-    source_page: int,
-    source_page_end: int,
-) -> int:
-    start = int(source_page or 0)
-    end = int(source_page_end or source_page or 0)
-    if start <= 0 or end <= 0:
-        return 0
-    total = 0
-    for row in parser_diagnostics.get("page_details", []) or []:
-        page_no = int(row.get("page_no") or 0)
-        if start <= page_no <= end:
-            total += int(row.get("image_count", 0) or 0) + int(row.get("graphics_count", 0) or 0)
-    return total
-
-
 def _visual_row_rank(row: dict[str, Any]) -> tuple[int, int, int]:
     return (
         1 if str(row.get("source_anchor") or "").strip() else 0,
@@ -2391,7 +2361,6 @@ def _row_needs_visual_snapshot_fallback(
     if row.get("table_refs"):
         return False
     source_page = _to_int(row.get("source_page"))
-    source_page_end = _to_int(row.get("source_page_end")) or source_page
     if source_page <= 0:
         return False
     text = "\n".join(
@@ -4018,7 +3987,6 @@ def _recover_clause_sequence_from_line_specs(
         clause_match = EXPLICIT_CLAUSE_LINE_RE.match(text)
         if clause_match:
             label = str(clause_match.group(1) or "").strip()
-            body = str(clause_match.group(2) or "").strip()
             if not started:
                 if label != first_numeric_label:
                     continue
@@ -4877,16 +4845,6 @@ def _section_tree_child_sort_key(row: dict[str, Any]) -> tuple[int, int, int, in
     )
 
 
-def _section_sort_key(section_code: str) -> tuple[int, ...]:
-    parts = []
-    for token in section_code.split("."):
-        try:
-            parts.append(int(token))
-        except ValueError:
-            parts.append(9999)
-    return tuple(parts)
-
-
 def _scope_sort_key(scope: str) -> tuple[int, int]:
     rank, order, _ = scope_sort_key(scope)
     return (rank, order)
@@ -5028,66 +4986,6 @@ def _iter_test_outline_candidates(line: str) -> list[dict[str, str]]:
                     seen.add(dedupe_key)
                 break
     return candidates
-
-
-def _normalize_marker_key(value: str) -> str:
-    text = re.sub(r"\s+", "", str(value or "").lower())
-    text = re.sub(r"[^\w\u4e00-\u9fff]", "", text)
-    return text
-
-
-def _inject_appendix_marker_rows(
-    section_outline: list[dict[str, Any]],
-    appendix_markers: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    if not section_outline and not appendix_markers:
-        return []
-    marker_by_scope = {
-        test_outline_scope_identity(str(row.get("appendix_scope") or "")): row
-        for row in appendix_markers
-        if str(row.get("appendix_scope") or "").strip()
-    }
-    injected: set[str] = set()
-    out: list[dict[str, Any]] = []
-
-    for row in section_outline:
-        scope = normalize_test_outline_scope(str(row.get("appendix_scope") or ""))
-        scope_identity = test_outline_scope_identity(scope)
-        marker = marker_by_scope.get(scope_identity)
-        if scope_identity and marker and scope_identity not in injected:
-            out.append(_build_appendix_outline_row(marker))
-            injected.add(scope_identity)
-        merged = dict(row)
-        merged["appendix_scope"] = scope
-        merged["is_appendix_marker"] = False
-        out.append(merged)
-
-    for scope_identity, marker in marker_by_scope.items():
-        if scope_identity in injected:
-            continue
-        out.append(_build_appendix_outline_row(marker))
-    return out
-
-
-def _build_appendix_outline_row(marker: dict[str, Any]) -> dict[str, Any]:
-    title = str(marker.get("section_title") or "")
-    return {
-        "appendix_scope": normalize_test_outline_scope(str(marker.get("appendix_scope") or "")),
-        "appendix_title": str(marker.get("appendix_title") or title),
-        "section_code": "",
-        "section_title": title,
-        "section_level": 0,
-        "parent_section_code": "",
-        "has_children": True,
-        "is_leaf": False,
-        "source_page_start": marker.get("source_page_start"),
-        "source_page_end": marker.get("source_page_end"),
-        "line_count": 1,
-        "char_count": len(title),
-        "text_preview": title[:280],
-        "requirement_like": False,
-        "is_appendix_marker": True,
-    }
 
 
 def _normalize_appendix_token(value: str) -> str:

@@ -294,16 +294,19 @@ class AICopilotTests(unittest.TestCase):
             "https://dashscope.aliyuncs.com/compatible-mode/v1",
             "https://dashscope-intl.aliyuncs.com:443/compatible-mode/v1/",
             "https://workspace-1.maas.aliyuncs.com/compatible-mode/v1",
+            "https://ws-example123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
         ):
             self.assertTrue(validate(value).endswith("/compatible-mode/v1"))
         for value in (
             "http://dashscope.aliyuncs.com/compatible-mode/v1",
             "https://evil.example/compatible-mode/v1",
-            "https://user@dashscope.aliyuncs.com/compatible-mode/v1",
+            "https://synthetic-user" "@dashscope.aliyuncs.com/compatible-mode/v1",
             "https://dashscope.aliyuncs.com:8443/compatible-mode/v1",
             "https://dashscope.aliyuncs.com/compatible-mode/v1?target=evil",
             "https://dashscope.aliyuncs.com/compatible-mode/v1#secret",
             "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+            "https://other.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+            "https://ws-example123.cn-beijing.maas.aliyuncs.com.evil.example/compatible-mode/v1",
         ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate(value)

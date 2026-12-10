@@ -99,6 +99,18 @@ class NativeLoopToolHost:
             if self.trusted.get(key) != hashlib.sha256(value.read_bytes()).hexdigest():
                 raise ValueError('This evidence or sealed artifact was not supplied by the host or a shared compiler: ' + key)
 
+    def _undecided_analysis_parents(self, arguments):
+        from reqpilotx_server.application.agent_workflow.source_pipeline import requirement_parents, undecided_parents
+
+        baseline = self._path(arguments['baseline_dir']) / 'source-requirement-baseline.json'
+        self._trusted_input(baseline)
+        decomposition = None
+        if arguments.get('decomposition'):
+            path = self._path(arguments['decomposition'])
+            self._trusted_input(path)
+            decomposition = json.loads(path.read_bytes())
+        return undecided_parents(requirement_parents(json.loads(baseline.read_bytes())), decomposition)
+
     def _relative_result(self, value):
         if isinstance(value, dict):
             return {key: self._relative_result(item) for key, item in value.items()}
@@ -108,13 +120,17 @@ class NativeLoopToolHost:
             return value[len(str(self.workspace)) + 1:]
         return value
 
-    def _navigation(self):
+    def _navigation(self, audited_source_ir=None):
         """Offer compact, pageable indexes without hiding the full source files."""
         result = []
-        supported = {'source-ir.json', 'source_ir.json', 'source-requirement-baseline.json', 'analysis-packet.json'}
+        source_names = {'source-ir.json', 'source_ir.json'}
+        supported = source_names | {'source-requirement-baseline.json', 'analysis-packet.json'}
+        if audited_source_ir not in self.trusted:
+            audited_source_ir = None
         clean = lambda value: str('' if value is None else value).replace('\t', ' ').replace('\r', ' ').replace('\n', ' ')
         for relative, digest in sorted(self.trusted.items()):
-            if Path(relative).name not in supported:
+            name = Path(relative).name
+            if name not in supported or (audited_source_ir and name in source_names and relative != audited_source_ir):
                 continue
             path = self._path(relative)
             self._trusted_input(path)
@@ -204,7 +220,7 @@ class NativeLoopToolHost:
         return build_task_brief(**self.task_context, review=manifest.get('current'))
 
     def specs(self):
-        from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import NativeLoopToolSpec
+        from reqpilotx_server.adapters.agents.native_task_runtime import NativeLoopToolSpec
 
         def spec(name, description, properties, required):
             return NativeLoopToolSpec(name, description, {'type': 'object', 'properties': properties,
@@ -230,18 +246,30 @@ class NativeLoopToolHost:
 
     def _text(self, value):
         encoded = value if isinstance(value, str) else _json(value)
+        if len(encoded) > 80000 and not isinstance(value, str):
+            encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         if len(encoded) > 80000:
             destination = self.workspace / 'tool-results' / (uuid4().hex + '.json')
             _save(self._path(str(destination.relative_to(self.workspace)), exists=False), value)
-            encoded = _json({'status': 'FULL_RESULT_SAVED', 'path': str(destination.relative_to(self.workspace)),
-                             'characters': len(encoded), 'next': 'Read this artifact with JSON pointer or line windows; nothing was omitted from the saved result.'})
+            summary = {'status': 'FULL_RESULT_SAVED', 'path': str(destination.relative_to(self.workspace)),
+                       'characters': len(encoded), 'next': 'Read this artifact with JSON pointer or line windows for detailed results.'}
+            if isinstance(value, dict):
+                summary['top_level_keys'] = list(value)[:40]
+            if isinstance(value, dict) and isinstance(value.get('source_ir'), str):
+                summary.update(result_status=value.get('status'), **{key: value[key] for key in
+                    ('source_ir', 'source_ir_sha256', 'appended_node_count') if key in value})
+            encoded = _json(summary)
         return {'success': True, 'content_items': [{'type': 'inputText', 'text': encoded}]}
 
     def invoke(self, name, args):
         try:
             if name == 'reqpilot_context':
                 manifest = self.review_dir / 'workspace-manifest.json'
-                navigation = self._navigation()
+                brief = self.task_brief()
+                operations = self.operations - {'capture'} if brief and brief.get('from_saved_artifacts') else self.operations
+                audited_source_ir = (brief.get('latest_source_ir_audit', {}).get('source_ir')
+                                     if brief and brief.get('work_state') == 'SOURCE_TO_MAP' else None)
+                navigation = self._navigation(audited_source_ir)
                 intake = None
                 task_input = self.workspace / 'task-input.json'
                 if task_input.is_file() and not any(e['kind'] == 'source' for e in navigation):
@@ -252,12 +280,11 @@ class NativeLoopToolHost:
                         directory = 'capture' if not (self.workspace/'capture').exists() else 'capture-' + uuid4().hex[:8]
                         intake = {'operation': 'capture', 'arguments': {'source': source['path'], 'output_dir': directory},
                                   'note': 'The host supplies the pinned source hash. This is a usable intake call, not a semantic map.'}
-                brief = self.task_brief()
                 return self._text({**({'task_brief':brief} if brief else {}),
                     'workspace_manifest': json.loads(manifest.read_text()) if manifest.is_file() else None,
                     'review_dir': str(self.review_dir.relative_to(self.workspace)),
                     'review_manifest_path': str(manifest.relative_to(self.workspace)),
-                    'root_entries': sorted(p.name for p in self.workspace.iterdir()), 'operations': sorted(self.operations),
+                    'root_entries': sorted(p.name for p in self.workspace.iterdir()), 'operations': sorted(operations),
                     'artifact_navigation': navigation,
                     **({'source_intake': intake} if intake else {}),
                     **({'source_authoring': {'reads': [{'operation': 'inspect-source',
@@ -267,7 +294,7 @@ class NativeLoopToolHost:
                         'native_execution': {'evidence_directory': str(self.workspace),
                             'instruction': 'Dynamic tool paths are relative to evidence_directory. For native commands use this absolute workdir or absolute source paths; the native default cwd is the separate skill runtime. No shell discovery is needed for inspect-source authoring view. Native CLI availability must be checked if you choose a fallback.'}}
                       if self.authoring_read_v1 else {}),
-                    **({'map_authoring': 'compile-map also accepts reqpilot-map-edit/v1: use capture_index from navigation, exact text selectors, and an optional map_dir base to change only selected nodes/tables. The program binds original IDs/text/ranges and saves a normal v2 Map. Read skills/reqpilot/references/tools-map-edit.md. Save a meaningful scope before expanding the investigation; resume from its output directory.'} if self.map_edit_v1 else {}),
+                    **({'map_authoring': 'compile-map also accepts reqpilot-map-edit/v1: use capture_index from navigation, exact text selectors, and an optional map_dir base to change only selected nodes/tables. The program binds original IDs/text/ranges and saves a normal v2 Map. Read skills/reqpilot/references/tools-map-edit.md. Save a meaningful scope before expanding the investigation; resume from its output directory.'} if self.map_edit_v1 and 'compile-map' in operations else {}),
                     **({'reading_workspaces': self._reading_workspaces()} if self.reading_v1 else {}),
                     **({'source_text_recovery': {'operation':'capture-pdf-text',
                         'source':json.loads(task_input.read_text()).get('source',{}).get('path') if task_input.is_file() else None,
@@ -276,7 +303,7 @@ class NativeLoopToolHost:
                         'optional_arguments':['query (substring of original drawing text)'],
                         'effect':'Append verified original PDF drawing-text observations in a new SourceIR file, preserving existing indexes. Compare pixels; clipped/hidden visibility is not proven. Use the returned source_ir and refs with the prior map_dir; replace only overlapping old content selections.',
                         'evidence_refs':'Map node evidence_refs [{source: ref, row_range: [lo,hi]}] preserve read-only carrier evidence without creating a table/paragraph extraction scope. logical_tables always create table scopes regardless of role label.'}} if self.pdf_text_capture_v1 else {}),
-                    'batch_reading': ('After PDF capture, use reading-workspace with source, source_ir and a new output_dir. Read page Markdown, full table views and high renders; use PDF page/bbox/scale for local detail. Reuse the workspace. reading-packet is an optional exact data view, not a substitute for visual reading. Use worked-example to obtain complete synthetic input/output syntax.' if self.reading_v1 else
+                    'batch_reading': ('Start with the current SourceIR navigation index in artifact_navigation. Batch exact text and table reads through inspect-source page or capture_index selectors. Open the original page or crop when layout, numbers, tables or gaps need checking. Use reading-workspace only when several page images or full layout views are needed, and reuse a matching workspace.' if self.reading_v1 else
                         'After capture, run reading-packet with source_ir and a new output_dir; consume its full-text page parts using returned read arguments. Navigation TSVs are previews only. Use exact SourceIR pointers/inspect-source for unresolved geometry, original pages for layout or visual content, and selected review-packet records for revisions. Do not repeatedly walk the entire raw nodes array.'
                         if 'reading-packet' in self.operations else 'Read navigation TSVs with start_line/line_count to obtain many IDs. Use inspect-source page/source_id batches for complete evidence; avoid hundreds of individual ID reads.'),
                     'plugin_reference': 'skills/reqpilot/references/tools.md' if manifest.is_file() else 'skills/reqpilot-source-map/SKILL.md', 'paths': 'All task paths are relative. Source, Map and historical versions are immutable.',
@@ -410,6 +437,14 @@ class NativeLoopToolHost:
             raise ValueError('Native Agent tools cannot create, replace or withdraw engineer working opinions')
         if operation not in self.operations or not isinstance(arguments, dict):
             raise ValueError('Unknown portable operation')
+        if operation == 'schemas' and set(arguments) - {'output_dir'}:
+            raise ValueError('schemas accepts an optional fresh output_dir. For Map input, read skills/reqpilot/references/tools-map-edit.md with reqpilot_skill.')
+        if operation == 'worked-example' and not arguments.get('output_dir'):
+            raise ValueError('worked-example takes a fresh output_dir. Example arguments: {"output_dir":"examples/source-workflow"}.')
+        if operation == 'read-pdf-visual' and 'scale' in arguments:
+            raise ValueError('Use reqpilot_read with page and scale for original-page rendering. For OCR use read-pdf-visual with source, source_ir, page, and output_dir.')
+        if operation == 'revise-visual-text' and (not arguments.get('input') or {'ref', 'refs', 'text', 'cells'} & arguments.keys()):
+            raise ValueError('Use reqpilot_candidate to save {"changes":[{"ref":<visual ref>,"text":"corrected reading","reason":"original evidence"}]}. Pass its path as input to revise-visual-text with source_ir and a new output_dir. Table edits use cells with row, column, and text.')
         if operation == 'inspect-source' and self.authoring_read_v1:
             arguments = dict(arguments)
             if 'max_results' in arguments:
@@ -467,6 +502,7 @@ class NativeLoopToolHost:
         if operation == 'capture' and capture_source_sha and 'expected_sha256' not in arguments:
             command += ['--expected-sha256', capture_source_sha]
         child_environment = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'REQPILOT_NATIVE_AGENT_TOOLS': '1'}
+        child_environment.pop('REQPILOT_OPENCODE_GO_API_KEY', None)
         if getattr(sys, 'frozen', False):
             child_environment.update({
                 'REQPILOT_FROZEN_PYTHON_CHILD': '1',

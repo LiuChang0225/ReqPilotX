@@ -43,6 +43,8 @@ ASGI 内存 transport、mock provider 与 MCP stdio 仍可运行。
 网络 audit hook 只覆盖测试进程；测试自行启动的子进程继承隔离配置与离线变量，
 但不继承 Python audit hook。MCP 使用本仓脚本和标准输入输出。
 
+`scripts/smoke_native_provider.py` 用一次性 PostgreSQL、实际 Azure SDK 和本机模拟模型验证原生任务。默认覆盖现有任务和结构版本的接续。加 `--full-workflow` 时，覆盖解析计划、SourceIR 核对、拦截未经核对的结构编制、单页第二解析器对照、证据检索、引用编制、阶段草稿读取和同版 Excel。两种运行都使用合成来源和临时存储。`test_source_pipeline.py` 另用本地 Tesseract 检验 OCR 追加、纠错以及修订版本的来源验证。
+
 ## 更新锁文件
 
 仅在明确更新依赖时运行，然后重新验证：

@@ -15,7 +15,7 @@ from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 
 from app.application.agent_workflow import native_loop_capabilities as caps
-from app.adapters.agents.codex_app_server.native_loop_driver import _digest, _write_json
+from reqpilotx_server.adapters.agents.native_task_runtime import _digest, _write_json
 
 
 def bundle(root, *, release=False, marker=""):

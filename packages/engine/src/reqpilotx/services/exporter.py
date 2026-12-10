@@ -41,7 +41,6 @@ _TABLE_UNIT_PX = 7
 _TABLE_MIN_COLUMN_UNITS = 10
 _WORKBOOK_FONT_SIZE = 11
 _WORKBOOK_TEXT_PADDING_X = 10
-_WORKBOOK_TEXT_PADDING_Y = 6
 _DEFAULT_ROW_HEIGHT_POINTS = 22.0
 _MAX_ROW_HEIGHT_POINTS = 409.5
 _MAX_ROW_HEIGHT_PX = int(_MAX_ROW_HEIGHT_POINTS / 0.75)
@@ -54,14 +53,6 @@ _WORKBOOK_TEXT_ROW_EXTRA_POINTS = 8.0
 _MATRIX_MAX_VISIBLE_ROW_HEIGHT_POINTS = 96.0
 _MATRIX_COMPACT_PREVIEW_HEIGHT_POINTS = 96.0
 _EXCEL_MAX_CELL_CHARACTERS = 32_767
-_CUSTOMER_REQUIREMENT_COLUMN_WIDTH = 130.0
-_REQUIREMENT_FIXED_COLUMN_WIDTHS = {
-    "A": 14.0,
-    "B": 24.0,
-    "D": 22.0,
-    "E": 18.0,
-    "F": 40.0,
-}
 _BRAND_PRIMARY = "#00893D"
 _BRAND_SECONDARY = "#005E46"
 _BRAND_TEXT = "#343434"
@@ -86,7 +77,6 @@ _MATRIX_COLUMN_WIDTHS = (
     12.0,  # customer confirmation
 )
 _MATRIX_CONTENT_COLUMN_INDEX = 3
-_MATRIX_CONTENT_COLUMN_WIDTH = _MATRIX_COLUMN_WIDTHS[_MATRIX_CONTENT_COLUMN_INDEX]
 _MATRIX_OVERVIEW_COLUMN_WIDTHS = (
     18.0,
     12.0,
@@ -101,10 +91,7 @@ _MATRIX_OVERVIEW_COLUMN_WIDTHS = (
     13.0,
 )
 _MATRIX_FULL_TEXT_SHEET_NAME = "全文详情"
-_MATRIX_FIGURE_GAP_PX = 6
 _MATRIX_FIGURE_PADDING_PX = 4
-_MATRIX_FIGURE_MIN_SLOT_WIDTH_PX = 96
-_MATRIX_FIGURE_MAX_SLOT_HEIGHT_PX = 120
 _BRAND_LOGO_PATH_CANDIDATES = (
     Path(str(files("reqpilotx.resources").joinpath("branding/schaeffler-logo.png"))),
     Path(
@@ -132,12 +119,6 @@ _SOURCE_PAGE_RENDER_KEY_PATTERN = re.compile(
     r"(?P<source_sha256>[0-9a-f]{64})/page-(?P<page>[0-9]{6})-"
     r"(?P<sha256>[0-9a-f]{64})\.png$"
 )
-
-
-@dataclass
-class _RequirementBlockSplit:
-    blocks: list[tuple[str, Any]]
-    table_fallback_text_count: int = 0
 
 
 @dataclass
@@ -1363,28 +1344,6 @@ def _table_ref_physical_id(ref: dict[str, Any]) -> str:
         or table.get("id")
         or ""
     ).strip()
-
-
-def _merge_rich_mapping(target: dict[str, Any], source: dict[str, Any]) -> None:
-    for key, value in source.items():
-        if value in (None, "", [], {}):
-            continue
-        current = target.get(key)
-        if current in (None, "", [], {}):
-            target[key] = _plain_export_payload(value)
-            continue
-        if isinstance(current, list) and isinstance(value, list):
-            signatures = {
-                json.dumps(item, ensure_ascii=False, sort_keys=True, default=str)
-                for item in current
-            }
-            for item in value:
-                signature = json.dumps(
-                    item, ensure_ascii=False, sort_keys=True, default=str
-                )
-                if signature not in signatures:
-                    current.append(_plain_export_payload(item))
-                    signatures.add(signature)
 
 
 def _build_matrix_table_catalog(
@@ -3772,49 +3731,6 @@ def _matrix_hierarchy_source_label(node: dict[str, Any]) -> str:
     )
 
 
-def _matrix_ai_text(node: dict[str, Any]) -> str:
-    if not _matrix_analysis_eligible(node):
-        return ""
-    contract = matrix_conclusion_contract(node)
-    if contract.conclusion_source is MatrixConclusionSource.STALE_REFERENCE:
-        return "历史分析结果已失效，需重新分析"
-    if contract.conclusion_source not in {
-        MatrixConclusionSource.AI_DEFAULT,
-        MatrixConclusionSource.HUMAN_OVERRIDE,
-    }:
-        return ""
-    assessment = node.get("ai_assessment")
-    if not isinstance(assessment, dict):
-        return ""
-    lines: list[str] = []
-    decision = str(assessment.get("decision") or "").strip()
-    compliance_status = str(assessment.get("compliance_status") or "").strip()
-    if not decision and not compliance_status:
-        return ""
-    reason = str(assessment.get("reason") or "").strip()
-    analysis_basis = str(assessment.get("analysis_basis") or "").strip()
-    clarification = str(assessment.get("clarification_question") or "").strip()
-    confidence = assessment.get("confidence")
-    if decision:
-        lines.append(f"建议：{_matrix_decision_label(decision)}")
-    if compliance_status and compliance_status != decision:
-        lines.append(f"符合性：{compliance_status}")
-    if reason:
-        lines.append(f"理由：{reason}")
-    if analysis_basis and analysis_basis != reason:
-        lines.append(f"运行依据：{analysis_basis}")
-    if clarification:
-        lines.append(f"待确认问题：{clarification}")
-    if confidence not in (None, ""):
-        try:
-            score = float(confidence)
-            confidence_label = f"{score:.0%}" if 0 <= score <= 1 else str(confidence)
-        except (TypeError, ValueError):
-            confidence_label = str(confidence)
-        lines.append(f"置信度：{confidence_label}")
-    return "\n".join(lines)
-
-
 def _matrix_effective_conclusion(node: dict[str, Any]) -> str:
     return matrix_conclusion_contract(node).effective_conclusion
 
@@ -3857,18 +3773,6 @@ def _matrix_conclusion_note(node: dict[str, Any]) -> str:
         disposition_reason = str(node.get("disposition_reason") or "").strip()
         return f"排除原因：{disposition_reason}" if disposition_reason else "人工排除"
     return ""
-
-
-def _matrix_effective_conclusion_details(node: dict[str, Any]) -> str:
-    effective_conclusion = _matrix_effective_conclusion(node)
-    conclusion_note = _matrix_conclusion_note(node)
-    lines = [
-        f"有效结论：{effective_conclusion}" if effective_conclusion else "",
-        f"来源：{conclusion_note}" if conclusion_note else "",
-    ]
-    if not any(lines) and _matrix_analysis_eligible(node):
-        lines.append(f"状态：{_matrix_analysis_status_label(node)}")
-    return "\n".join(value for value in lines if value)
 
 
 def _display_export_value(value: Any) -> str:
@@ -4276,145 +4180,6 @@ def _build_formats(workbook: xlsxwriter.Workbook) -> _WorkbookFormats:
     )
 
 
-def _block_row_formats(formats: _WorkbookFormats, block_index: int) -> dict[str, Any]:
-    even = block_index % 2 == 0
-    return {
-        "meta": formats.row_even if even else formats.row_odd,
-        "paragraph": formats.paragraph_even if even else formats.paragraph_odd,
-    }
-
-
-def _decision_format(formats: _WorkbookFormats, value: Any) -> Any:
-    token = str(value or "").strip().upper() or "DEFAULT"
-    return formats.decision_formats.get(token, formats.decision_formats["DEFAULT"])
-
-
-def _append_requirement_block(
-    *,
-    ws,
-    row_index: int,
-    item: dict[str, Any],
-    requirement_col: int,
-    ai_assessment_col: int,
-    final_decision_col: int,
-    comments_col: int,
-    requirement_area_width_px: int,
-    column_widths_px: dict[int, int],
-    row_formats: dict[str, Any],
-    ai_assessment_format: Any,
-    decision_format: Any,
-    source_image_context: _ExportSourceImageContext | None,
-) -> tuple[int, int, int, list[str]]:
-    split = _split_requirement_blocks(_display_requirement_text(item))
-    blocks = _build_export_blocks(item, split) or [("paragraph", "")]
-    prepared_rows, table_image_count, table_fallback_text_count, warnings = (
-        _prepare_requirement_rows(
-            blocks=blocks,
-            item=item,
-            requirement_area_width_px=requirement_area_width_px,
-            fallback_text_count=split.table_fallback_text_count,
-            source_image_context=source_image_context,
-        )
-    )
-
-    block_rows = len(prepared_rows)
-    start_row = row_index
-    end_row = row_index + block_rows - 1
-
-    ai_decision_value = _ai_decision_label(item)
-    final_decision_value = item.get("final_decision") or ""
-
-    _ensure_required_block_height(
-        prepared_rows,
-        required_total_height=max(
-            _total_prepared_row_height(prepared_rows),
-            _estimate_total_text_height(
-                item.get("display_req_code") or item.get("req_code") or "",
-                column_widths_px[0],
-            ),
-            _estimate_total_text_height(
-                _display_parent_section_label(item), column_widths_px[1]
-            ),
-            _estimate_total_text_height(
-                ai_decision_value, column_widths_px[ai_assessment_col]
-            ),
-            _estimate_total_text_height(
-                final_decision_value, column_widths_px[final_decision_col]
-            ),
-            _estimate_total_text_height(
-                item.get("engineer_reason") or "", column_widths_px[comments_col]
-            ),
-        ),
-    )
-
-    _write_vertical_block(
-        ws,
-        start_row=start_row,
-        end_row=end_row,
-        col=0,
-        value=item.get("display_req_code") or item.get("req_code") or "",
-        cell_format=row_formats["meta"],
-    )
-    _write_vertical_block(
-        ws,
-        start_row=start_row,
-        end_row=end_row,
-        col=1,
-        value=_display_parent_section_label(item),
-        cell_format=row_formats["meta"],
-    )
-    _write_vertical_block(
-        ws,
-        start_row=start_row,
-        end_row=end_row,
-        col=ai_assessment_col,
-        value=ai_decision_value,
-        cell_format=ai_assessment_format,
-    )
-    _write_vertical_block(
-        ws,
-        start_row=start_row,
-        end_row=end_row,
-        col=final_decision_col,
-        value=final_decision_value,
-        cell_format=decision_format,
-    )
-    _write_vertical_block(
-        ws,
-        start_row=start_row,
-        end_row=end_row,
-        col=comments_col,
-        value=item.get("engineer_reason") or "",
-        cell_format=row_formats["meta"],
-    )
-
-    cursor = start_row
-    for prepared in prepared_rows:
-        ws.set_row(cursor, prepared.row_height)
-        if prepared.kind == "paragraph":
-            ws.write(cursor, requirement_col, prepared.text, row_formats["paragraph"])
-        elif prepared.kind == "image" and prepared.image_buffer is not None:
-            ws.write_blank(cursor, requirement_col, None, row_formats["paragraph"])
-            ws.insert_image(
-                cursor,
-                requirement_col,
-                "table.png",
-                {
-                    "image_data": prepared.image_buffer,
-                    "object_position": 2,
-                    "x_scale": prepared.x_scale,
-                    "y_scale": prepared.y_scale,
-                    "x_offset": 2,
-                    "y_offset": 2,
-                },
-            )
-        else:
-            ws.write_blank(cursor, requirement_col, None, row_formats["paragraph"])
-        cursor += 1
-
-    return end_row + 1, table_image_count, table_fallback_text_count, warnings
-
-
 def _write_brand_header(
     ws,
     *,
@@ -4486,194 +4251,6 @@ def _insert_brand_logo(ws) -> None:
             "y_offset": 8,
         },
     )
-
-
-def _build_export_blocks(
-    item: dict[str, Any], split: _RequirementBlockSplit
-) -> list[tuple[str, Any]]:
-    table_refs = [
-        dict(ref)
-        for ref in item.get("table_refs") or []
-        if isinstance(ref, dict) and str(ref.get("table_id") or "").strip()
-    ]
-    table_ref_map = {str(ref.get("table_id") or "").strip(): ref for ref in table_refs}
-
-    content_blocks = item.get("content_blocks")
-    if isinstance(content_blocks, list):
-        blocks: list[tuple[str, Any]] = []
-        used_table_ids: set[str] = set()
-        for block_index, block in enumerate(content_blocks):
-            if not isinstance(block, dict):
-                continue
-            kind = str(block.get("kind") or "").strip().lower()
-            if kind == "paragraph":
-                text = str(block.get("text") or "")
-                if text.strip():
-                    blocks.append(("paragraph", text))
-                continue
-            if kind == "table":
-                table_id = str(block.get("table_id") or "").strip()
-                ref = table_ref_map.get(table_id)
-                if ref:
-                    used_table_ids.add(table_id)
-                    blocks.append(("table_ref", ref))
-                continue
-            if kind in {"image", "snapshot", "visual"}:
-                ref = _snapshot_block_to_table_ref(block, block_index=block_index)
-                if ref:
-                    used_table_ids.add(str(ref.get("table_id") or ""))
-                    blocks.append(("table_ref", ref))
-        if blocks:
-            for ref in table_refs:
-                table_id = str(ref.get("table_id") or "").strip()
-                if table_id and table_id not in used_table_ids:
-                    blocks.append(("table_ref", ref))
-            return blocks
-
-    if table_refs:
-        if split.blocks:
-            return _merge_split_blocks_with_table_refs(split.blocks, table_refs)
-        text = _display_requirement_text(item)
-        blocks = [("paragraph", text)] if text else []
-        blocks.extend(("table_ref", ref) for ref in table_refs)
-        return blocks
-
-    return split.blocks
-
-
-def _snapshot_block_to_table_ref(
-    block: dict[str, Any], *, block_index: int
-) -> dict[str, Any] | None:
-    slice_snapshot_path = str(
-        block.get("slice_snapshot_path")
-        or block.get("snapshot_path")
-        or block.get("image_path")
-        or ""
-    ).strip()
-    source_snapshot_path = str(
-        block.get("source_snapshot_path") or slice_snapshot_path
-    ).strip()
-    if not slice_snapshot_path and not source_snapshot_path:
-        return None
-    table_id = str(
-        block.get("table_id")
-        or block.get("snapshot_id")
-        or f"snapshot_block_{block_index + 1}"
-    ).strip()
-    title = str(
-        block.get("title") or block.get("text") or block.get("caption") or table_id
-    ).strip()
-    export_variant = str(block.get("export_variant") or "").strip().lower()
-    return {
-        "table_id": table_id,
-        "table_title": title,
-        "row_range": [],
-        "row_ids": [],
-        "inherited_headers": [],
-        "slice_rows": [],
-        "slice_ai_projection": title,
-        "slice_render_mode": "snapshot_only",
-        "slice_snapshot_path": slice_snapshot_path or source_snapshot_path,
-        "source_snapshot_path": source_snapshot_path or slice_snapshot_path,
-        "export_variant": export_variant
-        or ("source" if source_snapshot_path else "slice"),
-    }
-
-
-def _merge_split_blocks_with_table_refs(
-    split_blocks: list[tuple[str, Any]],
-    table_refs: list[dict[str, Any]],
-) -> list[tuple[str, Any]]:
-    merged: list[tuple[str, Any]] = []
-    ref_iter = iter(table_refs)
-    for kind, payload in split_blocks:
-        if kind == "paragraph":
-            merged.append((kind, payload))
-            continue
-        if kind == "table":
-            ref = next(ref_iter, None)
-            if ref is not None:
-                merged.append(("table_ref", ref))
-            else:
-                merged.append((kind, payload))
-    merged.extend(("table_ref", ref) for ref in ref_iter)
-    return merged
-
-
-def _prepare_requirement_rows(
-    *,
-    blocks: list[tuple[str, Any]],
-    item: dict[str, Any],
-    requirement_area_width_px: int,
-    fallback_text_count: int,
-    source_image_context: _ExportSourceImageContext | None,
-) -> tuple[list[_PreparedRequirementRow], int, int, list[str]]:
-    prepared_rows: list[_PreparedRequirementRow] = []
-    table_image_count = 0
-    table_fallback_text_count = fallback_text_count
-    warnings: list[str] = []
-
-    for kind, payload in blocks:
-        if kind == "paragraph":
-            prepared_rows.extend(
-                _prepare_paragraph_rows(str(payload or ""), requirement_area_width_px)
-            )
-            continue
-
-        if kind == "table_ref":
-            image_buffer, image_width_px, image_height_px, warning_text = (
-                _table_ref_snapshot(
-                    payload,
-                    requirement_area_width_px,
-                    source_image_context=source_image_context,
-                )
-            )
-            if warning_text:
-                warnings.append(
-                    f"{str(item.get('display_req_code') or item.get('req_code') or 'UNKNOWN')} / {str(payload.get('table_id') or '')}: {warning_text}"
-                )
-            if image_buffer is None:
-                fallback_text = _table_ref_to_text(payload)
-                prepared_rows.extend(
-                    _prepare_paragraph_rows(fallback_text, requirement_area_width_px)
-                )
-                table_fallback_text_count += 1
-            else:
-                prepared_rows.extend(
-                    _prepare_image_rows(
-                        image_buffer=image_buffer,
-                        image_width_px=image_width_px,
-                        image_height_px=image_height_px,
-                        max_width_px=requirement_area_width_px,
-                    )
-                )
-                table_image_count += 1
-            continue
-
-        try:
-            image_buffer, image_width_px, image_height_px = _render_table_image(
-                payload, max_width_px=requirement_area_width_px
-            )
-        except Exception:
-            fallback_text = _table_rows_to_text(payload)
-            prepared_rows.extend(
-                _prepare_paragraph_rows(fallback_text, requirement_area_width_px)
-            )
-            table_fallback_text_count += 1
-        else:
-            prepared_rows.extend(
-                _prepare_image_rows(
-                    image_buffer=image_buffer,
-                    image_width_px=image_width_px,
-                    image_height_px=image_height_px,
-                    max_width_px=requirement_area_width_px,
-                )
-            )
-            table_image_count += 1
-
-    if not prepared_rows:
-        prepared_rows.append(_PreparedRequirementRow(kind="blank"))
-    return prepared_rows, table_image_count, table_fallback_text_count, warnings
 
 
 def _table_ref_snapshot(
@@ -5030,26 +4607,6 @@ def _source_asset_storage_key_matches_sha256(
     )
 
 
-def _table_ref_to_text(payload: dict[str, Any]) -> str:
-    rich_rows, rich_header_row_count = _rich_table_ref_rows(payload)
-    if rich_rows:
-        return _table_rows_to_text(
-            rich_rows,
-            include_header=rich_header_row_count > 0,
-        )
-    headers = [str(cell or "") for cell in payload.get("inherited_headers") or []]
-    rows = [
-        [str(cell or "") for cell in row]
-        for row in payload.get("slice_rows") or []
-        if isinstance(row, list)
-    ]
-    if headers:
-        return _table_rows_to_text([headers, *rows], include_header=True)
-    if rows:
-        return _table_rows_to_text(rows, include_header=False)
-    return str(payload.get("slice_ai_projection") or "").strip()
-
-
 def _rich_table_ref_rows(
     payload: dict[str, Any],
 ) -> tuple[list[list[str]], int]:
@@ -5114,40 +4671,6 @@ def _rich_table_ref_rows(
         default=0,
     )
     return rows, min(header_row_count, row_count)
-
-
-def _write_vertical_block(
-    ws, *, start_row: int, end_row: int, col: int, value: Any, cell_format: Any
-) -> None:
-    if end_row > start_row:
-        ws.merge_range(start_row, col, end_row, col, value, cell_format)
-    else:
-        ws.write(start_row, col, value, cell_format)
-
-
-def _prepare_paragraph_rows(
-    text: str, max_width_px: int
-) -> list[_PreparedRequirementRow]:
-    wrapped_lines = _wrap_text_to_export_lines(text, max_width_px)
-    chunk_size = _max_wrapped_lines_per_row()
-    rows: list[_PreparedRequirementRow] = []
-    for start in range(0, max(1, len(wrapped_lines)), chunk_size):
-        chunk = wrapped_lines[start : start + chunk_size] or [""]
-        chunk_text = "\n".join(chunk)
-        rows.append(
-            _PreparedRequirementRow(
-                kind="paragraph",
-                text=chunk_text,
-                row_height=_estimate_total_text_height(
-                    chunk_text, max_width_px, cap_to_excel_row=True
-                ),
-            )
-        )
-    return rows or [
-        _PreparedRequirementRow(
-            kind="paragraph", text="", row_height=_DEFAULT_ROW_HEIGHT_POINTS
-        )
-    ]
 
 
 def _prepare_image_rows(
@@ -5222,61 +4745,6 @@ def _prepare_image_rows(
     ]
 
 
-def _ensure_required_block_height(
-    rows: list[_PreparedRequirementRow],
-    *,
-    required_total_height: float,
-) -> None:
-    total_height = _total_prepared_row_height(rows)
-    if total_height >= required_total_height:
-        return
-
-    while total_height + 0.1 < required_total_height:
-        adjustable = [
-            row
-            for row in rows
-            if row.kind in {"paragraph", "blank"}
-            and row.row_height < _MAX_ROW_HEIGHT_POINTS - 0.1
-        ]
-        if not adjustable:
-            adjustable = [
-                row for row in rows if row.row_height < _MAX_ROW_HEIGHT_POINTS - 0.1
-            ]
-        if not adjustable:
-            extra_row_height = min(
-                _MAX_ROW_HEIGHT_POINTS,
-                max(_DEFAULT_ROW_HEIGHT_POINTS, required_total_height - total_height),
-            )
-            rows.append(
-                _PreparedRequirementRow(kind="blank", row_height=extra_row_height)
-            )
-            total_height += extra_row_height
-            continue
-
-        remaining = required_total_height - total_height
-        per_row = remaining / len(adjustable)
-        added = 0.0
-        for row in adjustable:
-            capacity = _MAX_ROW_HEIGHT_POINTS - row.row_height
-            delta = min(capacity, per_row)
-            if delta <= 0:
-                continue
-            row.row_height += delta
-            added += delta
-        total_height += added
-        if added <= 0.1:
-            rows.append(
-                _PreparedRequirementRow(
-                    kind="blank", row_height=min(_MAX_ROW_HEIGHT_POINTS, remaining)
-                )
-            )
-            total_height += min(_MAX_ROW_HEIGHT_POINTS, remaining)
-
-
-def _total_prepared_row_height(rows: list[_PreparedRequirementRow]) -> float:
-    return sum(row.row_height for row in rows)
-
-
 def _wrap_text_to_export_lines(text: str, max_width_px: int) -> list[str]:
     content = str(text or "")
     if not content:
@@ -5286,12 +4754,6 @@ def _wrap_text_to_export_lines(text: str, max_width_px: int) -> list[str]:
     )
     wrapped = _wrap_text_to_units(content, max_units)
     return wrapped.split("\n") or [wrapped]
-
-
-@lru_cache(maxsize=1)
-def _max_wrapped_lines_per_row() -> int:
-    usable_height = max(36.0, _MAX_ROW_HEIGHT_POINTS - _WORKBOOK_TEXT_ROW_EXTRA_POINTS)
-    return max(1, int(usable_height // _WORKBOOK_TEXT_LINE_HEIGHT_POINTS))
 
 
 def _estimate_total_text_height(
@@ -5315,59 +4777,6 @@ def _estimate_total_text_height(
             _DEFAULT_ROW_HEIGHT_POINTS, min(_MAX_ROW_HEIGHT_POINTS, height_points)
         )
     return max(_DEFAULT_ROW_HEIGHT_POINTS, height_points)
-
-
-def _split_requirement_blocks(text: str) -> _RequirementBlockSplit:
-    lines = str(text or "").replace("\r\n", "\n").split("\n")
-    blocks: list[tuple[str, Any]] = []
-    paragraph: list[str] = []
-    table_fallback_text_count = 0
-
-    def flush_paragraph() -> None:
-        if not paragraph:
-            return
-        merged = "\n".join(part for part in paragraph if str(part).strip()).strip()
-        paragraph.clear()
-        if merged:
-            blocks.append(("paragraph", merged))
-
-    index = 0
-    while index < len(lines):
-        if _starts_markdown_table(lines, index):
-            flush_paragraph()
-            markdown_mode = _is_markdown_separator_row(
-                _parse_markdown_cells(lines[index + 1])
-            )
-            table_lines = [lines[index], lines[index + 1]]
-            index += 2
-            while index < len(lines) and _looks_like_markdown_table_row(lines[index]):
-                table_lines.append(lines[index])
-                index += 1
-            parsed = _parse_markdown_table(table_lines)
-            if not parsed and not markdown_mode:
-                parsed = _parse_pipe_table(table_lines)
-            if parsed:
-                blocks.append(("table", parsed))
-                continue
-            paragraph.extend(table_lines)
-            table_fallback_text_count += 1
-            continue
-
-        paragraph.append(lines[index])
-        index += 1
-
-    flush_paragraph()
-    return _RequirementBlockSplit(
-        blocks=blocks, table_fallback_text_count=table_fallback_text_count
-    )
-
-
-def _starts_markdown_table(lines: list[str], index: int) -> bool:
-    if index + 1 >= len(lines):
-        return False
-    return _looks_like_markdown_table_row(
-        lines[index]
-    ) and _looks_like_markdown_table_row(lines[index + 1])
 
 
 def _parse_markdown_table(lines: list[str]) -> list[list[str]]:
@@ -5452,72 +4861,12 @@ def _is_markdown_separator_row(cells: list[str]) -> bool:
     )
 
 
-def _display_requirement_text(item: dict[str, Any]) -> str:
-    return str(
-        item.get("raw_text")
-        or item.get("display_text")
-        or item.get("requirement_text")
-        or ""
-    ).strip()
-
-
-def _ai_decision_label(item: dict[str, Any]) -> str:
-    """Resolve the AI assessment label for a requirement row."""
-    reference_status = (
-        str(
-            item.get("assessment_reference_status")
-            or item.get("reference_status")
-            or "CURRENT"
-        )
-        .strip()
-        .upper()
-    )
-    if reference_status == "STALE_REFERENCE":
-        return "STALE REFERENCE — RE-RUN REQUIRED"
-    analysis_label = str(item.get("analysis_label") or "").strip().upper()
-    if analysis_label == "INFO":
-        return "INFO"
-    assessment_mode = str(item.get("assessment_mode") or "").strip().lower()
-    if assessment_mode in {"screening_failed", "analysis_failed"}:
-        return assessment_mode.upper()
-    ai_decision = str(item.get("ai_decision") or "").strip().upper()
-    if ai_decision and ai_decision != "REQUIREMENT":
-        return ai_decision
-    if ai_decision == "REQUIREMENT":
-        return "REQUIREMENT" if str(item.get("analysis_basis") or "").strip() else ""
-    return ""
-
-
 def _excel_column_width_to_pixels(width: float) -> int:
     return int(width * 7 + 5)
 
 
-def _pixels_to_excel_column_width(pixels: int) -> float:
-    return round(max(1, pixels - 5) / 7.0, 2)
-
-
-def _default_requirement_area_width() -> float:
-    return _CUSTOMER_REQUIREMENT_COLUMN_WIDTH
-
-
 def _pixels_to_row_height_points(pixels: int) -> float:
     return round(min(_MAX_ROW_HEIGHT_PX, max(20, pixels)) * 0.75, 2)
-
-
-def _table_rows_to_text(rows: list[list[str]], *, include_header: bool = True) -> str:
-    if not rows:
-        return ""
-    if include_header:
-        header = "| " + " | ".join(str(cell or "") for cell in rows[0]) + " |"
-        separator = "| " + " | ".join("---" for _ in rows[0]) + " |"
-        body = [
-            "| " + " | ".join(str(cell or "") for cell in row) + " |"
-            for row in rows[1:]
-        ]
-        return "\n".join([header, separator, *body]).strip()
-    return "\n".join(
-        "| " + " | ".join(str(cell or "") for cell in row) + " |" for row in rows
-    ).strip()
 
 
 def _render_table_image(
@@ -5662,42 +5011,6 @@ def _measure_multiline_text(
 ) -> tuple[int, int]:
     bbox = draw.multiline_textbbox((0, 0), text, font=font, spacing=_TABLE_LINE_SPACING)
     return bbox[2] - bbox[0], bbox[3] - bbox[1]
-
-
-def _display_parent_section_label(item: dict[str, Any]) -> str:
-    return (
-        _build_section_label(
-            label=item.get("parent_section_label"),
-            code=item.get("parent_section_code"),
-            title=item.get("parent_section_title"),
-        )
-        or _build_section_label(
-            label=item.get("section_label"),
-            code=item.get("section_code"),
-            title=item.get("section_title"),
-        )
-        or _section_label_from_anchor(item.get("source_anchor"))
-        or str(item.get("heading_text") or "").strip()
-    )
-
-
-def _build_section_label(*, label: Any, code: Any, title: Any) -> str:
-    direct_label = str(label or "").strip()
-    if direct_label:
-        return direct_label
-    code_text = str(code or "").strip()
-    title_text = str(title or "").strip()
-    return " ".join(part for part in (code_text, title_text) if part)
-
-
-def _section_label_from_anchor(anchor: Any) -> str:
-    text = str(anchor or "")
-    marker = "Section "
-    index = text.lower().find(marker.lower())
-    if index < 0:
-        return ""
-    fragment = text[index + len(marker) :]
-    return fragment.split("|", 1)[0].strip()
 
 
 def _build_table_export_catalog(
@@ -6793,21 +6106,6 @@ def _matrix_table_record_source_rows(
     return output
 
 
-def _write_merged_analysis_value(
-    *,
-    sheet,
-    start_row: int,
-    end_row: int,
-    column: int,
-    value: str,
-    cell_format: Any,
-) -> None:
-    if end_row > start_row:
-        sheet.merge_range(start_row, column, end_row, column, value, cell_format)
-    else:
-        sheet.write(start_row, column, value, cell_format)
-
-
 def _apply_matrix_table_column_widths(
     sheet,
     parts: Iterable[_TableExportPart],
@@ -7036,94 +6334,6 @@ def _matrix_table_analysis_groups(
             str(group.get("record_id") or ""),
         ),
     )
-
-
-def _matrix_record_header_path(
-    group: dict[str, Any],
-    *,
-    parts: Iterable[_TableExportPart] = (),
-) -> str:
-    table_parts = list(parts)
-    candidates = [group.get("record_detail") or {}, group.get("record_node") or {}]
-    for candidate in candidates:
-        for key in ("header_path", "headers", "inherited_headers"):
-            value = candidate.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-            if isinstance(value, list):
-                texts = [_display_export_value(item) for item in value]
-                texts = [text for text in texts if text]
-                if texts:
-                    return " › ".join(texts)
-        nested = candidate.get("record")
-        if isinstance(nested, dict):
-            bindings = nested.get("header_bindings") or []
-        else:
-            bindings = candidate.get("header_bindings") or []
-        if isinstance(bindings, list):
-            ordered = _ordered_matrix_record_headers(bindings, table_parts)
-            texts = [str(binding.get("text") or "").strip() for binding in ordered]
-            texts = [text for text in texts if text]
-            if texts:
-                return " › ".join(texts)
-        for ref in candidate.get("table_refs") or []:
-            if not isinstance(ref, dict):
-                continue
-            headers = ref.get("inherited_headers") or ref.get("headers") or []
-            texts = (
-                [_display_export_value(item) for item in headers]
-                if isinstance(headers, list)
-                else []
-            )
-            texts = [text for text in texts if text]
-            if texts:
-                return " › ".join(texts)
-    return ""
-
-
-def _ordered_matrix_record_headers(
-    bindings: list[Any],
-    parts: list[_TableExportPart],
-) -> list[dict[str, Any]]:
-    """Project frozen header identities back into their native cell order."""
-
-    positions: dict[str, tuple[int, int, int, int]] = {}
-    for part_index, part in enumerate(
-        sorted(parts, key=lambda value: (value.source_order, value.physical_table_id))
-    ):
-        for cell_index, cell in enumerate(part.cells):
-            cell_id = str(cell.get("id") or cell.get("cell_id") or "").strip()
-            if not cell_id:
-                continue
-            row = _coerce_optional_int(cell.get("row"))
-            column = _coerce_optional_int(cell.get("column"))
-            positions[cell_id] = (
-                part_index,
-                row if row is not None else 2**31 - 1,
-                column if column is not None else 2**31 - 1,
-                cell_index,
-            )
-
-    indexed = [
-        (index, binding)
-        for index, binding in enumerate(bindings)
-        if isinstance(binding, dict)
-    ]
-
-    def order_key(
-        item: tuple[int, dict[str, Any]],
-    ) -> tuple[int, int, int, int, int]:
-        original_index, binding = item
-        cell_positions = [
-            positions[str(cell_id)]
-            for cell_id in binding.get("cell_ids") or []
-            if str(cell_id) in positions
-        ]
-        if not cell_positions:
-            return (2**31 - 1, 2**31 - 1, 2**31 - 1, original_index, original_index)
-        return (*min(cell_positions), original_index)
-
-    return [binding for _, binding in sorted(indexed, key=order_key)]
 
 
 def _matrix_record_source_text(

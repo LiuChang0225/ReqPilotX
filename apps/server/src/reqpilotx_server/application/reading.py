@@ -316,7 +316,7 @@ class ReadingService:
                 code="reading_ai_failed",
                 detail={
                     "reason_code": "reading_ai_failed",
-                    "message": "Codex Agent returned an invalid reading result.",
+                    "message": "The reading model returned an invalid result.",
                 },
             )
         self._assert_current_bundle(session, capture)
@@ -1218,32 +1218,12 @@ def _stale_note_revision() -> ApplicationError:
 
 def _reading_provider_unavailable(exc: ReadingProviderUnavailable) -> ApplicationError:
     reason_code = getattr(exc, "reason_code", "reading_ai_not_configured")
-    messages = {
-        "reading_codex_auth_required": (
-            "Codex Agent requires ChatGPT login before document reading can start."
-        ),
-        "reading_codex_model_unavailable": (
-            "The configured Codex model is not available for document reading."
-        ),
-        "reading_codex_usage_limited": (
-            "Codex Agent is temporarily usage-limited; retry later."
-        ),
-        "reading_codex_unavailable": (
-            "Codex Agent is temporarily unavailable for document reading."
-        ),
-        "reading_codex_not_configured": (
-            "Codex Agent is not installed or configured for document reading."
-        ),
-    }
     return ApplicationError(
         status_code=409,
         code=reason_code,
         detail={
             "reason_code": reason_code,
-            "message": messages.get(
-                reason_code,
-                "Codex Agent is not ready for document reading.",
-            ),
+            "message": "Configure a provider and model for document reading.",
         },
     )
 
@@ -1264,7 +1244,7 @@ def _reading_provider_failed(
         code="reading_ai_failed",
         detail={
             "reason_code": "reading_ai_failed",
-            "message": "Codex Agent could not complete this reading answer.",
+            "message": "The configured reading model could not complete the answer.",
         },
     )
 

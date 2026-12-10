@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from reqpilotx.application.agent_workflow import source_requirement_baseline as core
-from reqpilotx.domain.extraction.source_ir import SourceIRSnapshot
+from reqpilotx.application.project_visual_source import visual_body_source_ids, visual_pdf_gap_page
+from reqpilotx.domain.extraction.source_ir import SourceDiagnosticSeverity, SourceIRSnapshot
 
 
 def read(path: Path) -> Any:
@@ -95,6 +96,21 @@ def _task_source_name(args, source_sha256):
     return name
 
 
+def _remaining_capture_gaps(snapshot, reviewed_pages, adopted_ids):
+    if not isinstance(reviewed_pages, list) or any(type(page) is not int or page < 1 for page in reviewed_pages):
+        raise ValueError("reviewed_visual_pages must be a list of positive original page numbers")
+    if len(set(reviewed_pages)) != len(reviewed_pages):
+        raise ValueError("reviewed_visual_pages must be unique")
+    original = [item for item in snapshot.diagnostics if item.severity is not SourceDiagnosticSeverity.INFO]
+    repaired = set(reviewed_pages)
+    gap_pages = {visual_pdf_gap_page(item) for item in original}
+    adopted_visual_ids = adopted_ids & visual_body_source_ids(snapshot)
+    adopted_pages = {node.native_locator.page_number for node in snapshot.nodes if node.source_node_id in adopted_visual_ids}
+    if not repaired <= gap_pages & adopted_pages:
+        raise ValueError("Each reviewed visual page needs a native visual reading gap and adopted nonempty OCR body or table evidence")
+    return [item for item in original if visual_pdf_gap_page(item) not in repaired]
+
+
 def compile_map(args: Namespace) -> dict:
     source_path = required(args.source, "--source")
     snapshot = SourceIRSnapshot.model_validate_json(required(args.source_ir, "--source-ir").read_text(encoding="utf-8"))
@@ -126,7 +142,7 @@ def compile_map(args: Namespace) -> dict:
         from pdf_text_tools import verify_trace_nodes
         verify_trace_nodes(snapshot, source_path)
     if ranged:
-        allowed = {'schema_version','source_sha256','nodes','logical_tables','source_dispositions'}
+        allowed = {'schema_version','source_sha256','nodes','logical_tables','source_dispositions','reviewed_visual_pages'}
         if set(decisions) - allowed:
             raise ValueError('Map v2 unknown top-level fields: ' + ', '.join(sorted(set(decisions)-allowed)))
     formats = {node.native_locator.format.value for node in snapshot.nodes}
@@ -355,12 +371,17 @@ def compile_map(args: Namespace) -> dict:
             raise ValueError("Logical table owner must resolve and scopes must be unique")
         fragments = []
         map_fragments = []
-        for item in table["fragments"]:
+        for fragment_index, item in enumerate(table["fragments"]):
             if ranged and set(item)-{'source_node_id','row_range'}:
                 raise ValueError(f'{scope_id}: fragment supports source_node_id and original row_range only')
             source = source_by_id.get(item["source_node_id"])
             if source is None or source.table_payload is None:
-                raise ValueError("Logical fragment must refer to an existing TableIR source node")
+                kind = source.kind.value if source is not None else "missing"
+                raise ValueError(
+                    f"MAP_TABLE_SOURCE_INVALID: logical table {scope_id!r}, fragment {fragment_index}, "
+                    f"source_node_id {item['source_node_id']!r} has kind {kind!r}. "
+                    "Choose a source node whose authoring evidence contains a table."
+                )
             if source.source_node_id in owner_by_source:
                 raise ValueError("Table source cannot also be a text/heading source")
             payload = source.table_payload
@@ -460,7 +481,33 @@ def compile_map(args: Namespace) -> dict:
                 raise ValueError("A native table paragraph cannot also be standalone Map content: " + source.source_node_id)
             table_cell_aliases.append({"source_node_id": source.source_node_id, "table_source_node_id": parent.source_node_id,
                 "cell_id": cells[0].cell_id, "native_locator": loc.model_dump(mode="json", exclude_none=True)})
-    uncovered = sorted(set(source_by_id) - set(owner_by_source) - set(table_rows) - {item["source_node_id"] for item in table_cell_aliases})
+    unclaimed = set(source_by_id) - set(owner_by_source) - set(table_rows)
+    snapshot_payload = snapshot.model_dump(mode="json")
+    verified_aliases = []
+    if not native_format and previews:
+        from map_audit_tools import verified_pdf_table_text_aliases
+
+        body_handles = {handle for node in compiled_nodes.values() for part in node["source_content"]
+                        if not part["is_title"] for handle in part["source_handles"]}
+        with pymupdf.open(source_path) as pdf:
+            verified_aliases = verified_pdf_table_text_aliases(snapshot_payload, previews, pdf, unclaimed | body_handles)
+        table_owners = {table['scope_id']: table['owner_node_id'] for table in decisions.get("logical_tables", [])}
+        for alias in verified_aliases:
+            handle, scope_id = alias['source_node_id'], alias['logical_table_scope_id']
+            if handle in body_handles:
+                raise ValueError(
+                    f"PDF_DUPLICATE_BODY_CAPTURE: {handle} duplicates original text already owned by mapped table "
+                    f"{scope_id}; remove the standalone body claim and recompile to retain it as table evidence."
+                )
+            owner = compiled_nodes[table_owners[scope_id]]
+            evidence = owner.setdefault('evidence_anchors', [])
+            if not any(anchor['source_handle'] == handle for anchor in evidence):
+                page, bbox, source_bounds = locator(source_by_id[handle])
+                evidence.append({'anchor_id': 'table-alias-' + core.canonical_json_sha256(alias)[:32],
+                    'anchor_kind': 'EVIDENCE_REFERENCE', 'precision': 'SOURCE_IR_REFERENCE',
+                    'source_handle': handle, 'page': page, 'bbox': bbox, 'source_bounds': source_bounds,
+                    'logical_table_scope_id': scope_id, 'source_text_sha256': alias['text_sha256']})
+    uncovered = sorted(unclaimed - {item["source_node_id"] for item in (*table_cell_aliases, *verified_aliases)})
     unresolved = [entry["source_node_id"] for entry in dispositions if entry["disposition"] == "UNRESOLVED"]
     partial_text_nodes = []
     if ranged:
@@ -485,7 +532,15 @@ def compile_map(args: Namespace) -> dict:
             if note.strip() and not any(note in text for text in owned_texts):
                 supplemental_gaps.append({"source_node_id": source_id, "kind": "TABLE_NOTE", "note_index": index, "reason": "Exact table note lacks a locatable Map content binding; inspect the original."})
     capture_gaps = [item.model_dump(mode="json") for item in snapshot.diagnostics]
-    evidence_state = "INSUFFICIENT" if uncovered or unresolved or partial_table_nodes or partial_text_nodes or supplemental_gaps or snapshot.status.value != "COMPLETE" else "SUFFICIENT"
+    capture_insufficient = snapshot.status.value != "COMPLETE"
+    if "reviewed_visual_pages" in decisions:
+        reviewed_pages = decisions["reviewed_visual_pages"]
+        adopted_ids = set(table_rows) | {handle for node in compiled_nodes.values()
+                                         for content in node["source_content"] for handle in content["source_handles"]}
+        remaining = _remaining_capture_gaps(snapshot, reviewed_pages, adopted_ids)
+        if snapshot.status.value == "PARTIAL" and reviewed_pages and not remaining:
+            capture_insufficient = False
+    evidence_state = "INSUFFICIENT" if uncovered or unresolved or partial_table_nodes or partial_text_nodes or supplemental_gaps or capture_insufficient else "SUFFICIENT"
     public_reference = {"schema_version": "native-structure-reference-public/v1", "source_sha256": source_hash, **({"source_format": native_format} if native_format else {}), "artifact_id": "portable-map-" + core.canonical_json_sha256(decisions)[:32], "document_tree": {"nodes": ordered, "root_ids": [node["node_id"] for node in ordered if not node["parent_id"]]}, "logical_tables": tables, "structure_proposals": [], "continuation": {"evidence_state": evidence_state}}
     artifact = core.compile_document_map_artifact(public_reference)
     text_requests = [core.build_source_item_text_scope_request(artifact, node_id=node.node_id) for node in artifact.nodes if node.source_content]
@@ -496,17 +551,22 @@ def compile_map(args: Namespace) -> dict:
     save(output, "table-previews.json", previews)
     save(output, "scope-requests.json", {"text_requests": [item.model_dump(mode="json") for item in text_requests], "table_requests": [item.model_dump(mode="json") for item in table_requests]})
     save(output, "map-decisions.json", decisions)
-    save(output, "map-source-ir.json", snapshot.model_dump(mode="json"))
+    save(output, "map-source-ir.json", snapshot_payload)
     source_copy = output / "map-source" / source_path.name
     source_copy.parent.mkdir(mode=0o700)
     shutil.copyfile(source_path, source_copy); source_copy.chmod(0o600)
     receipt = {"schema_version": "reqpilot-map-compilation/v1", "source_sha256": source_hash, "document_map_artifact_id": artifact.artifact_id, "document_map_artifact_sha256": artifact.artifact_sha256, "source_ir_id": snapshot.source_ir_id, "capture_status": snapshot.status.value, "evidence_state": evidence_state, "uncovered_source_node_ids": uncovered, "unresolved_source_node_ids": unresolved, "partially_covered_table_source_ids": partial_table_nodes, "table_supplemental_gaps": supplemental_gaps, "source_dispositions": dispositions, "capture_diagnostics": capture_gaps, "human_acceptance": "NOT_CLAIMED", "semantic_verification": "NOT_RUN"}
+    if "reviewed_visual_pages" in decisions:
+        receipt.update(reviewed_visual_pages=sorted(reviewed_pages),
+                       remaining_capture_diagnostics=[item.model_dump(mode="json") for item in remaining])
     if ranged:
         receipt.update(decision_schema=version, table_row_coordinates='FRAGMENT_LOCAL_WITH_ORIGINAL_ROW_RANGE',
                        partially_covered_text_source_ids=sorted(partial_text_nodes))
     if native_format:
         receipt["table_cell_source_aliases"] = table_cell_aliases
         receipt["native_capture_metadata"] = native_capture_metadata
+    if verified_aliases:
+        receipt["verified_table_text_aliases"] = verified_aliases
     receipt["source_inputs"] = {"source_path": str(source_copy.relative_to(output)), "source_ir_path": "map-source-ir.json", "decisions_path": "map-decisions.json",
         "source_ir_sha256": hashlib.sha256((output / "map-source-ir.json").read_bytes()).hexdigest(), "decisions_sha256": hashlib.sha256((output / "map-decisions.json").read_bytes()).hexdigest()}
     if source_name: receipt['source_inputs']['source_display_name'] = source_name
@@ -520,15 +580,15 @@ def compile_map(args: Namespace) -> dict:
         review_source_path = review_source_path.relative_to(Path.cwd())
     review = map_review(artifact, previews, receipt, snapshot, decisions, source_ir_path=review_source_path)
     from map_audit_tools import build_map_audit
-    audit = build_map_audit(snapshot.model_dump(mode='json'), artifact.model_dump(mode='json'), previews, decisions,
-        page_count=len(bounds) if not native_format else None)
+    audit = build_map_audit(snapshot_payload, artifact.model_dump(mode='json'), previews, decisions,
+        page_count=len(bounds) if not native_format else None, verified_aliases=verified_aliases)
     save(output, 'map-audit.json', audit)
     save(output, 'source-findings.json', audit['source_findings'])
     review['source_audit'] = {'summary': audit['summary'], 'pages': audit['pages'],
         'numbered_body_groups': audit['numbered_body_groups'],
         'numbered_parent_change_leads': audit['numbered_parent_change_leads'],
         'audit_read': {'path': str(output / 'map-audit.json'), 'json_pointer': ''},
-        'next': 'Inspect gaps on the authorized scope pages and the expanded tree order before claiming scope completion. CLI: audit-map --map-dir <this-output> --page <page>. Parallel captures are review leads, not automatically missing obligations.'}
+        'next': 'Inspect gaps on the authorized scope pages and the expanded tree order before claiming scope completion. CLI: audit-map --map-dir <this-output> --page <page>. The audit distinguishes verified source aliases from possible parallel captures.'}
     save(output, 'map-review.json', review)
     return {"status": "COMPILED", "evidence_state": evidence_state, "node_count": len(artifact.nodes), "logical_table_count": len(tables), "text_scope_count": len(text_requests), "uncovered_source_count": len(uncovered), "output_dir": str(output), "semantic_verification": "NOT_RUN", **review_response(review, output)}
 
@@ -559,6 +619,13 @@ def _canonical_item_reason_codes(value):
     return value
 
 
+def _uses_compact_item_selectors(value):
+    if isinstance(value, dict):
+        return bool({"retain_map_structure", "content_ref", "fragment_ref"} & value.keys()) or any(
+            _uses_compact_item_selectors(item) for item in value.values())
+    return isinstance(value, list) and any(_uses_compact_item_selectors(item) for item in value)
+
+
 def compile_items(args: Namespace) -> dict:
     directory = required(args.map_dir, "--map-dir")
     artifact = core.DocumentMapArtifactV1.model_validate_json((directory / "document-map.json").read_text(encoding="utf-8"))
@@ -573,8 +640,26 @@ def compile_items(args: Namespace) -> dict:
                 raise ValueError("Office Map original must be within its source-input directory or explicitly provided with --source")
         verify_office_map_against_source(source, artifact, read(directory / "table-previews.json"))
     decisions = read(required(args.input, "--input"))
-    if decisions.get("schema_version") != "reqpilot-item-decisions/v1" or decisions.get("source_sha256") != artifact.source_sha256 or decisions.get("document_map_artifact_sha256") != artifact.artifact_sha256:
+    if decisions.get("schema_version") != "reqpilot-item-decisions/v1":
         raise ValueError("Item decisions must bind this source and exact Document Map")
+    previous = None
+    if args.baseline_dir:
+        previous = core.SourceRequirementBaselineArtifactV1.model_validate_json(
+            (args.baseline_dir / "source-requirement-baseline.json").read_text(encoding="utf-8"))
+        if (previous.source_sha256, previous.document_map_artifact_sha256) != (artifact.source_sha256, artifact.artifact_sha256):
+            raise ValueError("Existing baseline must bind this source and exact Document Map")
+    binding_fields = {"source_sha256", "document_map_artifact_sha256"}
+    prebound = bool(binding_fields & decisions.keys())
+    if prebound and (decisions.get("source_sha256"), decisions.get("document_map_artifact_sha256")) != (
+            artifact.source_sha256, artifact.artifact_sha256):
+        raise ValueError("Item decisions must bind this source and exact Document Map")
+    if not prebound or _uses_compact_item_selectors(decisions):
+        from task_contracts import bind_item_decisions
+
+        decisions = bind_item_decisions(
+            {key: value for key, value in decisions.items() if key not in binding_fields},
+            artifact.model_dump(mode="json"), scopes,
+            covered_scope_ids=previous.covered_scope_ids if previous is not None else ())
     text_by_id = {item["scope_id"]: core.SourceItemTextScopeRequestV1.model_validate(item) for item in scopes["text_requests"]}
     table_by_id = {item["logical_table_scope_id"]: core.SourceRequirementScopeRequestV1.model_validate(item) for item in scopes["table_requests"]}
     text_requests, text_candidates, table_requests, table_candidates = [], [], [], []
@@ -599,10 +684,8 @@ def compile_items(args: Namespace) -> dict:
         values.update({"source_sha256": artifact.source_sha256, "document_map_artifact_id": artifact.artifact_id, "document_map_artifact_sha256": artifact.artifact_sha256, "request_sha256": request.request_sha256, "logical_table_scope_id": scope_id})
         table_requests.append(request)
         table_candidates.append(core.SourceRequirementSliceCandidateV1.model_validate(_canonical_item_reason_codes(values)))
-    previous = None
     growth = None
-    if args.baseline_dir:
-        previous = core.SourceRequirementBaselineArtifactV1.model_validate_json((args.baseline_dir / "source-requirement-baseline.json").read_text(encoding="utf-8"))
+    if previous is not None:
         if set(previous.covered_scope_ids).intersection(seen):
             raise ValueError("Existing scopes require an explicit review-revise scope_revision; compile-items only grows previously uncovered scopes")
         previous_receipt = core.SourceRequirementBaselineValidationReceiptV1.model_validate(read(args.baseline_dir / "validation-receipt.json"))
@@ -638,8 +721,12 @@ def compile_items(args: Namespace) -> dict:
 
 
 def schemas(args: Namespace) -> dict:
+    from task_contracts import ItemDecisionsRequest, MapEditRequest
+
     names = ("DocumentMapArtifactV1", "SourceItemTextSliceCandidateV1", "SourceRequirementSliceCandidateV1", "SourceRequirementBaselineArtifactV1", "SourceRequirementClassificationCoordinationDecisionV1")
     payload = {name: getattr(core, name).model_json_schema() for name in names}
+    payload["MapEditRequest"] = MapEditRequest.model_json_schema()
+    payload["ItemDecisionsRequest"] = ItemDecisionsRequest.model_json_schema()
     from reqpilotx.application.agent_workflow.source_item_visual import SourceItemImageScopeCandidateV1
     payload["SourceItemImageScopeCandidateV1"] = SourceItemImageScopeCandidateV1.model_json_schema()
     if args.output_dir:

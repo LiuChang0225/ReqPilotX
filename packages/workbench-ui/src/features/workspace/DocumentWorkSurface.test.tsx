@@ -138,3 +138,15 @@ it("never carries a viewed stage into a replaced source", () => {
   expect(screen.queryByTestId("stage")).not.toBeInTheDocument();
   expect(screen.getByTestId("business")).toBeVisible();
 });
+
+it("offers the active derived stage without opening the Agent panel", () => {
+  supplyWorkingTask();
+  const assessed: SourceStage = { stage: "ASSESSMENT", artifact_sha256: "assessed", stage_version_id: "reviewed", count: 3 };
+  const derived: SourceStage = { stage: "DECOMPOSITION", artifact_sha256: "derived", count: 2 };
+  render(<DocumentWorkSurface><div>阶段业务页</div></DocumentWorkSurface>);
+  act(() => emitTask({ task_id: "task", job_id: "job", source_sha256: "source", job_status: "RUNNING",
+    can_steer: true, can_resume: false, can_interrupt: true, workflow: {phase:"DECOMPOSITION", complete:false}, stages: [savedMap, derived, assessed] }));
+  expect(screen.queryByRole("button", { name: "查看符合性建议" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "查看需求拆分" }));
+  expect(screen.getByTestId("stage")).toHaveAttribute("data-stage", "DECOMPOSITION");
+});

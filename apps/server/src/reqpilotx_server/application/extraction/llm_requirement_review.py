@@ -1070,16 +1070,6 @@ def _review_owner_semantic_unit_id(
     return node.review_owner_semantic_unit_id or node.semantic_unit_id
 
 
-def _structure_review_text(
-    source_ir: SourceIRSnapshot,
-    structure_node: StructureNode,
-) -> str:
-    return _source_refs_review_text(
-        source_ir,
-        structure_node.effective_semantic_source_refs,
-    )
-
-
 def _source_refs_review_text(
     source_ir: SourceIRSnapshot,
     source_refs: tuple[StructureSourceRef, ...],

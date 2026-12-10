@@ -38,8 +38,7 @@ def main(argv=None) -> int:
         if name == "start":
             p.add_argument("--source-sha256", required=True)
             p.add_argument("--command-id", required=True)
-            p.add_argument("--resume-job-id")
-            p.add_argument("--timeout-seconds", type=int, default=1200)
+            p.add_argument("--goal", default="从原件提取结构和原文条目，复核后保存同版 Matrix 草稿。")
         if name == "source-items-start":
             p.add_argument("--source-sha256", required=True)
             p.add_argument("--artifact-id", required=True)
@@ -80,25 +79,20 @@ def main(argv=None) -> int:
     p.add_argument("--expected-baseline-sha256")
     args = parser.parse_args(argv)
     os.environ.setdefault("REQPILOT_PROCESS_ROLE", "worker")
-    os.environ.setdefault("REQPILOT_AGENT_RUNTIME", "codex-app-server")
-    os.environ.setdefault(
-        "REQPILOT_CODEX_BIN", "/Applications/ChatGPT.app/Contents/Resources/codex"
-    )
-    os.environ.setdefault("REQPILOT_CODEX_HOME", str(Path.home() / ".codex-reqpilotx"))
-    # No login is performed and no credentials are copied. The host must select
-    # file/auto explicitly when the existing authorized login uses that store.
     with redirect_stdout(sys.stderr):
         from app.infrastructure.runtime_settings import RuntimeSettings
         from app.infrastructure.runtime_container import build_runtime_container
         from app.worker.handlers import build_job_handlers
         from app.worker.runtime import WorkerRuntime
         from app.application.agent_workflow.document_map_jobs import (
-            DocumentMapStartRequestV1,
-            start_document_map,
-            get_document_map_status,
             _projection,
             SourceItemDocumentStartRequestV1,
             start_document_source_items,
+        )
+        from app.application.agent_workflow.source_document_loop_jobs import (
+            SourceDocumentLoopStartV1,
+            get_latest_source_document_loop,
+            start_source_document_loop,
         )
 
     with redirect_stdout(sys.stderr):
@@ -113,8 +107,7 @@ def main(argv=None) -> int:
             current_handlers = {
                 key: handler
                 for key, handler in handlers.items()
-                if key == "agent.document-map"
-                or key.startswith("agent.source-item")
+                if key.startswith("agent.source-item")
                 or key == "agent.source-requirement.baseline"
             }
             runtime = WorkerRuntime(
@@ -165,24 +158,12 @@ def main(argv=None) -> int:
                     worker_pid_file.unlink()
             return 0
         if args.command == "doctor":
-            from app.adapters.agents.codex_app_server.probe import run_probe
-            from app.adapters.agents.codex_app_server.lifecycle import (
-                load_protocol_lock,
-                verify_protocol_binary_identity,
-            )
+            from app.api.runtime_routes import _build_selected_runtime_readiness_response
 
-            verify_protocol_binary_identity(
-                container.settings.codex_bin, lock=load_protocol_lock()
-            )
-            value = run_probe(
-                codex_bin=container.settings.codex_bin,
-                codex_home=container.settings.codex_home,
-                preferred_model=container.settings.agent_model_id,
-                timeout_seconds=20,
-            )
+            value = _build_selected_runtime_readiness_response()
             value["registered_job_kinds"] = sorted(handlers)
             print(json.dumps(value, ensure_ascii=False))
-            return 0 if value["account"].get("account_type") == "chatgpt" else 2
+            return 0 if value["ready"] else 2
         if args.command == "review-context":
             from app.application.agent_workflow.source_item_review_context import get_source_item_review_context
             value = get_source_item_review_context(args.project_id, args.document_id, response,
@@ -195,14 +176,13 @@ def main(argv=None) -> int:
             from app.application.agent_workflow.source_item_direct_revision import start_direct_revision
             value = start_direct_revision(args.project_id, args.document_id, json.loads(args.input.read_text()))
         elif args.command == "start":
-            value = start_document_map(
+            value = start_source_document_loop(
                 args.project_id,
                 args.document_id,
-                DocumentMapStartRequestV1(
+                SourceDocumentLoopStartV1(
                     command_id=args.command_id,
                     expected_source_sha256=args.source_sha256,
-                    resume_job_id=args.resume_job_id,
-                    timeout_seconds=args.timeout_seconds,
+                    goal=args.goal,
                 ),
                 response,
             )
@@ -269,7 +249,7 @@ def main(argv=None) -> int:
                 response,
             )
         elif args.command == "status":
-            value = get_document_map_status(args.project_id, args.document_id, response)
+            value = get_latest_source_document_loop(args.project_id, args.document_id, response)
         else:
             job = container.jobs.get(args.job_id)
             if job is None or job.kind not in handlers:

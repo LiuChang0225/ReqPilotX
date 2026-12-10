@@ -40,7 +40,7 @@ function profile(
       complex_vision: null,
       auto_escalation: true,
     },
-    llm_provider: "codex",
+    llm_provider: "none",
     knowledge_backend: "none",
     revision: 0,
     canonical_sha256: "a".repeat(64),
@@ -57,21 +57,6 @@ describe("processing capability gates", () => {
     );
     expect(gate.ready).toBe(true);
     expect(gate.blockedBy).toEqual([]);
-  });
-
-  it("requires the fixed Codex Agent capability for automatic extraction", () => {
-    const blocked = profileGate(profile().document, "codex", [
-      runtimeCapability(CAPABILITY_IDS.pymupdf),
-      runtimeCapability(CAPABILITY_IDS.codexAgent, "AUTH_FAILED"),
-    ]);
-    const ready = profileGate(profile().document, "codex", [
-      runtimeCapability(CAPABILITY_IDS.pymupdf),
-      runtimeCapability(CAPABILITY_IDS.codexAgent),
-    ]);
-
-    expect(blocked.ready).toBe(false);
-    expect(blocked.blockedBy[0].capability_id).toBe(CAPABILITY_IDS.codexAgent);
-    expect(ready.ready).toBe(true);
   });
 
   it("keeps Azure choices visible but blocked with component reasons", () => {
@@ -166,7 +151,6 @@ describe("processing capability gates", () => {
   it("uses Qwen OCR structure restoration only when layout is unavailable", () => {
     const override = buildVisualRestorationOverride(profile(), [
       runtimeCapability(CAPABILITY_IDS.pymupdf),
-      runtimeCapability(CAPABILITY_IDS.codexAgent),
       runtimeCapability(CAPABILITY_IDS.bailianOcr),
       runtimeCapability(CAPABILITY_IDS.bailianLayout, "UNREACHABLE"),
     ]);
@@ -177,26 +161,25 @@ describe("processing capability gates", () => {
       complex_vision: null,
       auto_escalation: false,
     });
-    expect(override?.llm_provider).toBe("codex");
+    expect(override?.llm_provider).toBe("none");
   });
 
   it("does not repeat an unusable local-only run when no restorer is ready", () => {
     expect(
       buildVisualRestorationOverride(profile(), [
         runtimeCapability(CAPABILITY_IDS.pymupdf),
-        runtimeCapability(CAPABILITY_IDS.codexAgent),
-        runtimeCapability(CAPABILITY_IDS.bailianOcr, "NOT_CONFIGURED"),
+          runtimeCapability(CAPABILITY_IDS.bailianOcr, "NOT_CONFIGURED"),
         runtimeCapability(CAPABILITY_IDS.bailianLayout, "NOT_CONFIGURED"),
         runtimeCapability(CAPABILITY_IDS.azureDi, "NOT_CONFIGURED"),
       ]),
     ).toBeNull();
   });
 
-  it("does not restore pages while silently dropping an unavailable Codex baseline", () => {
+  it("does not restore pages while silently dropping an unavailable Azure model", () => {
     expect(
-      buildVisualRestorationOverride(profile(), [
+      buildVisualRestorationOverride(profile({ llm_provider: "azure_openai" }), [
         runtimeCapability(CAPABILITY_IDS.pymupdf),
-        runtimeCapability(CAPABILITY_IDS.codexAgent, "AUTH_FAILED"),
+        runtimeCapability(CAPABILITY_IDS.azureSol, "AUTH_FAILED"),
         runtimeCapability(CAPABILITY_IDS.bailianOcr),
       ]),
     ).toBeNull();

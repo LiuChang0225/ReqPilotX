@@ -18,7 +18,7 @@ import stat
 import tempfile
 import unittest
 
-from app.adapters.agents.codex_app_server.d3_stage_input_workspace import (
+from reqpilotx_server.adapters.agents.d3_stage_input_workspace import (
     D3_STAGE_INPUT_MANIFEST_RELATIVE_PATH,
     D3_STAGE_INPUT_RELATIVE_DIRECTORY,
     D3ExactSourceSegmentSetV2,

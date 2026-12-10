@@ -86,7 +86,8 @@ class ImageJobTests(unittest.TestCase):
     def tearDown(self): self.temp.cleanup()
 
     def start(self):
-        return images.start_source_item_images("project", "doc", images.SourceItemImagesStartRequestV1(
+        with patch.object(images, "provider_loop_ready", return_value=True):
+            return images.start_source_item_images("project", "doc", images.SourceItemImagesStartRequestV1(
             command_id="image-test", expected_source_sha256=self.sha, expected_artifact_id="native-test", node_ids=("main",)), SimpleNamespace(headers={}))
 
     def test_real_pixels_shared_compiler_publisher_and_resume_contract(self):
@@ -103,7 +104,7 @@ class ImageJobTests(unittest.TestCase):
                 "requirementness": "REQUIREMENT", "requirement_kinds": ["QUALITY"], "non_requirement_role": None,
                 "confidence": 0.9, "decision_summary": "The drawing specifies a dimensional limit.", "reason_codes": ["normative_drawing"], "visual_interpretation": "Agent reading, separate from the pixels."}]}
             return SimpleNamespace(candidate=candidate, receipt={"status": "CANDIDATE_RETURNED", "thread_cleanup_verified": True, "model_id": "test-double", "test_double": True})
-        with patch.object(images, "_container", return_value=self.container), patch.object(images, "_current_reference_context", return_value=self.current), patch.object(images, "_load_effective_reference", return_value=self.bundle), patch.object(images, "resolve_source_record_path", return_value=self.source), patch.object(images, "LocalCodexAppServerJsonStageDriver", return_value=SimpleNamespace(complete=complete)), patch("app.application.agent_workflow.source_requirement_jobs.publish_agent_source_item_revision", return_value={"status":"SCOPE_COMPLETE"}) as publish:
+        with patch.object(images, "_container", return_value=self.container), patch.object(images, "_current_reference_context", return_value=self.current), patch.object(images, "_load_effective_reference", return_value=self.bundle), patch.object(images, "resolve_source_record_path", return_value=self.source), patch.object(images, "ProviderJsonStage", return_value=SimpleNamespace(complete=complete, model_id="synthetic")), patch("app.application.agent_workflow.source_requirement_jobs.publish_agent_source_item_revision", return_value={"status":"SCOPE_COMPLETE"}) as publish:
             started = self.start()
             self.assertEqual(self.start()["job_id"], started["job_id"])
             job = self.container.jobs.get(started["job_id"])
@@ -123,7 +124,7 @@ class ImageJobTests(unittest.TestCase):
         with patch.object(images, "_container", return_value=self.container), patch.object(images, "_current_reference_context", return_value=self.current), patch.object(images, "_load_effective_reference", return_value=self.bundle), patch.object(images, "resolve_source_record_path", return_value=self.source):
             started = self.start(); job = self.container.jobs.get(started["job_id"])
             changed = dict(self.current, artifact_id="another-map")
-            with patch.object(images, "_current_reference_context", return_value=changed), patch.object(images, "LocalCodexAppServerJsonStageDriver") as driver:
+            with patch.object(images, "_current_reference_context", return_value=changed), patch.object(images, "ProviderJsonStage") as driver:
                 with self.assertRaises(NonRetryableJobError): images.run_durable_source_item_images(job, Context())
                 driver.assert_not_called()
 
@@ -150,27 +151,13 @@ class ImageJobTests(unittest.TestCase):
                  SimpleNamespace(node_id="normative-title", source_content=[content("The valve shall open.")], source_anchors=[]),
                  SimpleNamespace(node_id="image-owner", source_content=[], source_anchors=[SimpleNamespace(anchor_kind="IMAGE")])]
         document_map = SimpleNamespace(nodes=nodes, logical_tables=[], artifact_id="map")
-        bundle = {"document_map":document_map, "baseline":SimpleNamespace(covered_scope_ids=[])}
+        bundle = {"document_map":document_map, "baseline":SimpleNamespace(covered_scope_ids=[], artifact_sha256="e" * 64)}
         with patch("app.application.agent_workflow.native_structure_bridge.get_native_structure_reference", return_value={"source_sha256":self.sha,"artifact_id":"native-test"}), patch("app.application.agent_workflow.source_requirement_reference_bridge._load_effective_reference", return_value=bundle), patch("app.application.agent_workflow.source_requirement_jobs.start_source_item_text_baseline", return_value={"job_id":"text-job"}) as text_start, patch.object(images, "start_source_item_images", return_value={"job_id":"image-job"}) as image_start:
             result = maps.start_document_source_items("project","doc", maps.SourceItemDocumentStartRequestV1(command_id="all",expected_source_sha256=self.sha,expected_artifact_id="native-test"), SimpleNamespace(headers={}))
             self.assertEqual(text_start.call_args.args[2].node_ids, ("pure-title","normative-title"))
             self.assertEqual(image_start.call_args.args[2].node_ids, ("image-owner",))
             self.assertIn("image:image-owner", result["expected_scope_ids"])
 
-    def test_auto_source_items_is_durable_and_keeps_partial_status(self):
-        payload={"project_id":"project","source_sha256":self.sha,"run_id":"run", "kit_bundle_sha256":"a"*64,"timeout_seconds":1200,"auto_source_items":True}
-        job=job_value(maps.DOCUMENT_MAP_JOB_KIND,payload)
-        output={"status":"PARTIAL","artifact_id":"native-test","working_revision":1,"revision_sha256":"b"*64,"unresolved":[{"code":"readable_scope_only"}]}
-        reference={"source_sha256":self.sha,"artifact_id":"native-test","working_revision_head":{"revision_sha256":"b"*64}}
-        with patch.object(maps,"_container",return_value=self.container), patch.object(maps,"_require_project_document",return_value={}), patch.object(maps,"_document_source_sha256",return_value=self.sha), patch.object(maps,"resolve_source_record_path",return_value=self.source), patch("app.adapters.agents.codex_app_server.document_map_executor.execute_document_map",return_value=output), patch("app.application.agent_workflow.native_structure_bridge.get_native_structure_reference",return_value=reference), patch.object(maps,"start_document_source_items",return_value={"status":"QUEUED","jobs":[{"job_id":"child"}],"expected_scope_ids":["image:main"]}) as start:
-            result=maps.run_durable_document_map(job,Context())
-            self.assertEqual(result["status"],"PARTIAL")
-            self.assertEqual(result["source_item_job_ids"],["child"])
-            self.assertEqual(start.call_args.args[2].command_id,job.job_id+":source-items")
-            output_without_map={"status":"PARTIAL","unresolved":[{"code":"no_publishable_scope"}]}
-            with patch("app.adapters.agents.codex_app_server.document_map_executor.execute_document_map",return_value=output_without_map):
-                start.reset_mock(); result=maps.run_durable_document_map(job,Context()); start.assert_not_called()
-                self.assertEqual(result["source_items_status"],"NOT_STARTED_NO_PUBLISHABLE_MAP")
 
 
 if __name__ == "__main__": unittest.main()

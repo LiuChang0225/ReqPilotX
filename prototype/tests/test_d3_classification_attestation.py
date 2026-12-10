@@ -49,7 +49,7 @@ class D3ClassificationAttestationTests(unittest.TestCase):
         self.policy_closure = compile_d3_classification_policy_closure(self.kit)
         self.runner = compile_d3_runner_authority(
             self.kit,
-            "app-server-product",
+            "provider-product",
         )
         self.suggestions = _suggestions(self.kit.identity.bundle_sha256)
         self.receipt = _receipt(
@@ -84,7 +84,7 @@ class D3ClassificationAttestationTests(unittest.TestCase):
             materialized = materialize_agent_kit(
                 self.kit,
                 Path(raw) / "app-server-kit",
-                runner_profile_id="app-server-product",
+                runner_profile_id="provider-product",
             )
             copied = compile_d3_classification_policy_closure(
                 load_portable_agent_kit(materialized.root)

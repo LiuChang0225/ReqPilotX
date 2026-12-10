@@ -346,32 +346,6 @@ def build_local_rules_profile(
     )
 
 
-def build_codex_agent_profile(
-    *,
-    project_id: str,
-    revision: int = 0,
-) -> ProjectProcessingProfileV1:
-    """Build the fixed local Codex document-processing profile.
-
-    ``codex`` is an internal execution identity, not a user-selectable cloud
-    provider. Source capture remains deterministic; semantic interpretation is
-    delegated to the configured local Codex App Server runtime.
-    """
-
-    return build_project_processing_profile(
-        project_id=project_id,
-        document=DocumentProcessingProfileV1(
-            primary_parser="pymupdf",
-            enhancement_chain=(),
-            complex_vision=None,
-            auto_escalation=True,
-        ),
-        llm_provider="codex",
-        knowledge_backend="none",
-        revision=revision,
-    )
-
-
 def build_resolved_processing_plan(
     *,
     project_id: str,
@@ -491,7 +465,6 @@ __all__ = [
     "RunProfileOverrideV1",
     "RuntimeCapabilityV1",
     "build_local_rules_profile",
-    "build_codex_agent_profile",
     "build_project_processing_profile",
     "build_resolved_processing_plan",
     "compute_project_processing_profile_sha256",

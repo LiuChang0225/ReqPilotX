@@ -17,9 +17,6 @@ else:
 
 from datetime import datetime, timezone
 import json
-from pathlib import Path
-import sys
-from types import SimpleNamespace
 import unittest
 
 from app.application.agent_workflow.d2_table_regions import (
@@ -56,13 +53,6 @@ from app.domain.extraction.source_ir import (
     stable_source_ir_id,
     stable_table_id,
 )
-
-
-SCRIPTS_ROOT = Path(__file__).resolve().parents[1] / "scripts"
-if str(SCRIPTS_ROOT) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_ROOT))
-
-from canonical_d2_app_server_canary import _d2_region_summary
 
 
 KIT_SHA = "b" * 64
@@ -198,46 +188,9 @@ class PdsPrivateRegionBoundaryOracleTests(unittest.TestCase):
         self.assertGreater(result["tail_scope_group_mismatch_count"], 0)
         self.assertIn("SCOPE_GROUPING_MISMATCH", result["reason_codes"])
 
-    def test_oracle_is_source_gated_and_canary_summary_is_posthoc_only(self) -> None:
-        artifact = _compile_expected(self.source)
-        proposal = SimpleNamespace(
-            source_sha256=PDS_PRIVATE_REGION_BOUNDARY_SOURCE_SHA256,
-            status=SimpleNamespace(value="COMPLETE"),
-            logical_objects=(),
-            table_region_dispositions=(),
-            physical_table_evidence=(),
-            base_table_replacements=(),
-            nested_region_ids=(),
-            false_region_ids=(),
-            unresolved_region_ids=(),
-            unresolved_empty_table_ids=(),
-            unresolved_supplemental_evidence_ids=(),
-            unresolved_codes=(),
-        )
-        summary = _d2_region_summary(
-            SimpleNamespace(
-                proposal=proposal,
-                host_validation_receipt=SimpleNamespace(receipt_sha256="d" * 64),
-                stage_artifact=SimpleNamespace(
-                    status=SimpleNamespace(value="VALIDATED"),
-                    artifact_id="agent-artifact-" + "e" * 32,
-                    payload_sha256="f" * 64,
-                ),
-                execution_receipt=SimpleNamespace(receipt_sha256="1" * 64),
-                compilation=SimpleNamespace(table_region_artifact=artifact),
-            )
-        )
-        other_source_artifact = _compile_expected(
-            _source_fixture(source_sha256="9" * 64)
-        )
-
-        self.assertEqual(
-            summary["private_region_boundary_oracle"]["verdict"],
-            "PASS",
-        )
-        self.assertIsNone(
-            evaluate_pds_private_region_boundary_oracle(other_source_artifact)
-        )
+    def test_oracle_is_source_gated(self) -> None:
+        other_source_artifact = _compile_expected(_source_fixture(source_sha256="9" * 64))
+        self.assertIsNone(evaluate_pds_private_region_boundary_oracle(other_source_artifact))
 
     def test_manifest_is_private_text_free_and_locked_to_reference_identity(
         self,

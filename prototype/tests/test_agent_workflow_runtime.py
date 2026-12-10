@@ -13,11 +13,6 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from app.adapters.agents.codex_app_server.probe import (
-    build_command,
-    configured_auth_store,
-    ProbeError,
-)
 from app.adapters.persistence.postgres_jobs import PostgresJobQueue
 from app.adapters.persistence.postgres_jobs import (
     _replace_succeeded_extraction_result_artifact_reference,
@@ -50,16 +45,6 @@ class AgentWorkflowRuntimeTests(unittest.TestCase):
             "observability-receipt",
         )
 
-    def test_explicit_authorized_file_store_does_not_force_keyring(self):
-        with patch.dict(os.environ, {"REQPILOT_CODEX_AUTH_STORE": "file"}):
-            command = build_command(Path("/opt/codex"))
-            self.assertIn('cli_auth_credentials_store="file"', command)
-            self.assertNotIn('cli_auth_credentials_store="keyring"', command)
-        with patch.dict(
-            os.environ, {"REQPILOT_CODEX_AUTH_STORE": 'file"; forged=true'}
-        ):
-            with self.assertRaises(ProbeError):
-                configured_auth_store()
 
     def test_worker_passes_exact_job_identity_to_atomic_claim(self):
         identity = "job-" + "9" * 32
@@ -112,7 +97,7 @@ class AgentWorkflowRuntimeTests(unittest.TestCase):
         self.assertEqual(reap[1][:2], (identity, identity))
         self.assertIn("queued.id = %s", claim[0])
         self.assertEqual(claim[1][:2], (identity, identity))
-        self.assertIn("queued.kind = 'agent.document-map'", claim[0])
+        self.assertNotIn("queued.kind = 'agent.document-map'", claim[0])
         self.assertIn("queued.kind <> 'agent.source-item.images'", claim[0])
         self.assertIn("dependency.status <> 'SUCCEEDED'", claim[0])
         self.assertIn("dependency.id IS NULL", claim[0])

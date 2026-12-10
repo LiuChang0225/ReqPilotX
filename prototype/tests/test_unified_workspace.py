@@ -1147,6 +1147,22 @@ class UnifiedWorkspaceTests(unittest.TestCase):
         self.assertEqual(workspace["summary"]["preview_status"], "READY")
         self.assertTrue(workspace["summary"]["preview_cache_hit"])
 
+    def test_missing_source_does_not_break_workspace_navigation(self) -> None:
+        from reqpilotx_server.application import runtime
+
+        project, document = self._create_project_with_document("-missing-source")
+        url = f"/api/projects/{project['id']}/sor-documents/{document['id']}"
+        with patch.object(runtime, "_runtime_record_path", side_effect=FileNotFoundError):
+            client = TestClient(main.app)
+            workspace = client.get(url + "/workspace?include_preview=1")
+            download = client.get(url + "/file")
+
+        self.assertEqual(workspace.status_code, 200)
+        self.assertFalse(workspace.json()["document"]["source_available"])
+        self.assertTrue(workspace.json()["summary"]["preview_cache_hit"])
+        self.assertEqual(download.status_code, 404)
+        self.assertEqual(download.json()["detail"]["code"], "SOR_SOURCE_NOT_FOUND")
+
     def test_removed_preview_routes_are_not_registered(self) -> None:
         route_paths = {
             str(getattr(route, "path", ""))

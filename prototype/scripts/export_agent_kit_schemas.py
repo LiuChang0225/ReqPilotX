@@ -84,14 +84,14 @@ from app.application.agent_workflow.source_requirement_baseline import (  # noqa
 from app.application.agent_workflow.source_item_visual import (  # noqa: E402
     SourceItemImageScopeCandidateV1,
 )
-from app.adapters.agents.codex_app_server.native_source_item_text_reference import (  # noqa: E402
+from reqpilotx_server.adapters.agents.source_item_text_receipts import (  # noqa: E402
     SourceItemTextBatchCandidateV1,
 )
-from app.adapters.agents.codex_app_server.native_source_item_text_windowed import (  # noqa: E402
+from reqpilotx_server.adapters.agents.source_item_text_windows import (  # noqa: E402
     SourceItemTextBoundaryAgentCandidateV1,
     SourceItemTextClassificationAgentCandidateV1,
 )
-from app.adapters.agents.codex_app_server.native_source_requirement_windowed_reference import (  # noqa: E402
+from reqpilotx_server.adapters.agents.source_requirement_windows import (  # noqa: E402
     SourceRequirementBoundaryAgentCandidateV1,
     SourceRequirementClassificationAgentCandidateV1,
 )

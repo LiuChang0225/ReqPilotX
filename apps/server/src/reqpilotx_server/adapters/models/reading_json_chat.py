@@ -14,15 +14,16 @@ import json
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
-from pathlib import Path
 from typing import Any, Mapping, Protocol
 from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
 from pydantic import BaseModel
 
 from reqpilotx_server.runtime_paths import resolve_storage_dir
+from reqpilotx_server.adapters.models import opencode_go
 
 
 DEFAULT_AZURE_API_VERSION = "2024-10-21"
@@ -31,7 +32,7 @@ DEFAULT_ALIYUN_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 DEFAULT_ALIYUN_MODEL = "qwen3.8-max"
 DEFAULT_READING_TIMEOUT_SECONDS = 180.0
 DEFAULT_READING_MAX_RETRIES = 0
-_ALLOWED_PROVIDERS = frozenset({"none", "codex", "azure", "aliyun"})
+_ALLOWED_PROVIDERS = frozenset({"none", "azure", "aliyun", opencode_go.PROVIDER})
 _DASHSCOPE_PUBLIC_HOSTS = frozenset(
     {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"}
 )
@@ -49,7 +50,7 @@ class ReadingAIConfig:
     provider: str = "none"
     model_name: str = ""
     endpoint: str = ""
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     api_version: str = DEFAULT_AZURE_API_VERSION
     auth_mode: str = "auto"
     allow_interactive_login: bool = False
@@ -63,7 +64,6 @@ class ReadingAIConfig:
         if self.auth_mode not in {"auto", "api_key", "rbac"}:
             raise ValueError("unsupported reading Azure auth mode")
         if self.configuration_source not in {
-            "CODEX_RUNTIME",
             "READING_OVERRIDE",
             "SHARED_RUNTIME",
             "NONE",
@@ -80,11 +80,9 @@ class ReadingAIConfig:
     def ready(self) -> bool:
         if self.provider == "none":
             return False
-        if self.provider == "codex":
-            return self.endpoint == "codex-app-server" and bool(self.model_name)
         if not self.endpoint or not self.model_name:
             return False
-        if self.provider == "aliyun":
+        if self.provider in {"aliyun", opencode_go.PROVIDER}:
             return bool(self.api_key)
         if self.auth_mode == "api_key":
             return bool(self.api_key)
@@ -119,6 +117,17 @@ class OpenAIReadingJsonChatTransport:
             )
         if config.provider == "aliyun":
             return self._complete_aliyun(config=config, messages=messages)
+        if config.provider == opencode_go.PROVIDER:
+            _enforce_payload_safe_openai_logging()
+            with opencode_go.new_client(config.api_key, timeout=config.timeout_seconds, max_retries=config.max_retries) as client:
+                completion = client.chat.completions.create(
+                    model=opencode_go.model_id(config.model_name), messages=messages,
+                    max_tokens=4096, response_format={"type": "json_object"},
+                    extra_headers=opencode_go.session_headers(uuid4().hex),
+                )
+            if not completion.choices:
+                raise RuntimeError("reading OpenCode Go chat returned no choices")
+            return _extract_json_object(completion.choices[0].message.content or "")
         raise RuntimeError("reading AI provider is not configured")
 
     def _complete_azure(
@@ -263,7 +272,9 @@ def load_reading_ai_config(
         "DASHSCOPE_API_KEY",
         "REQPILOT_ALIYUN_API_KEY",
     )
-    provider = explicit_provider or ("aliyun" if shared_aliyun_key else "none")
+    provider = explicit_provider or value("REQPILOT_AGENT_PROVIDER").lower() or (
+        "aliyun" if shared_aliyun_key else "none"
+    )
     configuration_source = (
         "READING_OVERRIDE"
         if explicit_provider
@@ -289,6 +300,10 @@ def load_reading_ai_config(
         minimum=0,
         maximum=5,
     )
+    if provider == opencode_go.PROVIDER:
+        return ReadingAIConfig(provider=provider, model_name=opencode_go.model_id(value("REQPILOT_READING_MODEL_ID", "REQPILOT_AGENT_MODEL_ID")),
+                               endpoint=opencode_go.BASE_URL, api_key=value(opencode_go.API_KEY_SETTING),
+                               timeout_seconds=timeout, max_retries=retries, configuration_source=configuration_source)
     if provider == "aliyun":
         endpoint = normalize_dashscope_base_url(
             value(
@@ -302,6 +317,7 @@ def load_reading_ai_config(
             provider=provider,
             model_name=value(
                 "REQPILOT_READING_ALIYUN_MODEL",
+                "REQPILOT_READING_MODEL_ID",
                 "REQPILOT_ALIYUN_CHAT_MODEL",
                 default=DEFAULT_ALIYUN_MODEL,
             ),
@@ -320,6 +336,8 @@ def load_reading_ai_config(
             provider=provider,
             model_name=value(
                 "REQPILOT_READING_AZURE_DEPLOYMENT",
+                "REQPILOT_READING_MODEL_ID",
+                "AZURE_OPENAI_CHAT_DEPLOYMENT",
             ),
             endpoint=normalize_azure_endpoint(value("AZURE_OPENAI_ENDPOINT")),
             api_key=value("AZURE_OPENAI_API_KEY"),

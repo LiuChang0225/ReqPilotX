@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from reqpilotx_server.adapters.agents.codex_app_server.native_source_requirement_windowed_reference import (
+from reqpilotx_server.adapters.agents.source_requirement_windows import (
     NativeSourceRequirementWindowedCheckpointV1,
 )
 from reqpilotx_server.application.agent_workflow.source_requirement_baseline import (

@@ -1202,6 +1202,21 @@ describe("NativeStructureReferenceDock", () => {
     expect(acceptedPreview).not.toHaveBeenCalled();
   });
 
+  it("renders a published structure without optional table blocks or findings", async () => {
+    const minimal = structuredClone(reference);
+    for (const node of minimal.document_tree.nodes) {
+      delete node.finding_codes;
+      delete node.content_blocks;
+    }
+    vi.spyOn(api, "nativeStructureReference").mockResolvedValue(minimal);
+    vi.spyOn(api, "sourceRequirementBaselineOutline").mockResolvedValue(sourceRequirementOutline);
+    vi.spyOn(api, "sourceRequirementRecord").mockResolvedValue(sourceRequirementDetail);
+    render(<NativeStructureReferenceDock projectId="project-1" documentId="document-1"
+      sourceSha256={reference.source_sha256} onPageChange={vi.fn()} mode="SOURCE_REQUIREMENTS" />);
+    expect(await screen.findByRole("tree", { name: "原文层级与条目" })).toBeVisible();
+    expect(screen.getAllByRole("treeitem").length).toBeGreaterThan(0);
+  });
+
   it("keeps D3 on the accepted ledger tree and does not fetch D2 working revisions", async () => {
     vi.spyOn(api, "nativeStructureReference").mockResolvedValue(reference);
     vi.spyOn(api, "sourceRequirementBaselineOutline").mockResolvedValue(
@@ -2957,7 +2972,7 @@ describe("NativeStructureReferenceDock", () => {
     vi.spyOn(api, "nativeStructureReference").mockResolvedValue(reference);
     vi.spyOn(api, "submitNativeStructureFeedback").mockResolvedValue({
       schema_version: "native-structure-feedback-result/v1",
-      delivery_message: "指引已保存到本地开发反馈队列；Codex App Agent 尚未读取。",
+      delivery_message: "节点指引已保存。",
       feedback: {
         schema_version: "native-structure-feedback/v1",
         feedback_id: "native-structure-feedback-1",
@@ -2999,12 +3014,12 @@ describe("NativeStructureReferenceDock", () => {
     await user.click(screen.getByRole("button", { name: "保存指引" }));
 
     expect(
-      await screen.findByText(/Codex App Agent 尚未读取/),
+      await screen.findByText("节点指引已保存。"),
     ).toBeVisible();
     expect(screen.getByText(/已保存，等待 Agent 读取/)).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "继续处理 1 条指引" }),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: "继续处理 1 条指引" }),
+    ).not.toBeInTheDocument();
   });
 
   it("restores expand controls and main-style keyboard tree navigation", async () => {
@@ -3173,86 +3188,6 @@ describe("NativeStructureReferenceDock", () => {
     expect(workbench.style.getPropertyValue("--native-source-share")).toBe(
       "38fr",
     );
-  });
-
-  it("queues all saved feedback through one visible document-level action", async () => {
-    const user = userEvent.setup();
-    const handoff = {
-      schema_version: "native-structure-agent-handoff/v1" as const,
-      handoff_id: "handoff-1",
-      project_id: "project-1",
-      document_id: "document-1",
-      source_sha256: reference.source_sha256,
-      artifact_id: reference.artifact_id,
-      command_id: "continue-1",
-      input_fingerprint: "b".repeat(64),
-      status: "QUEUED_FOR_CODEX_APP" as const,
-      feedback_ids: ["feedback-1"],
-      proposal_decision_ids: ["decision-1", "decision-2"],
-      affected_node_ids: ["doc-main"],
-      decision_counts: { CONFIRM: 2, UNDO: 0, KEEP_UNRESOLVED: 0 },
-      requires_scoped_structure_revision: true,
-      requires_scoped_evidence_recovery: false,
-      preserve_unaffected_nodes: true,
-      created_at_utc: "2026-08-27T02:00:00Z",
-    };
-    const readyReference: NativeStructureReferencePublicV1 = {
-      ...reference,
-      continuation: {
-        ...reference.continuation,
-        status: "READY_TO_CONTINUE",
-        can_continue: true,
-        pending_feedback_count: 1,
-        pending_proposal_decision_count: 2,
-      },
-    };
-    const queuedReference: NativeStructureReferencePublicV1 = {
-      ...readyReference,
-      continuation: {
-        ...readyReference.continuation,
-        status: "QUEUED_FOR_CODEX_APP",
-        can_continue: false,
-        pending_feedback_count: 0,
-        pending_proposal_decision_count: 0,
-        latest_handoff: handoff,
-      },
-      feedback_capability: {
-        ...readyReference.feedback_capability,
-        agent_delivery: "QUEUED_FOR_CODEX_APP",
-      },
-    };
-    vi.spyOn(api, "nativeStructureReference")
-      .mockResolvedValueOnce(readyReference)
-      .mockResolvedValueOnce(queuedReference);
-    const continueRequest = vi
-      .spyOn(api, "continueNativeStructureReference")
-      .mockResolvedValue({
-        schema_version: "native-structure-continue-result/v1",
-        handoff,
-        job: null,
-        delivery_message:
-          "本轮反馈已进入 Codex App 协作队列；Agent 尚未确认读取。",
-      });
-
-    render(
-      <NativeStructureReferenceDock
-        projectId="project-1"
-        documentId="document-1"
-        sourceSha256={reference.source_sha256}
-        onPageChange={vi.fn()}
-      />,
-    );
-
-    await user.click(
-      await screen.findByRole("button", { name: "继续处理 1 条指引" }),
-    );
-    await waitFor(() => expect(continueRequest).toHaveBeenCalledTimes(1));
-    const agentNext = screen.getByRole("region", { name: "Agent 下一步" });
-    expect(agentNext).toHaveTextContent("Agent 待读取");
-    expect(agentNext).toHaveTextContent("等待 Agent 真实读取回执");
-    expect(
-      screen.queryByRole("button", { name: /继续处理/ }),
-    ).not.toBeInTheDocument();
   });
 
   it("shows adaptive tool use, Agent revision, and Host revalidation", async () => {

@@ -423,7 +423,6 @@ export interface ReadingAIReadinessV1 extends ReadingJsonRecord {
   provider_id?: string | null;
   model_name?: string | null;
   configuration_source:
-    | "CODEX_RUNTIME"
     | "READING_OVERRIDE"
     | "SHARED_RUNTIME"
     | "NONE"

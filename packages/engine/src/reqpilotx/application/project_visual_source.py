@@ -15,6 +15,36 @@ from reqpilotx.domain.extraction.source_ir import (
 )
 
 
+VISUAL_PDF_GAP_CODES = frozenset({
+    "pdf_full_page_image_without_visible_text",
+    "pdf_vector_text_with_low_native_unicode_coverage",
+    "pdf_visual_text_provider_not_configured",
+})
+
+
+def visual_pdf_gap_page(diagnostic: SourceDiagnostic) -> int | None:
+    locator = diagnostic.native_locator
+    if (diagnostic.code in VISUAL_PDF_GAP_CODES and diagnostic.severity is SourceDiagnosticSeverity.WARNING
+            and locator is not None and locator.format.value == "pdf"):
+        return locator.page_number
+    return None
+
+
+def visual_body_source_ids(snapshot: SourceIRSnapshot) -> set[str]:
+    """Select readable observations, excluding page furniture and empty OCR."""
+    observations = {
+        (page.visual_text_snapshot_id, observation.observation_id)
+        for page in snapshot.visual_text_snapshots for observation in page.observations
+        if observation.content_type in {"TEXT", "TABLE"}
+    }
+    return {
+        node.source_node_id for node in snapshot.nodes
+        if node.visual_text_ref is not None
+        and (node.visual_text_ref.snapshot_id, node.visual_text_ref.observation_id) in observations
+        and (node.raw_text.strip() or (node.table_payload and any(cell.raw_text.strip() for cell in node.table_payload.cells)))
+    }
+
+
 def project_visual_source(
     base: SourceIRSnapshot,
     snapshots: tuple[VisualTextSnapshot, ...],

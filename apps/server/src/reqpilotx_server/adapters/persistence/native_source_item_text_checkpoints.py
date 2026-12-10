@@ -9,7 +9,7 @@ from typing import Any, Literal, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from reqpilotx_server.adapters.agents.codex_app_server.native_source_item_text_windowed import (
+from reqpilotx_server.adapters.agents.source_item_text_windows import (
     NativeSourceItemTextWindowedCheckpointV1,
     source_item_text_boundary_set_sha256,
 )

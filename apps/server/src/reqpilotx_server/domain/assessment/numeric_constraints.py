@@ -227,8 +227,6 @@ _DETACHED_UNIT_VALUE_PATTERN = re.compile(
     rf"{_GENERIC_BARE_UNIT}\s*[\]\)\uff09])\s*[:=]\s*{_OPTIONAL_SIGN}{_LOOSE_NUMBER})",
     re.IGNORECASE,
 )
-_WORD_NUMBER_WITH_UNIT_PATTERN = _ENGLISH_NUMBER_WORD_PATTERN
-_CHINESE_WORD_NUMBER_WITH_UNIT_PATTERN = _CHINESE_NUMBER_WORD_PATTERN
 _MEASUREMENT_UNIT_AFTER_IDENTIFIER_PATTERN = re.compile(
     rf"^\s*(?:[-\u2010-\u2015:]\s*)*(?:[\(\[\{{\uff08\u3010]\s*)*"
     rf"(?:{_GENERIC_BARE_UNIT}|millimet(?:er|re)s?|kilopascals?|ohms?|kg|rpm|db|"
@@ -1456,14 +1454,6 @@ def _all_numeric_tokens_are_consumed(
                 continue
             return False
     return True
-
-
-def _text_has_numeric_token(text: str) -> bool:
-    if _NUMERIC_TOKEN_PATTERN.search(text):
-        return True
-    if _ENGLISH_NUMBER_WORD_PATTERN.search(text) or _CHINESE_NUMBER_WORD_PATTERN.search(text):
-        return True
-    return any(unicodedata.category(character).startswith("N") for character in text)
 
 
 def _numeric_identifier_spans(text: str) -> tuple[tuple[int, int], ...]:

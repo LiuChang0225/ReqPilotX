@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as apiClient from "../../shared/api/client";
@@ -19,14 +19,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  vi.spyOn(apiClient, "request").mockResolvedValue({
-    schema_version: "codex-runtime-readiness/v1",
-    ready: true,
-    runtime_id: "codex-app-server",
-    model_name: "gpt-5.6-sol",
-    configuration_source: "CODEX_RUNTIME",
-    reason_code: null,
-  });
+  vi.spyOn(apiClient, "request").mockResolvedValue(providerReadiness());
   vi.spyOn(api, "workerFleet").mockResolvedValue(workerFleetPayload());
 });
 
@@ -42,7 +35,7 @@ function profile(
       complex_vision: null,
       auto_escalation: true,
     },
-    llm_provider: "codex",
+    llm_provider: "none",
     knowledge_backend: "none",
     revision: 1,
     canonical_sha256: "a".repeat(64),
@@ -148,83 +141,26 @@ function renderPanel(patch: Partial<WorkspaceContextValue> = {}) {
   );
 }
 
-describe("SettingsPanel Codex automatic runtime", () => {
+describe("SettingsPanel Agent runtime", () => {
   it("ends the loading message after failure and can retry", async () => {
     vi.mocked(apiClient.request).mockRejectedValueOnce(new Error("offline"));
     renderPanel();
     expect(await screen.findByText("Agent 状态尚未取得，可刷新状态重试。")).toBeVisible();
     expect(screen.queryByText("正在读取 Agent 运行配置…")).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "刷新状态" }));
-    expect(await screen.findByText("已登录")).toBeVisible();
+    expect(await screen.findByText("配置就绪")).toBeVisible();
   });
   it("does not classify missing runtime or project data as a fault or legacy configuration", async () => {
     renderPanel({ selectedProject: null, processingProfile: null, readiness: null });
-    await screen.findByText("已登录");
+    await screen.findByText("配置就绪");
     expect(screen.getByText("本地核心状态未取得")).toBeVisible();
     expect(screen.queryByText("本地核心异常")).not.toBeInTheDocument();
     expect(screen.queryByText("旧自定义方案")).not.toBeInTheDocument();
   });
-  it("shows one Codex path and no provider configuration controls", async () => {
-    renderPanel();
-
-    expect(await screen.findByText("已登录")).toBeInTheDocument();
-    expect(screen.getByText("reqpilotx-document-reading")).toBeInTheDocument();
-    expect(screen.getByText("reqpilotx-pdf-understanding")).toBeInTheDocument();
-    expect(screen.getByText("reqpilotx-structure-tree-generation")).toBeInTheDocument();
-    expect(screen.getByText("reqpilotx-requirement-recognition")).toBeInTheDocument();
-    expect(screen.getByText("reqpilotx-requirement-decomposition")).toBeInTheDocument();
-    expect(screen.getByText("自动方案")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-  });
-  it("names a new project's capture-only profile without calling it a legacy provider", async () => {
-    renderPanel({ processingProfile: profile({ llm_provider: "none", revision: 0 }) });
-    await screen.findByText("已登录");
+  it("shows a capture-only project separately from service Agent configuration", async () => {
+    renderPanel({ processingProfile: profile({ llm_provider: "none" }) });
+    await screen.findByText("配置就绪");
     expect(screen.getByText("仅原文捕获")).toBeVisible();
-    expect(screen.getByRole("button", { name: "启用 Agent 自动方案" })).toBeEnabled();
-    expect(screen.queryByText("旧自定义方案")).not.toBeInTheDocument();
-  });
-
-  it("reports Codex login as the recovery action", async () => {
-    vi.mocked(apiClient.request).mockResolvedValue({
-      schema_version: "codex-runtime-readiness/v1",
-      ready: false,
-      runtime_id: "codex-app-server",
-      model_name: "gpt-5.6-sol",
-      configuration_source: "CODEX_RUNTIME",
-      reason_code: "reading_codex_auth_required",
-    });
-    renderPanel();
-
-    expect(await screen.findByText(/Codex 尚未登录/)).toBeInTheDocument();
-    expect(screen.getByText("需要处理")).toBeInTheDocument();
-  });
-
-  it("can replace a legacy project profile with the automatic path", async () => {
-    const save = vi.spyOn(api, "saveProjectProcessingProfile").mockResolvedValue({
-      profile: profile(),
-    });
-    const refreshProject = vi.fn().mockResolvedValue(undefined);
-    renderPanel({
-      processingProfile: profile({
-        llm_provider: "aliyun",
-        revision: 4,
-      }),
-      refreshProject,
-    });
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "恢复自动方案" }));
-
-    await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(save).toHaveBeenCalledWith(
-      "project-1",
-      expect.objectContaining({
-        expected_revision: 4,
-        llm_provider: "codex",
-        knowledge_backend: "none",
-      }),
-    );
-    expect(refreshProject).toHaveBeenCalled();
   });
 });
 
@@ -234,7 +170,7 @@ function providerReadiness(patch: Record<string, unknown> = {}) {
     ready: true,
     configured: true,
     runtime_id: "provider-tool-loop",
-    provider_id: "aliyun",
+    provider_id: "opencode-go",
     model_name: "configured-provider-model",
     configuration_source: "AGENT_PROVIDER_PROFILE",
     readiness_scope: "configuration",
@@ -245,9 +181,8 @@ function providerReadiness(patch: Record<string, unknown> = {}) {
 }
 
 describe("SettingsPanel selected Agent runtime diagnostics", () => {
-  it.each(["azure", "aliyun"])("shows %s configuration without claiming login or giving Codex instructions", async (provider) => {
+  it.each(["azure", "opencode-go"])("shows %s configuration without claiming login or giving Codex instructions", async (provider) => {
     vi.mocked(apiClient.request).mockResolvedValue(providerReadiness({ provider_id: provider }));
-    const codexProbe = vi.spyOn(api, "codexReadiness");
     renderPanel({ processingProfile: profile({ llm_provider: "none", revision: 0 }) });
 
     expect(await screen.findByText("配置就绪")).toBeVisible();
@@ -259,7 +194,6 @@ describe("SettingsPanel selected Agent runtime diagnostics", () => {
     expect(screen.queryByText(/Codex/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "启用 Agent 自动方案" })).not.toBeInTheDocument();
     expect(apiClient.request).toHaveBeenCalledWith("/api/runtime/agent-readiness");
-    expect(codexProbe).not.toHaveBeenCalled();
   });
 
   it("reports missing provider configuration without a ChatGPT login instruction", async () => {

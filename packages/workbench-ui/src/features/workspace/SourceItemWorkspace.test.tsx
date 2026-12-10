@@ -51,7 +51,7 @@ it("does not replace a failed native read with a legacy workflow",async()=>{
 });
 it("gives an ungenerated ledger a recovery path without hiding other conflicts",async()=>{
   const request=vi.spyOn(client,"request").mockRejectedValue(new client.ApiError("原文条目尚未生成",409,null));
-  const view=render(<WorkspaceProvider value={context()}><SourceItemWorkspace task="export" fallback={<div>unrelated legacy</div>}/></WorkspaceProvider>);
+  render(<WorkspaceProvider value={context()}><SourceItemWorkspace task="export" fallback={<div>unrelated legacy</div>}/></WorkspaceProvider>);
   expect(await screen.findByText(/还没有可导出的原文工作版/)).toBeVisible();
   request.mockRejectedValue(new client.ApiError("工作版版本冲突",409,null));
   fireEvent.click(screen.getByRole("button",{name:"同步已有成果"}));

@@ -3,24 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from reqpilotx_server.adapters.agents.codex_app_server import (
-    CODEX_APP_SERVER_RUNTIME_VERSION,
-    CodexAppServerAgentRuntime,
-    LocalCodexAppServerStructureDriver,
-)
-from reqpilotx_server.adapters.agents.codex_app_server.structure_handoff_executor import (
-    LocalCanonicalStructureHandoffExecutor,
-)
-from reqpilotx_server.adapters.agents.codex_app_server.source_requirement_window_executor import (
-    LocalCanonicalSourceRequirementWindowExecutor,
-)
-from reqpilotx_server.adapters.agents.codex_app_server.source_item_text_executor import (
-    LocalCanonicalSourceItemTextExecutor,
-)
-from reqpilotx_server.adapters.agents.codex_app_server.semantic_app_server import (
-    CodexAppServerConsensusSemanticProvider,
-    LocalCodexAppServerSemanticDriver,
-)
 from reqpilotx_server.adapters.persistence.postgres_agent_structure_proposals import (
     PostgresAgentStructureProposalRepository,
 )
@@ -72,10 +54,6 @@ from reqpilotx_server.ports.object_store import ObjectStore
 from reqpilotx_server.ports.requirement_enrichment_repository import (
     RequirementEnrichmentRepositoryPort,
 )
-from reqpilotx_server.ports.requirement_atomization_provider import (
-    RequirementAtomizationProviderPort,
-)
-from reqpilotx_server.ports.semantic_provider import PreflightSemanticProviderPort
 from reqpilotx_server.ports.source_requirement_window_executor import (
     SourceRequirementWindowExecutorPort,
 )
@@ -98,8 +76,6 @@ class RuntimeContainer:
     agent_structure_steer_repository: AgentStructureSteerRepository | None = None
     agent_runtime: AgentRuntimePort | None = None
     agent_structure_handoff_executor: AgentStructureHandoffExecutorPort | None = None
-    semantic_provider: PreflightSemanticProviderPort | None = None
-    requirement_atomization_provider: RequirementAtomizationProviderPort | None = None
     source_requirement_window_executor: SourceRequirementWindowExecutorPort | None = (
         None
     )
@@ -137,16 +113,15 @@ def build_runtime_container(
     agent_table_materialization_repository: (
         AgentTableMaterializationRepository | None
     ) = None
-    (
-        agent_runtime,
-        semantic_provider,
-        requirement_atomization_provider,
-    ) = _build_agent_runtime_components(settings)
-    agent_structure_handoff_executor = _build_structure_handoff_executor(settings)
-    source_requirement_window_executor = (
-        _build_source_requirement_window_executor(settings)
-    )
-    source_item_text_executor = _build_source_item_text_executor(settings)
+    source_requirement_window_executor = None
+    source_item_text_executor = None
+    if settings.agent_runtime_backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
+        from reqpilotx_server.adapters.agents.provider_window_executors import (
+            build_provider_window_executor,
+        )
+
+        source_requirement_window_executor = build_provider_window_executor(settings)
+        source_item_text_executor = build_provider_window_executor(settings, text=True)
     if settings.database_backend is DatabaseBackend.POSTGRESQL:
         database = PostgresDatabase(settings.database_url)
         if apply_migrations:
@@ -195,126 +170,8 @@ def build_runtime_container(
         agent_structure_proposal_repository=agent_structure_proposal_repository,
         agent_structure_loop_repository=agent_structure_loop_repository,
         agent_structure_steer_repository=agent_structure_steer_repository,
-        agent_runtime=agent_runtime,
-        agent_structure_handoff_executor=agent_structure_handoff_executor,
-        semantic_provider=semantic_provider,
-        requirement_atomization_provider=requirement_atomization_provider,
         source_requirement_window_executor=source_requirement_window_executor,
         source_item_text_executor=source_item_text_executor,
-    )
-
-
-def _build_agent_runtime(settings: RuntimeSettings) -> AgentRuntimePort | None:
-    return _build_agent_runtime_components(settings)[0]
-
-
-def _build_structure_handoff_executor(
-    settings: RuntimeSettings,
-) -> AgentStructureHandoffExecutorPort | None:
-    if settings.agent_runtime_backend in {
-        AgentRuntimeBackend.NONE, AgentRuntimeBackend.PROVIDER_TOOL_LOOP,
-    }:
-        return None
-    if settings.codex_bin is None or settings.codex_home is None:
-        raise ValueError("Codex App Server paths were not validated.")
-    if settings.development_root is None:
-        raise ValueError(
-            "Codex App Server host assets require REQPILOT_DEVELOPMENT_ROOT."
-        )
-    return LocalCanonicalStructureHandoffExecutor(
-        codex_bin=settings.codex_bin,
-        codex_home=settings.codex_home,
-        repository_root=settings.development_root,
-    )
-
-
-def _build_source_requirement_window_executor(
-    settings: RuntimeSettings,
-) -> SourceRequirementWindowExecutorPort | None:
-    if settings.agent_runtime_backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
-        from reqpilotx_server.adapters.agents.provider_window_executors import build_provider_window_executor
-        return build_provider_window_executor(settings, text=False)
-    if settings.agent_runtime_backend is AgentRuntimeBackend.NONE:
-        return None
-    if settings.codex_bin is None or settings.codex_home is None:
-        raise ValueError("Codex App Server paths were not validated.")
-    if settings.development_root is None:
-        raise ValueError(
-            "Codex App Server host assets require REQPILOT_DEVELOPMENT_ROOT."
-        )
-    return LocalCanonicalSourceRequirementWindowExecutor(
-        codex_bin=settings.codex_bin,
-        codex_home=settings.codex_home,
-        repository_root=settings.development_root,
-    )
-
-
-def _build_source_item_text_executor(
-    settings: RuntimeSettings,
-) -> SourceItemTextExecutorPort | None:
-    if settings.agent_runtime_backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
-        from reqpilotx_server.adapters.agents.provider_window_executors import build_provider_window_executor
-        return build_provider_window_executor(settings, text=True)
-    if settings.agent_runtime_backend is AgentRuntimeBackend.NONE:
-        return None
-    if settings.codex_bin is None or settings.codex_home is None:
-        raise ValueError("Codex App Server paths were not validated.")
-    if settings.development_root is None:
-        raise ValueError(
-            "Codex App Server host assets require REQPILOT_DEVELOPMENT_ROOT."
-        )
-    return LocalCanonicalSourceItemTextExecutor(
-        codex_bin=settings.codex_bin,
-        codex_home=settings.codex_home,
-        repository_root=settings.development_root,
-    )
-
-
-def _build_agent_runtime_components(
-    settings: RuntimeSettings,
-) -> tuple[
-    AgentRuntimePort | None,
-    PreflightSemanticProviderPort | None,
-    RequirementAtomizationProviderPort | None,
-]:
-    if settings.agent_runtime_backend in {
-        AgentRuntimeBackend.NONE, AgentRuntimeBackend.PROVIDER_TOOL_LOOP,
-    }:
-        return None, None, None
-    if settings.agent_runtime_backend is not AgentRuntimeBackend.CODEX_APP_SERVER:
-        raise ValueError("Unsupported Agent Runtime backend.")
-    if settings.codex_bin is None or settings.codex_home is None:
-        raise ValueError("Codex App Server paths were not validated.")
-    if settings.development_root is None:
-        raise ValueError(
-            "Codex App Server host assets require REQPILOT_DEVELOPMENT_ROOT."
-        )
-    repository_root = settings.development_root
-    structure_driver = LocalCodexAppServerStructureDriver(
-        codex_bin=settings.codex_bin,
-        codex_home=settings.codex_home,
-        repository_root=repository_root,
-    )
-    semantic_driver = LocalCodexAppServerSemanticDriver(
-        codex_bin=settings.codex_bin,
-        codex_home=settings.codex_home,
-        repository_root=repository_root,
-        model_id=settings.agent_model_id,
-        reuse_document_session=True,
-    )
-    semantic_provider = CodexAppServerConsensusSemanticProvider(
-        semantic_driver,
-        repetition_count=1,
-        max_concurrent_repetitions=1,
-    )
-    return (
-        CodexAppServerAgentRuntime(
-            structure_driver,
-            runtime_version=CODEX_APP_SERVER_RUNTIME_VERSION,
-            model_id=settings.agent_model_id,
-        ),
-        semantic_provider,
-        semantic_provider,
     )
 
 

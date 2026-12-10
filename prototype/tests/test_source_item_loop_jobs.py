@@ -19,7 +19,7 @@ from unittest.mock import patch
 from app.adapters.persistence import postgres_jobs as queue
 from app.application.agent_workflow import source_item_loop_jobs as loop
 from app.application.agent_workflow import native_loop_capabilities as caps
-from app.adapters.agents.codex_app_server.native_loop_driver import _digest
+from reqpilotx_server.adapters.agents.native_task_runtime import _digest
 from app.ports.job_queue import JobStatus
 from app.application.agent_workflow.source_requirement_jobs import (
     SourceItemNativeLoopRunReceiptV1,
@@ -32,13 +32,16 @@ from .test_source_item_review_context import fixture
 
 def runtime_receipt():
     return {
-        "adapter_id": "reqpilotx-codex-native-loop",
+        "adapter_id": "reqpilotx-provider-tool-loop",
+        "transport_kind": "PROVIDER_TOOL_LOOP",
+        "local_state_persisted": True,
+        "run_state_sha256": "f" * 64,
+        "run_state_reference": "run-state.json",
         "status": "COMPLETED",
-        "terminal_snapshot_verified": True,
-        "thread_retained": True,
+                "thread_retained": True,
         "thread_id": "thread",
         "turn_id": "turn",
-        "identity": {"model_id": "model"},
+        "identity": {"model_id": "model", "provider": "azure"},
         "is_human_accepted": False,
         "tools": [{"name": "reqpilot_publish", "success": True}],
     }
@@ -61,12 +64,12 @@ class ReceiptTests(unittest.TestCase):
         )
         self.assertEqual(
             SourceItemNativeLoopRunReceiptV1(**value).transport_kind,
-            "CODEX_APP_SERVER_NATIVE_LOOP",
+            "PROVIDER_TOOL_LOOP",
         )
         for change in (
             {"status": "CANDIDATE_RETURNED", "thread_cleanup_verified": True},
             {"status": "UNKNOWN"},
-            {"terminal_snapshot_verified": False},
+            {"local_state_persisted": False},
             {"thread_id": "another"},
             {"is_human_accepted": True},
             {"tools": []},
@@ -211,6 +214,11 @@ class PublicationFenceTests(unittest.TestCase):
 
 
 class TaskTests(unittest.TestCase):
+    def setUp(self):
+        ready = patch.object(loop, "provider_loop_ready", return_value=True)
+        ready.start()
+        self.addCleanup(ready.stop)
+
     def test_start_uses_registered_release_without_runtime_builder(self):
         document_map, baseline, validation = fixture()
         source_bundle = {
@@ -408,6 +416,7 @@ class TaskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             meta = {
+                "runtime_kind": "PROVIDER_TOOL_LOOP",
                 "task_id": "task",
                 "project_id": "project",
                 "document_id": "document",
@@ -516,7 +525,7 @@ class TaskTests(unittest.TestCase):
                 payload={"baseline_sha256": baseline.artifact_sha256},
                 idempotency_key="8" * 64,
             )
-            meta = {"project_id": "p", "document_id": "d", "task_id": "task"}
+            meta = {"runtime_kind": "PROVIDER_TOOL_LOOP", "project_id": "p", "document_id": "d", "task_id": "task"}
             context = SimpleNamespace(begin_publication=lambda: None)
             with (
                 patch.object(

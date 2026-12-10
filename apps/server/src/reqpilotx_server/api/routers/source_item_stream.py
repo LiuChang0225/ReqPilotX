@@ -8,7 +8,7 @@ from fastapi import Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from reqpilotx_server.adapters.agents.codex_app_server.public_messages import read_public_messages
+from reqpilotx_server.adapters.agents.public_messages import read_public_messages
 from reqpilotx_server.application.agent_workflow import source_item_loop_jobs as loop
 from reqpilotx_server.application.errors import ApplicationError
 

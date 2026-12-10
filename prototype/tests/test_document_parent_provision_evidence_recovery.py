@@ -15,7 +15,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from app.adapters.agents.codex_app_server.synthetic_pdf_fixture import (
+from tests.synthetic_pdf_fixture import (
     build_synthetic_pdf,
 )
 from app.adapters.agents.document_evidence_host import (

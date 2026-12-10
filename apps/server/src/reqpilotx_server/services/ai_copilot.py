@@ -107,7 +107,7 @@ _DASHSCOPE_PUBLIC_HOSTS = frozenset(
     {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"}
 )
 _DASHSCOPE_WORKSPACE_HOST_PATTERN = re.compile(
-    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.maas\.aliyuncs\.com$"
+    r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|ws-[a-z0-9]{1,60}\.cn-[a-z0-9]+(?:-[a-z0-9]+)*)\.maas\.aliyuncs\.com$"
 )
 DEFAULT_AZURE_OPENAI_MAX_RETRIES = 2
 DEFAULT_ALIYUN_OPENAI_MAX_RETRIES = 0
@@ -646,15 +646,6 @@ def _parse_positive_float(value: str, *, default: float, minimum: float = 0.0) -
         return max(minimum, float(value or default))
     except (TypeError, ValueError):
         return default
-
-
-def _normalize_dashvector_endpoint(endpoint: str) -> str:
-    normalized = str(endpoint or "").strip().rstrip("/")
-    if normalized.startswith("https://"):
-        return normalized[len("https://") :]
-    if normalized.startswith("http://"):
-        return normalized[len("http://") :]
-    return normalized
 
 
 def _normalize_qdrant_url(url: str) -> str:
@@ -6178,23 +6169,6 @@ def _dashvector_doc_to_evidence(document: Any) -> dict[str, Any]:
     }
 
 
-def _qdrant_point_to_evidence(point: Any) -> dict[str, Any]:
-    content = str((getattr(point, "payload", {}) or {}).get("content") or "")
-    payload = _normalize_chunk_meta(getattr(point, "payload", {}) or {}, content=content)
-    score = getattr(point, "score", None)
-    return {
-        "source_doc_id": str(payload.get("source_doc_id") or ""),
-        "source_doc_name": str(payload.get("source_doc_name") or ""),
-        "source_location": str(payload.get("source_location") or ""),
-        "excerpt": content[:380],
-        "relevance": round(_normalize_qdrant_relevance_score(score), 4),
-        "source_doc_version": str(payload.get("source_doc_version") or ""),
-        "content_kind": str(payload.get("content_kind") or ""),
-        **_evidence_contract_fields(payload, content=content),
-        **_evidence_lifecycle_fields(payload),
-    }
-
-
 def _evidence_contract_fields(value: dict[str, Any], *, content: str) -> dict[str, Any]:
     fields = {
         "evidence_id": str(value.get("evidence_id") or "").strip(),
@@ -7894,11 +7868,6 @@ def _evidence_has_positive_outcome(item: dict[str, Any]) -> bool:
         claim_role in DECISION_PROOF_CLAIM_ROLES
         or _text_has_positive_signal(text)
     )
-
-
-def _text_has_mandatory_signal(text: str) -> bool:
-    lowered = str(text or "").lower()
-    return any(token in lowered for token in MANDATORY_HINTS)
 
 
 def _ensure_azure_search_index(index_client: Any, config: AICopilotConfig) -> None:

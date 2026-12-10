@@ -27,7 +27,7 @@
       "classification": "CURRENT",
       "asset_kind": "PORTABLE_PLUGIN_SKILLS_AND_REFERENCES",
       "source": "agent-assets/current/plugin-skills",
-      "tree_sha256": "a66ad8e1f33e0fdebd61f45e074ad86f35bc6c0f17449bcf403b64bb25a8c4fc",
+      "tree_sha256": "471800c3bd7e794aac62e369a0d1b56bcdf5e5b024e3128e41daba2a67e57b9d",
       "consumers": [
         "ReqPilotX portable plugin discovery",
         "native registered capability bundles",
@@ -68,7 +68,7 @@
     },
     {
       "id": "vendor-pdf-26-905-11957",
-      "classification": "CURRENT",
+      "classification": "COMPATIBILITY",
       "asset_kind": "VENDORED_PDF_SKILL_RELEASE",
       "source": "agent-assets/vendor/openai-primary-runtime-pdf/releases/26.905.11957",
       "tree_sha256": "19d6a4826f229e7a24b3f5cbfd69914e4faf19b09258b4af91b11db34779786b",
@@ -77,16 +77,10 @@
         "new native registered capability bundles"
       ],
       "target": "Freeze the exact upstream PDF capability bytes, MIT license declaration, version, manifest and provenance used by new bundles.",
-      "compatibility": "Projected into plugins/reqpilot/capabilities/pdf for source-checkout discovery; frozen bundles receive regular files and keep a new complete bundle identity.",
+      "compatibility": "Retained unchanged for existing bundles and tasks; new bundles select vendor-pdf-26-1026-10807.",
       "verification": "Exact projection equality, upstream hashes and frozen-bundle asset verification.",
       "retirement_condition": "Retain while a supported plugin bundle or task identifies version 26.905.11957.",
-      "projections": [
-        {
-          "path": "plugins/reqpilot/capabilities/pdf",
-          "mode": "mirror"
-        }
-      ],
-      "bundle_root": "capabilities/pdf"
+      "projections": []
     },
     {
       "id": "compatibility-runtime-skills",
@@ -109,7 +103,7 @@
       "classification": "COMPATIBILITY",
       "asset_kind": "PORTABLE_STAGE_AGENT_KIT",
       "source": "agent-kit",
-      "tree_sha256": "34a80a9a76112a9596b571dc14b0349936edd29241b7f31054b86c0cab46ac5d",
+      "tree_sha256": "930c46879cc71853ffc3ebe6e93fcdb89d9c04d0138a3fcded3c99e206a966c6",
       "consumers": [
         "native structure and SourceItem compatibility workflows",
         "Agent Kit materializer and cold canaries",
@@ -120,6 +114,28 @@
       "verification": "Existing lock, manifest, materializer and focused compatibility tests.",
       "retirement_condition": "Retire only after all listed runtime, canary and replay consumers use a versioned successor and old frozen tasks remain replayable.",
       "projections": []
+    },
+    {
+      "id": "vendor-pdf-26-1026-10807",
+      "classification": "CURRENT",
+      "asset_kind": "VENDORED_PDF_SKILL_RELEASE",
+      "source": "agent-assets/vendor/openai-primary-runtime-pdf/releases/26.1026.10807",
+      "tree_sha256": "851972c1fcaad90232125f74fc3d8b95a92e7836983b74867485c1fbd42a3d3c",
+      "consumers": [
+        "ReqPilotX portable plugin PDF capability",
+        "new native registered capability bundles"
+      ],
+      "target": "Freeze the exact upstream PDF capability bytes, MIT license declaration, version, manifest and provenance used by new bundles.",
+      "compatibility": "New task bundles use the installed primary runtime 26.1026.10807; older snapshots and Agent Kit identities remain unchanged.",
+      "verification": "Exact projection equality, upstream hashes and frozen-bundle asset verification.",
+      "retirement_condition": "Retain while a supported plugin bundle or task identifies version 26.1026.10807.",
+      "projections": [
+        {
+          "path": "plugins/reqpilot/capabilities/pdf",
+          "mode": "mirror"
+        }
+      ],
+      "bundle_root": "capabilities/pdf"
     }
   ]
 }

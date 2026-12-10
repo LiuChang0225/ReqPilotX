@@ -53,7 +53,7 @@ from app.application.agent_workflow.extraction_runtime import (
     AgentRunnerIdentityV1,
     AgentRunnerKind,
 )
-from app.adapters.agents.codex_app_server.canonical_stage_driver import (
+from reqpilotx_server.adapters.agents.parent_provision_candidate import (
     D3ParentProvisionDecisionCandidateV1 as WireD3DecisionCandidateV1,
 )
 
@@ -1010,9 +1010,9 @@ def _parent_attestation(
 
 def _runner_authority() -> D3ParentProvisionRunnerAuthorityV1:
     return D3ParentProvisionRunnerAuthorityV1(
-        runner_profile_id="app-server-product",
+        runner_profile_id="provider-product",
         runner_profile_sha256="b" * 64,
-        runner_kind=AgentRunnerKind.APP_SERVER_PRODUCT,
+        runner_kind=AgentRunnerKind.PROVIDER_PRODUCT,
         adapter_id="codex-app-server",
         adapter_version="1.0.0",
         model_id="gpt-5.6-sol",

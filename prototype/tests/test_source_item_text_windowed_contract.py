@@ -12,7 +12,7 @@ activate_test_runtime()
 from pathlib import Path
 import unittest
 
-from app.adapters.agents.codex_app_server.native_source_item_text_windowed import (
+from reqpilotx_server.adapters.agents.source_item_text_windows import (
     SourceItemTextBoundaryAgentCandidateV1,
     SourceItemTextBoundaryAgentRecordV1,
     SourceItemTextBoundaryAgentStructureOnlySpanV1,
@@ -21,7 +21,7 @@ from app.adapters.agents.codex_app_server.native_source_item_text_windowed impor
     build_source_item_text_classification_windows,
     compile_source_item_text_boundary_plan,
 )
-from app.adapters.agents.codex_app_server.native_source_requirement_windowed_reference import (
+from reqpilotx_server.adapters.agents.source_requirement_windows import (
     SourceRequirementClassificationDecisionV1,
 )
 from app.application.agent_workflow.source_requirement_baseline import (

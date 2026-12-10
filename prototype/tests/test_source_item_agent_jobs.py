@@ -21,11 +21,6 @@ from app.application.agent_workflow.source_item_analysis import compile_source_i
 from app.application.agent_workflow.source_item_decomposition import (
     SourceItemDecompositionError,
 )
-from app.adapters.agents.codex_app_server.json_stage_driver import (
-    LocalCodexAppServerJsonStageDriver,
-    SourceBoundImage,
-    _StageLedger,
-)
 from jsonschema import Draft202012Validator
 
 
@@ -129,56 +124,7 @@ class SourceItemAgentJobTests(unittest.TestCase):
         with self.assertRaisesRegex(SourceItemDecompositionError, "exactly once"):
             bind_decomposition_quotes(packet, candidate)
 
-    def test_image_source_root_and_hash_are_checked_before_any_model_start(self):
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw)
-            path = root / "evidence.png"
-            path.write_bytes(b"owned image")
-            driver = LocalCodexAppServerJsonStageDriver(
-                codex_bin=Path(sys.executable), codex_home=root, repository_root=root
-            )
-            value = SourceBoundImage(
-                path=path,
-                expected_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-                source_sha256="a" * 64,
-                fact_id="fact-a",
-            )
-            kwargs = dict(
-                packet={},
-                output_schema={"type": "object"},
-                skill_name="reqpilotx-test",
-                skill_markdown="Test",
-                task_directive="Test",
-                image_inputs=(value,),
-            )
-            with self.assertRaisesRegex(ValueError, "authorized source roots"):
-                driver.complete(**kwargs)
-            path.write_bytes(b"changed image")
-            with self.assertRaisesRegex(ValueError, "SHA changed"):
-                driver.complete(**kwargs, authorized_image_roots=(root,))
 
-    def test_usage_receipt_retains_numbers_without_reasoning_text(self):
-        ledger = _StageLedger()
-        ledger.observe(
-            {
-                "method": "thread/tokenUsage/updated",
-                "params": {
-                    "threadId": "thread-a",
-                    "tokenUsage": {
-                        "total": {
-                            "inputTokens": 10,
-                            "outputTokens": 4,
-                            "reasoningOutputTokens": 2,
-                            "raw": "not retained",
-                        }
-                    },
-                },
-            }
-        )
-        self.assertEqual(
-            ledger.token_usage,
-            {"inputTokens": 10, "outputTokens": 4, "reasoningOutputTokens": 2},
-        )
 
 
 if __name__ == "__main__":

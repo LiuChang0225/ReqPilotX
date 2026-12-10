@@ -306,7 +306,9 @@ def get_source_item_review_context(project_id: str, document_id: str, response: 
             reading_projections=baseline_reading_projections(document_map, baseline.records, source_path))
     except ValueError as exc:
         raise ApplicationError(status_code=409, detail="审阅索引的来源、注释或版本绑定不一致，请同步后重试。") from exc
-    configured = bool(container.settings.codex_bin and container.settings.codex_home)
+    from reqpilotx_server.adapters.agents.provider_tool_loop import provider_loop_ready
+
+    configured = provider_loop_ready(container.settings)
     executor = getattr(container, "source_item_text_executor", None)
     text_ready = configured and executor is not None and executor.readiness_reason() is None
     prefix = f"/api/projects/{project_id}/sor-documents/{document_id}/agent-structure/requirement-baseline"

@@ -33,13 +33,15 @@ export function ProcessingRunDialog({
   onClose,
   onStart,
 }: ProcessingRunDialogProps) {
-  const gate = profileGate(AUTOMATIC_DOCUMENT_PROFILE, "codex", capabilities);
+  const llmProvider = profile?.llm_provider === "azure_openai" || profile?.llm_provider === "aliyun"
+    ? profile.llm_provider : "none";
+  const gate = profileGate(AUTOMATIC_DOCUMENT_PROFILE, llmProvider, capabilities);
 
   const start = () => {
     onStart({
       schema_version: "run-profile-override/v1",
       document: AUTOMATIC_DOCUMENT_PROFILE,
-      llm_provider: "codex",
+      llm_provider: llmProvider,
       force_visual_pages: [],
     });
   };
@@ -54,9 +56,9 @@ export function ProcessingRunDialog({
       <header className="modal-header">
         <div>
           <p className="section-label">本次运行</p>
-          <h2>Codex Agent 自动方案</h2>
+          <h2>文档自动解析</h2>
           <p>
-            不再选择主解析器或模型供应商。ReqPilotX 先完成确定性来源捕获，再由 Codex Agent Skills 理解和修订结构。
+            ReqPilotX 捕获原文，再按当前项目设置运行解析。
           </p>
         </div>
         <button
@@ -76,13 +78,6 @@ export function ProcessingRunDialog({
             <StatusBadge tone="success">自动</StatusBadge>
           </header>
           <p>保留 PDF、DOCX、XLSX 的原文、顺序、页码、表格和坐标，生成不可变 SourceIR。</p>
-        </section>
-        <section className="run-plan-summary">
-          <header>
-            <strong>Codex Agent Skills</strong>
-            <StatusBadge tone="success">自动</StatusBadge>
-          </header>
-          <p>按文档事实调用 PDF 理解、Structure、需求识别与精确拆分 Skills；模型只提交 Proposal，不直接写入正式结构或需求。</p>
         </section>
         <section className="run-plan-summary">
           <header>

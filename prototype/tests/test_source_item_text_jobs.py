@@ -19,7 +19,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.adapters.agents.codex_app_server.native_source_item_text_reference import (
+from reqpilotx_server.adapters.agents.source_item_text_receipts import (
     NativeSourceItemTextRunReceiptV1,
     SourceItemTextBatchCandidateV1,
 )
@@ -68,10 +68,10 @@ from app.ports.job_queue import (
     NonRetryableJobError,
 )
 from app.ports.source_item_text_executor import SourceItemTextExecutionV1
-from app.adapters.agents.codex_app_server.native_source_item_text_windowed import (
+from reqpilotx_server.adapters.agents.source_item_text_windows import (
     source_item_text_request_set_sha256,
 )
-from tests.test_source_item_text_app_server_executor import (
+from tests.provider_window_fixtures import (
     _WindowedTextTransportFactory,
     _scenario,
 )

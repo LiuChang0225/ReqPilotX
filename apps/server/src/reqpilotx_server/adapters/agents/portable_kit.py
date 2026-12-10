@@ -223,7 +223,7 @@ class AgentKitStageSpecV1(_StrictFrozenModel):
 
 class AgentKitParitySpecV1(_StrictFrozenModel):
     reference_profile_id: Literal["desktop-reference"] = "desktop-reference"
-    product_profile_id: Literal["app-server-product"] = "app-server-product"
+    product_profile_id: Literal["provider-product"] = "provider-product"
     policy_path: Literal["runtime/parity-policy.json"] = "runtime/parity-policy.json"
 
 
@@ -401,7 +401,7 @@ class AgentKitManifestV1(_StrictFrozenModel):
             if referenced_stages != skill.capability_for_stages:
                 raise ValueError("capability Skill stage closure drifted")
         if set(self.runner_profiles) != {
-            "runtime/app-server-product.json",
+            "runtime/provider-product.json",
             "runtime/desktop-discovery.json",
             "runtime/desktop-reference.json",
         }:
@@ -772,7 +772,7 @@ def _validate_runner_parity(
         raise AgentKitValidationError("parity runner profiles are missing")
     if reference.runner_kind is not AgentRunnerKind.DESKTOP_REFERENCE:
         raise AgentKitValidationError("reference profile has the wrong runner kind")
-    if product.runner_kind is not AgentRunnerKind.APP_SERVER_PRODUCT:
+    if product.runner_kind is not AgentRunnerKind.PROVIDER_PRODUCT:
         raise AgentKitValidationError("product profile has the wrong runner kind")
     parity_fields = (
         "kit_id",

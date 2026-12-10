@@ -76,17 +76,20 @@ def build_source_item_decomposition_packet(baseline, source_item_id, *, table_pr
                 if cid in set(record.shared_header_cell_ids) | set(record.shared_table_cell_ids):
                     shared.append({'text': cell['text'], 'page': fragment['page'],
                                    'source_ref': {'kind': 'TABLE_CELL', 'table_id': fragment['fragment_id'], 'cell_id': cid, **({key: cell[key] for key in ('native_locator', 'source_sequence')} if cell.get('native_locator') else {})}})
-    if not facts:
+    image_only = [binding.model_dump(mode='json') for binding in record.image_bindings] if not facts else []
+    if not facts and not image_only:
         raise SourceItemDecompositionError('SourceItem has no readable source segments')
     for index, fact in enumerate(facts):
         fact.update(segment_index=index, text_sha256=_hash_text(fact['text']))
-    evidence_sha = canonical_json_sha256({'facts': facts, 'shared': shared})
+    evidence_sha = canonical_json_sha256({'facts': facts, 'shared': shared,
+                                          **({'image_refs': image_only} if image_only else {})})
     return {'schema_version': 'source-item-decomposition-packet/v1', 'baseline_sha256': baseline.artifact_sha256,
             'source_sha256': baseline.source_sha256, 'source_item_id': record.source_record_id,
             'source_display_id': record.source_display_id, 'requirement_display_id': record.requirement_display_id,
             'ancestor_path': list(record.ancestor_path), 'source_form': record.source_form.value,
             'requirement_kinds': [k.value for k in record.requirement_kinds],
-            'segments': facts, 'shared_source_context': shared, 'parent_evidence_sha256': evidence_sha}
+            'segments': facts, 'shared_source_context': shared, 'parent_evidence_sha256': evidence_sha,
+            **({'image_refs': image_only} if image_only else {})}
 
 
 def _provider_request(packet):
@@ -217,6 +220,8 @@ def compile_source_item_decomposition(baseline, decisions, *, table_previews=Non
             continue
         if action != 'SPLIT' or len(decision.get('children', [])) < 2:
             raise SourceItemDecompositionError('No pseudo S01: a split must contain at least two useful children')
+        if not packet['segments']:
+            raise SourceItemDecompositionError('Splitting an image-only item requires exact readable source segments')
         request = _provider_request(packet)
         children = decision['children']
         logic = decision.get('logic', 'ALL_OF')

@@ -18,11 +18,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.adapters.agents.codex_app_server.native_source_requirement_windowed_reference import (
+from reqpilotx_server.adapters.agents.source_requirement_windows import (
     NativeSourceRequirementWindowedCheckpointV1,
-    run_native_source_requirement_windowed_reference,
 )
-from app.adapters.agents.codex_app_server.native_source_requirement_reference import (
+from reqpilotx_server.adapters.agents.source_requirement_receipts import (
     NativeSourceRequirementRunReceiptV1,
 )
 from app.adapters.storage.local_object_store import LocalObjectStore
@@ -49,8 +48,7 @@ from app.ports.job_queue import DurableJob, JobExecutionContext, JobStatus
 from app.ports.source_requirement_window_executor import (
     SourceRequirementWindowExecutionV1,
 )
-from tests.test_native_source_requirement_windowed_reference import (
-    _FakeWindowedCommandRunner,
+from tests.provider_window_fixtures import (
     _windowed_fixture,
 )
 from tests.test_source_requirement_baseline import (
@@ -318,162 +316,7 @@ class SourceRequirementJobTests(unittest.TestCase):
         self.assertNotIn("Record 1", serialized)
         self.assertNotIn("Header", serialized)
 
-    def test_worker_persists_private_scope_result_and_public_summary(self) -> None:
-        document_map, request = _windowed_fixture()
-        executor = _FakeWindowExecutor()
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw)
-            source = root / "source.pdf"
-            source.write_bytes(b"synthetic")
-            store = LocalObjectStore(root / "objects")
-            context = _Context(_job(document_map, request))
-            container = SimpleNamespace(
-                object_store=store,
-                source_requirement_window_executor=executor,
-            )
-            with (
-                patch(
-                    "app.application.runtime.RUNTIME_STATE.container",
-                    container,
-                ),
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs._current_scope_context",
-                    return_value=_current(document_map, request),
-                ),
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs.resolve_source_record_path",
-                    return_value=source,
-                ),
-            ):
-                result = run_durable_source_requirement_baseline(
-                    context.job,
-                    context,
-                )
 
-            self.assertEqual(result["status"], "SCOPE_COMPLETE")
-            self.assertEqual(result["record_count"], 6)
-            self.assertEqual(context.publication_count, 1)
-            self.assertIn(
-                "source_requirement_window_checkpoint",
-                context.current_progress,
-            )
-            self.assertEqual(context.current_progress["total_window_count"], 2)
-            with store.open(result["private_artifact"]["object_key"]) as stream:
-                artifact = SourceRequirementScopeResultArtifactV1.model_validate_json(
-                    stream.read()
-                )
-            self.assertEqual(artifact.request.request_sha256, request.request_sha256)
-            self.assertEqual(len(artifact.candidate.records), 6)
-            self.assertNotIn("candidate", result)
-
-            resumed_executor = _FakeWindowExecutor()
-            retry_job = replace(
-                context.job,
-                attempts=2,
-                generation=2,
-                progress=context.current_progress,
-            )
-            retry_context = _Context(retry_job)
-            with (
-                patch(
-                    "app.application.runtime.RUNTIME_STATE.container",
-                    SimpleNamespace(
-                        object_store=store,
-                        source_requirement_window_executor=resumed_executor,
-                    ),
-                ),
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs._current_scope_context",
-                    return_value=_current(document_map, request),
-                ),
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs.resolve_source_record_path",
-                    return_value=source,
-                ),
-            ):
-                replay = run_durable_source_requirement_baseline(
-                    retry_job,
-                    retry_context,
-                )
-
-            self.assertEqual(replay["candidate_sha256"], result["candidate_sha256"])
-            self.assertEqual(resumed_executor.runner.boundary_calls, 0)
-            self.assertEqual(resumed_executor.runner.classification_calls, 0)
-
-    def test_retry_resumes_boundary_and_accepted_sibling_only(self) -> None:
-        document_map, request = _windowed_fixture()
-        first_executor = _FakeWindowExecutor(
-            always_invalid_window_id="window-02"
-        )
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw)
-            source = root / "source.pdf"
-            source.write_bytes(b"synthetic")
-            store = LocalObjectStore(root / "objects")
-            first_job = _job(document_map, request)
-            first_context = _Context(first_job)
-            current = _current(document_map, request)
-            with (
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs._current_scope_context",
-                    return_value=current,
-                ),
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs.resolve_source_record_path",
-                    return_value=source,
-                ),
-                patch(
-                    "app.application.runtime.RUNTIME_STATE.container",
-                    SimpleNamespace(
-                        object_store=store,
-                        source_requirement_window_executor=first_executor,
-                    ),
-                ),
-            ):
-                with self.assertRaisesRegex(RuntimeError, "window-02"):
-                    run_durable_source_requirement_baseline(
-                        first_job,
-                        first_context,
-                    )
-
-            receipt = first_context.current_progress[
-                "source_requirement_window_checkpoint"
-            ]
-            self.assertEqual(receipt["accepted_window_ids"], ["window-01"])
-            resumed_executor = _FakeWindowExecutor()
-            retry_job = replace(
-                first_job,
-                attempts=2,
-                generation=2,
-                progress=first_context.current_progress,
-            )
-            retry_context = _Context(retry_job)
-            with (
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs._current_scope_context",
-                    return_value=current,
-                ),
-                patch(
-                    "app.application.agent_workflow.source_requirement_jobs.resolve_source_record_path",
-                    return_value=source,
-                ),
-                patch(
-                    "app.application.runtime.RUNTIME_STATE.container",
-                    SimpleNamespace(
-                        object_store=store,
-                        source_requirement_window_executor=resumed_executor,
-                    ),
-                ),
-            ):
-                result = run_durable_source_requirement_baseline(
-                    retry_job,
-                    retry_context,
-                )
-
-        self.assertEqual(result["status"], "SCOPE_COMPLETE")
-        self.assertEqual(resumed_executor.runner.boundary_calls, 0)
-        self.assertNotIn("window-01", resumed_executor.runner.window_call_counts)
-        self.assertEqual(resumed_executor.runner.window_call_counts["window-02"], 1)
 
     def test_status_projection_does_not_expose_private_checkpoint_receipt(self) -> None:
         document_map, request = _windowed_fixture()
@@ -533,47 +376,8 @@ class _FakeWindowExecutor:
         runtime_reason: str | None = None,
     ) -> None:
         self._runtime_reason = runtime_reason
-        self.runner = _FakeWindowedCommandRunner(
-            always_invalid_window_id=always_invalid_window_id,
-        )
 
-    def execute(
-        self,
-        task,  # type: ignore[no-untyped-def]
-        *,
-        resume_checkpoint,  # type: ignore[no-untyped-def]
-        checkpoint_sink,  # type: ignore[no-untyped-def]
-        cancellation_requested,  # type: ignore[no-untyped-def]
-    ) -> SourceRequirementWindowExecutionV1:
-        if cancellation_requested():
-            raise AssertionError("executor called after cancellation")
-        document_map, request = _models(task)
-        checkpoint = (
-            None
-            if resume_checkpoint is None
-            else NativeSourceRequirementWindowedCheckpointV1.model_validate(
-                resume_checkpoint
-            )
-        )
-        with tempfile.TemporaryDirectory() as raw:
-            result = run_native_source_requirement_windowed_reference(
-                document_map=document_map,
-                request=request,
-                output_directory=Path(raw) / "result",
-                model_id=self.model_id,
-                reasoning_effort=self.reasoning_effort,
-                timeout_seconds=task.timeout_seconds,
-                max_concurrency=task.max_concurrency,
-                command_runner=self.runner,
-                resume_checkpoint=checkpoint,
-                checkpoint_sink=lambda value: checkpoint_sink(
-                    value.model_dump(mode="json")
-                ),
-            )
-        return SourceRequirementWindowExecutionV1(
-            candidate=result.candidate.model_dump(mode="json"),
-            run_receipt=result.run_receipt.model_dump(mode="json"),
-        )
+
 
 
 def _models(task):  # type: ignore[no-untyped-def]

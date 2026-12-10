@@ -4,7 +4,6 @@ from reqpilotx_server.application.agent_workflow import (
     document_map_jobs,
     source_item_agent_jobs,
     source_item_classification_jobs,
-    native_parent_provision_jobs,
     source_requirement_reference_bridge,
     source_requirement_jobs,
     native_structure_baseline_jobs,
@@ -45,23 +44,8 @@ SPECS = (
         "GET",
     ),
     RouteSpec(
-        f"{ROOT}/document-map/start",
-        document_map_jobs.start_document_map,
-        "POST",
-        status_code=202,
-    ),
-    RouteSpec(
-        f"{ROOT}/document-map/status", document_map_jobs.get_document_map_status, "GET"
-    ),
-    RouteSpec(
         f"{ROOT}/requirement-baseline/all-runs/start",
         document_map_jobs.start_document_source_items,
-        "POST",
-        status_code=202,
-    ),
-    RouteSpec(
-        f"{ROOT}/proposals/start",
-        structure_proposal_jobs.start_agent_structure_proposal,
         "POST",
         status_code=202,
     ),
@@ -69,18 +53,6 @@ SPECS = (
         f"{ROOT}/proposals/status",
         structure_proposal_jobs.get_agent_structure_proposal_status,
         "GET",
-    ),
-    RouteSpec(
-        f"{ROOT}/proposals/revise",
-        structure_proposal_jobs.start_agent_structure_proposal_revision,
-        "POST",
-        status_code=202,
-    ),
-    RouteSpec(
-        f"{ROOT}/proposals/steer",
-        structure_proposal_jobs.steer_active_agent_structure_proposal,
-        "POST",
-        status_code=202,
     ),
     RouteSpec(
         f"{ROOT}/proposals/{{proposal_record_id}}",
@@ -140,12 +112,6 @@ SPECS = (
         status_code=201,
     ),
     RouteSpec(
-        f"{ROOT}/native-reference/continue",
-        native_structure_bridge.continue_native_structure_reference,
-        "POST",
-        status_code=202,
-    ),
-    RouteSpec(
         f"{ROOT}/native-reference/handoff-ack",
         native_structure_bridge.acknowledge_native_structure_handoff,
         "POST",
@@ -178,16 +144,6 @@ SPECS = (
     RouteSpec(
         f"{ROOT}/native-reference/advance-status",
         native_structure_baseline_jobs.get_native_structure_baseline_status,
-        "GET",
-    ),
-    RouteSpec(
-        f"{ROOT}/native-reference/parent-provision-status",
-        native_parent_provision_jobs.get_native_parent_provision_status,
-        "GET",
-    ),
-    RouteSpec(
-        f"{ROOT}/native-reference/parent-provisions",
-        native_parent_provision_jobs.get_native_parent_provision_result,
         "GET",
     ),
     RouteSpec(

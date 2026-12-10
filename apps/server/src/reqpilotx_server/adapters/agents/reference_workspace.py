@@ -34,7 +34,7 @@ PRODUCT_EVIDENCE_WORKSPACE_LOCK_SCHEMA_VERSION = (
 )
 EvidenceWorkspaceKind = Literal[
     "CODEX_APP_REFERENCE_DISCOVERY",
-    "APP_SERVER_PRODUCT_READ_ONLY",
+    "PROVIDER_PRODUCT_READ_ONLY",
 ]
 _MUTABLE_ROOTS = frozenset({"artifacts", "scratch", "trace"})
 _MAX_SOURCE_BYTES = 512 * 1024 * 1024
@@ -60,7 +60,7 @@ def materialize_reference_workspace(
 ) -> dict[str, Any]:
     if workspace_kind not in {
         "CODEX_APP_REFERENCE_DISCOVERY",
-        "APP_SERVER_PRODUCT_READ_ONLY",
+        "PROVIDER_PRODUCT_READ_ONLY",
     }:
         raise ReferenceWorkspaceError("reference_workspace_kind_invalid")
     source_candidate = source_path.expanduser()
@@ -277,7 +277,7 @@ def materialize_reference_workspace(
 
         evidence_inventory = _inventory(staging, include_manifest=False)
         evidence_inventory_sha256 = canonical_json_sha256(evidence_inventory)
-        is_product_workspace = workspace_kind == "APP_SERVER_PRODUCT_READ_ONLY"
+        is_product_workspace = workspace_kind == "PROVIDER_PRODUCT_READ_ONLY"
         manifest = {
             "schema_version": (
                 PRODUCT_EVIDENCE_WORKSPACE_SCHEMA_VERSION
@@ -417,7 +417,7 @@ def materialize_product_evidence_workspace(
     opaque_source_handle: str,
     agent_kit_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Build the locked source plane consumed by the App Server product runner."""
+    """Build the locked source plane consumed by the provider product evidence tools."""
 
     return materialize_reference_workspace(
         source_path,
@@ -426,7 +426,7 @@ def materialize_product_evidence_workspace(
         output_directory=output_directory,
         corpus_root=corpus_root,
         repository_root=repository_root,
-        workspace_kind="APP_SERVER_PRODUCT_READ_ONLY",
+        workspace_kind="PROVIDER_PRODUCT_READ_ONLY",
         run_id=run_id,
         opaque_source_handle=opaque_source_handle,
         agent_kit_root=agent_kit_root,
@@ -659,8 +659,8 @@ def _diagnostics(source_ir: Any) -> list[dict[str, Any]]:
 
 
 def _workspace_instructions(workspace_kind: EvidenceWorkspaceKind) -> str:
-    if workspace_kind == "APP_SERVER_PRODUCT_READ_ONLY":
-        return """# ReqPilotX App Server Product Evidence Workspace
+    if workspace_kind == "PROVIDER_PRODUCT_READ_ONLY":
+        return """# ReqPilotX Provider Product Evidence Workspace
 
 Goal: provide one complete, locked, read-only source plane for the active ReqPilotX stage.
 
@@ -727,11 +727,11 @@ def _verify_workspace(
     workspace_kind = manifest.get("workspace_kind")
     expected_manifest_schema = {
         "CODEX_APP_REFERENCE_DISCOVERY": REFERENCE_WORKSPACE_SCHEMA_VERSION,
-        "APP_SERVER_PRODUCT_READ_ONLY": PRODUCT_EVIDENCE_WORKSPACE_SCHEMA_VERSION,
+        "PROVIDER_PRODUCT_READ_ONLY": PRODUCT_EVIDENCE_WORKSPACE_SCHEMA_VERSION,
     }.get(workspace_kind)
     expected_lock_schema = {
         "CODEX_APP_REFERENCE_DISCOVERY": REFERENCE_WORKSPACE_LOCK_SCHEMA_VERSION,
-        "APP_SERVER_PRODUCT_READ_ONLY": (
+        "PROVIDER_PRODUCT_READ_ONLY": (
             PRODUCT_EVIDENCE_WORKSPACE_LOCK_SCHEMA_VERSION
         ),
     }.get(workspace_kind)

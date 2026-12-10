@@ -48,6 +48,31 @@ class SourceWorkbenchMetadataTests(unittest.TestCase):
         self.assertEqual(reverse['kind'], 'NUMBER_SEQUENCE_REVERSED')
         self.assertEqual(reverse['observed'], '2.10 → 2.6')
 
+    def test_numbered_headings_with_titles_are_peers_without_rewriting_labels(self):
+        for labels in (
+            ('2.4.1.1', '2.4.1.2 环境条件', '2.4.1.3'),
+            ('2.11.6', '2.11.7 产品质量整改责任', '2.11.8'),
+        ):
+            with self.subTest(labels=labels):
+                mapping = map_fixture(labels)
+                heading = mapping['nodes'][2]
+                heading.update(kind='SECTION', source_content=[{'is_title': True, 'text': labels[1]}])
+                before = deepcopy(mapping)
+                result = numbering_findings(mapping)
+                self.assertEqual(result['findings'], [])
+                self.assertIn(heading['node_id'], result['checked_scope']['node_ids'])
+                self.assertEqual(mapping, before)
+
+    def test_mixed_labels_need_title_evidence_and_real_gaps_are_retained(self):
+        mapping = map_fixture(('2.11.6', '2.11.8 售后责任'))
+        heading = mapping['nodes'][2]
+        heading['source_content'] = [{'is_title': False, 'text': '2.11.8 售后责任'}]
+        self.assertEqual(numbering_findings(mapping)['findings'], [])
+        heading['source_content'][0]['is_title'] = True
+        finding, = numbering_findings(mapping)['findings']
+        self.assertEqual(finding['observed'], '2.11.6 → 2.11.8')
+        self.assertEqual(finding['expected_number_range'], ['2.11.7', '2.11.7'])
+
     def test_numbers_and_snn_match_existing_matrix_with_full_number_evidence(self):
         mapping, baseline, split, annotations = number_fixture(body_only=True, extents=True)
         before = deepcopy((split, annotations))

@@ -20,7 +20,7 @@ from unittest.mock import patch
 import httpx
 from openai import AzureOpenAI, OpenAI
 
-from app.adapters.agents.codex_app_server.synthetic_pdf_fixture import build_synthetic_pdf
+from tests.synthetic_pdf_fixture import build_synthetic_pdf
 from app.adapters.agents.portable_kit import compute_agent_kit_lock
 import shutil
 from reqpilotx_server.adapters.agents.provider_structured_stage import (
@@ -29,14 +29,12 @@ from reqpilotx_server.adapters.agents.provider_structured_stage import (
 from reqpilotx_server.adapters.agents.provider_window_executors import (
     ProviderSourceItemTextExecutor, ProviderSourceRequirementWindowExecutor,
 )
-from app.infrastructure.runtime_container import (
-    _build_source_item_text_executor, _build_source_requirement_window_executor,
-)
+from reqpilotx_server.adapters.agents.provider_window_executors import build_provider_window_executor
 from app.infrastructure.runtime_settings import RuntimeConfigurationError, RuntimeSettings
 from app.ports.source_requirement_window_executor import SourceRequirementWindowTaskV1
-from tests.test_source_requirement_app_server_executor import _source_bound_windowed_fixture
-from tests.test_native_source_requirement_windowed_reference import _boundary_candidate, _classification_candidate
-from tests.test_source_item_text_app_server_executor import (
+from tests.provider_window_fixtures import _source_bound_windowed_fixture
+from tests.provider_window_fixtures import _boundary_candidate, _classification_candidate
+from tests.provider_window_fixtures import (
     _scenario, _boundary_payload, _classification_payload,
 )
 
@@ -135,7 +133,7 @@ class ProviderWindowExecutorTests(unittest.TestCase):
     def test_runtime_stages_own_fresh_real_sdk_http_clients_and_never_close_cached_clients(self):
         # Exercise real OpenAI/Azure SDK construction, copy and close semantics;
         # only HTTP is mocked. with_options shares its underlying HTTP client.
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), tempfile.TemporaryDirectory() as raw:
                 settings = RuntimeSettings.from_environment(environment={
                     "REQPILOT_ENV": "test", "REQPILOT_AGENT_RUNTIME": "provider-tool-loop",
@@ -159,12 +157,12 @@ class ProviderWindowExecutorTests(unittest.TestCase):
                     http = httpx.Client(transport=httpx.MockTransport(respond)); clients.append(http)
                     return cls(http_client=http, **kwargs)
                 with patch("reqpilotx_server.services.ai_copilot.load_ai_copilot_config", return_value=profile), \
-                     patch("reqpilotx_server.services.ai_copilot.get_runtime_ai_config_value", return_value=""), \
+                     patch("reqpilotx_server.services.ai_copilot.get_runtime_ai_config_value", side_effect=lambda name: "synthetic-go-key" if name == "REQPILOT_OPENCODE_GO_API_KEY" else ""), \
                      patch("reqpilotx_server.services.ai_copilot._azure_openai_client", side_effect=AssertionError("cached client borrowed")), \
-                     patch("reqpilotx_server.services.ai_copilot._aliyun_openai_client", side_effect=AssertionError("cached client borrowed")), \
+                     patch("reqpilotx_server.adapters.models.opencode_go.cached_client", side_effect=AssertionError("cached client borrowed")), \
                      patch("openai.AzureOpenAI", side_effect=lambda **kwargs: construct(AzureOpenAI, **kwargs)), \
-                     patch("openai.OpenAI", side_effect=lambda **kwargs: construct(OpenAI, **kwargs)):
-                    adapter = _build_source_requirement_window_executor(settings)
+                     patch("reqpilotx_server.adapters.models.opencode_go.OpenAI", side_effect=lambda **kwargs: construct(OpenAI, **{k:v for k,v in kwargs.items() if k != "http_client"})):
+                    adapter = build_provider_window_executor(settings)
                     self.assertEqual(clients, [])
                     with _table_task() as task:
                         for _ in range(2):
@@ -175,7 +173,7 @@ class ProviderWindowExecutorTests(unittest.TestCase):
                     self.assertEqual(len({id(client) for client in clients}), 6)
 
     def test_both_providers_complete_and_restart_actual_table_and_text_stages(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for text in (False, True):
                 with self.subTest(provider=provider, text=text), (_scenario() if text else _table_task()) as value:
                     task = value.task if text else value
@@ -192,7 +190,9 @@ class ProviderWindowExecutorTests(unittest.TestCase):
                     self.assertIn("read_source_page", first.run_receipt["tool_names"])
                     self.assertTrue(all(call["model"] == "configured-model" for call in model.calls))
                     self.assertTrue(all(call["timeout"] > 0 for call in model.calls))
-                    self.assertTrue(all(option == {"max_retries": 0} for option in model.options))
+                    self.assertTrue(all(option["max_retries"] == 0 for option in model.options))
+                    if provider == "opencode-go":
+                        self.assertTrue(all(option["default_headers"]["x-opencode-session"] for option in model.options))
                     self.assertTrue(any(item["role"] == "user" and isinstance(item["content"], list)
                                         for call in model.calls for item in call["messages"]))
                     self.assertEqual(model.closed, 4 if text else 3)
@@ -210,7 +210,7 @@ class ProviderWindowExecutorTests(unittest.TestCase):
             _adapter("azure", _Completions()).execute(task, resume_checkpoint=None,
                 checkpoint_sink=lambda row: saved.append(dict(row)), cancellation_requested=lambda: False)
             for provider, model, changed in (
-                ("aliyun", "configured-model", task), ("azure", "different-model", task),
+                ("opencode-go", "configured-model", task), ("azure", "different-model", task),
                 ("azure", "configured-model", replace(task, semantic_context={"changed": True})),
                 ("azure", "configured-model", replace(task, document_id="different-document")),
             ):
@@ -226,7 +226,7 @@ class ProviderWindowExecutorTests(unittest.TestCase):
                     checkpoint_sink=lambda _: None, cancellation_requested=lambda: False)
 
     def test_both_providers_resume_only_failed_text_window_and_retain_feedback(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), _scenario() as scenario:
                 checkpoints = []
                 failed = _Completions(fail_window="text-window-02")
@@ -244,7 +244,7 @@ class ProviderWindowExecutorTests(unittest.TestCase):
                                     for call in resumed.calls))
 
     def test_json_schema_and_cancellation_fail_closed_for_both_providers(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for bad, expected in (({"invalid_json": True}, "JSON_INVALID"),
                                   ({"invalid_schema": True}, "OUTPUT_SCHEMA_INVALID")):
                 with self.subTest(provider=provider, bad=bad), _table_task() as task:
@@ -265,7 +265,7 @@ class ProviderWindowExecutorTests(unittest.TestCase):
                     self.assertEqual(checkpoints, [])
 
     def test_runtime_selection_uses_existing_configured_clients_without_codex(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), tempfile.TemporaryDirectory() as raw:
                 settings = RuntimeSettings.from_environment(environment={
                     "REQPILOT_ENV": "test", "REQPILOT_AGENT_RUNTIME": "provider-tool-loop",
@@ -276,22 +276,21 @@ class ProviderWindowExecutorTests(unittest.TestCase):
                                           dashscope_chat_ready=True, chat_model="configured-model", screening_model="screening")
                 calls = _Completions()
                 with patch("reqpilotx_server.services.ai_copilot.load_ai_copilot_config", return_value=profile), \
-                     patch("reqpilotx_server.services.ai_copilot.get_runtime_ai_config_value", return_value=""), \
+                     patch("reqpilotx_server.services.ai_copilot.get_runtime_ai_config_value", side_effect=lambda name: "synthetic-go-key" if name == "REQPILOT_OPENCODE_GO_API_KEY" else ""), \
                      patch("reqpilotx_server.services.ai_copilot._new_azure_openai_client", side_effect=lambda _: calls.client()) as azure, \
-                     patch("reqpilotx_server.services.ai_copilot._new_aliyun_openai_client", side_effect=lambda _: calls.client()) as aliyun:
-                    table = _build_source_requirement_window_executor(settings)
-                    text = _build_source_item_text_executor(settings)
+                     patch("reqpilotx_server.adapters.models.opencode_go.new_client", side_effect=lambda _: calls.client()) as go:
+                    table = build_provider_window_executor(settings)
+                    text = build_provider_window_executor(settings, text=True)
                     self.assertIsInstance(table, ProviderSourceRequirementWindowExecutor)
                     self.assertIsInstance(text, ProviderSourceItemTextExecutor)
-                    self.assertIsNone(settings.codex_bin)
                     self.assertIsNone(settings.development_root)
                     self.assertIsNone(table.readiness_reason())
-                    self.assertFalse(azure.called or aliyun.called)
+                    self.assertFalse(azure.called or go.called)
                     with _table_task() as task:
                         table.execute(task, resume_checkpoint=None, checkpoint_sink=lambda _: None,
                                       cancellation_requested=lambda: False)
                     self.assertEqual(azure.call_count, 3 if provider == "azure" else 0)
-                    self.assertEqual(aliyun.call_count, 3 if provider == "aliyun" else 0)
+                    self.assertEqual(go.call_count, 3 if provider == "opencode-go" else 0)
 
     def test_read_tools_are_bounded_and_cannot_read_arbitrary_files(self):
         with _table_task() as task:
@@ -308,7 +307,7 @@ class ProviderWindowExecutorTests(unittest.TestCase):
             self.assertEqual(result["error"], "SOURCE_PAGE_OUT_OF_RANGE")
 
     def test_expired_response_cannot_be_accepted(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), _table_task() as task:
                 clock = [0.0]
                 calls = _Completions(on_call=lambda: clock.__setitem__(0, 99.0))

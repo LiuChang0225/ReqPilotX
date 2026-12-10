@@ -161,8 +161,6 @@ export async function requestWithTransport<T>(
 
 export const api = {
   readiness: () => request<RuntimeReadiness>("/api/runtime-readiness"),
-  codexReadiness: () =>
-    request<JsonRecord>("/api/runtime/codex-readiness"),
   aiSetup: () => request<AiProviderSetup>("/api/runtime/ai-provider-setup"),
   workerFleet: () =>
     request<RuntimeWorkerFleetStatusV1>("/api/runtime/worker-fleet"),
@@ -394,33 +392,6 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/proposals/status`,
       { signal },
     ),
-  startAgentStructureProposal: (
-    projectId: string,
-    documentId: string,
-    payload: AgentStructureProposalStartRequestV1,
-  ) =>
-    request<AgentStructureProposalJobPublicV1>(
-      `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/proposals/start`,
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
-  reviseAgentStructureProposal: (
-    projectId: string,
-    documentId: string,
-    payload: AgentStructureProposalReviseRequestV1,
-  ) =>
-    request<AgentStructureProposalJobPublicV1>(
-      `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/proposals/revise`,
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
-  steerAgentStructureProposal: (
-    projectId: string,
-    documentId: string,
-    payload: AgentStructureProposalSteerRequestV1,
-  ) =>
-    request<AgentStructureSteerPublicV1>(
-      `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/proposals/steer`,
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
   rejectAgentStructureProposal: (
     projectId: string,
     documentId: string,
@@ -543,15 +514,6 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/native-reference/proposal-decisions`,
       { method: "POST", body: JSON.stringify(payload) },
     ),
-  continueNativeStructureReference: (
-    projectId: string,
-    documentId: string,
-    payload: NativeStructureContinueRequestV1,
-  ) =>
-    request<NativeStructureContinueResultV1>(
-      `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/native-reference/continue`,
-      { method: "POST", body: JSON.stringify(payload) },
-    ),
   acknowledgeNativeStructureRenderedReopen: (
     projectId: string,
     documentId: string,
@@ -577,24 +539,6 @@ export const api = {
   ) =>
     request<NativeStructureBaselineStatusV1>(
       `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/native-reference/advance-status`,
-      { signal },
-    ),
-  nativeParentProvisionStatus: (
-    projectId: string,
-    documentId: string,
-    signal?: AbortSignal,
-  ) =>
-    request<NativeParentProvisionStatusV1>(
-      `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/native-reference/parent-provision-status`,
-      { signal },
-    ),
-  nativeParentProvisionResult: (
-    projectId: string,
-    documentId: string,
-    signal?: AbortSignal,
-  ) =>
-    request<NativeParentProvisionBaselinePublicV1>(
-      `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/native-reference/parent-provisions`,
       { signal },
     ),
   sourceRequirementBaselineStatus: (

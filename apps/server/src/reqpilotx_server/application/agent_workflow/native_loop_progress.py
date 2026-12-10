@@ -4,6 +4,8 @@ _TOOLS = {
     "reqpilot_context": "正在读取当前任务",
     "reqpilot_skill": "正在核对处理方法",
     "reqpilot_read": "正在查阅原文与成果",
+    "reqpilot_inspect_parser": "正在识别文档格式与页型",
+    "reqpilot_audit_source_ir": "正在核对解析结果与原件",
     "reqpilot_candidate": "正在整理修订建议",
     "reqpilot_publish": "正在准备保存工作版",
     "native_commandExecution": "正在使用文档工具",
@@ -12,6 +14,8 @@ _TOOLS = {
 _OPERATIONS = {
     "capture": "正在读取文档",
     "capture-pdf-text": "正在补读原件文字",
+    "read-pdf-visual": "正在识别扫描页",
+    "revise-visual-text": "正在修正解析结果",
     "reading-workspace": "正在准备逐页阅读材料",
     "reading-packet": "正在准备原文阅读材料",
     "inspect-source": "正在查询原文内容",
@@ -35,6 +39,11 @@ _OPERATIONS = {
 }
 
 
+def known_portable_operation(arguments):
+    operation = arguments.get("operation") if isinstance(arguments, dict) else None
+    return operation if isinstance(operation, str) and operation in _OPERATIONS else None
+
+
 def native_tool_activity(event):
     """Describe an observed start only; a call is not proof of stage completion.
 
@@ -45,7 +54,6 @@ def native_tool_activity(event):
         return None
     name = event.get("name")
     if name == "reqpilot_run":
-        arguments = event.get("arguments")
-        operation = arguments.get("operation") if isinstance(arguments, dict) else None
+        operation = event.get("operation") or known_portable_operation(event.get("arguments"))
         return _OPERATIONS.get(operation, "正在运行处理工具") if isinstance(operation, str) else "正在运行处理工具"
     return _TOOLS.get(name, "正在处理当前任务") if isinstance(name, str) else "正在处理当前任务"

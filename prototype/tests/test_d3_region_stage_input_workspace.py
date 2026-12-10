@@ -16,8 +16,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.adapters.agents.codex_app_server import d3_region_stage_input_workspace
-from app.adapters.agents.codex_app_server.d3_region_stage_input_workspace import (
+from reqpilotx_server.adapters.agents import d3_region_stage_input_workspace
+from reqpilotx_server.adapters.agents.d3_region_stage_input_workspace import (
     D3_REGION_STAGE_INPUT_RELATIVE_DIRECTORY,
     D3RegionStageInputWorkspaceError,
     materialize_d3_region_stage_input_workspace,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 import re
-from typing import Any, Callable
+from typing import Any
 
 
 _GENERIC_COMPLEX_TABLE_CUES = (
@@ -67,40 +67,8 @@ def rewrite_preview_rows_for_complex_tables(
     *,
     zones: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    if not rows or not zones:
-        return [dict(row) for row in rows]
-
-    copied_rows = [dict(row) for row in rows]
-    rewrite_plans = _collect_zone_rewrite_plans(
-        copied_rows,
-        zones,
-        matcher=_row_matches_zone_collapse,
-        signature_builder=_row_shadow_signature,
-    )
-    if not rewrite_plans:
-        return copied_rows
-
-    output: list[dict[str, Any]] = []
-    inserted_zone_ids: set[str] = set()
-    matched_index_to_zone_id = _rewrite_match_index_map(rewrite_plans)
-    for index, row in enumerate(copied_rows):
-        zone_id = matched_index_to_zone_id.get(index)
-        if not zone_id:
-            output.append(row)
-            continue
-        if zone_id in inserted_zone_ids:
-            continue
-        inserted_zone_ids.add(zone_id)
-        plan = rewrite_plans.get(zone_id) or {}
-        zone = plan.get("zone")
-        if isinstance(zone, dict):
-            output.extend(
-                _build_zone_preview_rows(
-                    zone,
-                    shadow_signatures=plan.get("signatures"),
-                )
-            )
-    return output
+    """Copy rows without applying the retired automatic table collapse."""
+    return [dict(row) for row in rows]
 
 
 def rewrite_preview_sections_for_complex_tables(
@@ -108,36 +76,8 @@ def rewrite_preview_sections_for_complex_tables(
     *,
     zones: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    if not sections or not zones:
-        return [dict(row) for row in sections]
-
-    copied_sections = [dict(row) for row in sections]
-    rewrite_plans = _collect_zone_rewrite_plans(
-        copied_sections,
-        zones,
-        matcher=_section_matches_zone_collapse,
-    )
-    if not rewrite_plans:
-        return copied_sections
-
-    output: list[dict[str, Any]] = []
-    matched_index_to_zone_id = _rewrite_match_index_map(rewrite_plans)
-    emitted_zone_ids: set[str] = set()
-    for index, row in enumerate(copied_sections):
-        zone_id = matched_index_to_zone_id.get(index)
-        if not zone_id:
-            output.append(row)
-            continue
-        if zone_id in emitted_zone_ids:
-            continue
-        plan = rewrite_plans.get(zone_id) or {}
-        zone = plan.get("zone")
-        if not isinstance(zone, dict):
-            output.append(row)
-            continue
-        output.extend(_build_zone_section_rows(zone))
-        emitted_zone_ids.add(zone_id)
-    return output
+    """Copy sections without applying the retired automatic table collapse."""
+    return [dict(row) for row in sections]
 
 
 def is_complex_table_row(row: dict[str, Any] | None, *, include_summary: bool = True) -> bool:
@@ -304,299 +244,6 @@ def _looks_like_generic_complex_table_page(text: str) -> bool:
     )
 
 
-def _find_zone_for_row(row: dict[str, Any], zones: list[dict[str, Any]]) -> dict[str, Any] | None:
-    page_start = _positive_int(row.get("source_page"))
-    page_end = _positive_int(row.get("source_page_end")) or page_start
-    if page_start <= 0:
-        return None
-    for zone in zones:
-        if _range_within_zone(page_start, page_end, zone):
-            return zone
-    return None
-
-
-def _find_zone_for_section(row: dict[str, Any], zones: list[dict[str, Any]]) -> dict[str, Any] | None:
-    page_start = _positive_int(row.get("source_page_start"))
-    page_end = _positive_int(row.get("source_page_end")) or page_start
-    if page_start <= 0:
-        return None
-    for zone in zones:
-        if _range_within_zone(page_start, page_end, zone):
-            return zone
-    return None
-
-
-def _range_within_zone(page_start: int, page_end: int, zone: dict[str, Any]) -> bool:
-    zone_start = _positive_int(zone.get("page_start"))
-    zone_end = _positive_int(zone.get("page_end")) or zone_start
-    return zone_start > 0 and page_start >= zone_start and page_end <= zone_end
-
-
-def _zone_supports_collapse(zone: dict[str, Any]) -> bool:
-    # Automatic destructive collapse has been retired.  Historical rows may
-    # still carry compatibility metadata, but no detected zone can authorize
-    # replacing source-derived rows with synthetic requirements.
-    _ = zone
-    return False
-
-
-def _collect_zone_rewrite_plans(
-    items: list[dict[str, Any]],
-    zones: list[dict[str, Any]],
-    *,
-    matcher: Callable[[dict[str, Any], dict[str, Any]], bool],
-    signature_builder: Callable[[dict[str, Any]], str] | None = None,
-) -> dict[str, dict[str, Any]]:
-    plans: dict[str, dict[str, Any]] = {}
-    claimed_indexes: set[int] = set()
-    for zone in sorted(zones, key=lambda item: (_positive_int(item.get("page_start")), _positive_int(item.get("page_end")))):
-        if not _zone_supports_collapse(zone):
-            continue
-        zone_id = str(zone.get("zone_id") or "").strip()
-        if not zone_id:
-            continue
-        matched_indexes: list[int] = []
-        signatures: list[str] = []
-        for index, item in enumerate(items):
-            if index in claimed_indexes:
-                continue
-            if not matcher(item, zone):
-                continue
-            matched_indexes.append(index)
-            claimed_indexes.add(index)
-            if signature_builder is not None:
-                signature = signature_builder(item)
-                if signature and signature not in signatures:
-                    signatures.append(signature)
-        if matched_indexes:
-            plans[zone_id] = {
-                "zone": zone,
-                "indexes": matched_indexes,
-                "signatures": signatures,
-            }
-    return plans
-
-
-def _rewrite_match_index_map(plans: dict[str, dict[str, Any]]) -> dict[int, str]:
-    matched_indexes: dict[int, str] = {}
-    for zone_id, plan in plans.items():
-        for index in plan.get("indexes") or []:
-            matched_indexes[int(index)] = zone_id
-    return matched_indexes
-
-
-def _build_zone_preview_rows(zone: dict[str, Any], *, shadow_signatures: list[str] | None = None) -> list[dict[str, Any]]:
-    return [_build_zone_primary_row(zone, shadow_signatures=shadow_signatures)]
-
-
-def _build_zone_section_rows(zone: dict[str, Any]) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    scope = "CX"
-    section_title = str(zone.get("review_title") or "").strip() or "复杂跨页表"
-    section_key = f"{scope}:{_slug(str(zone.get('zone_id') or 'zone'))}:zone"
-    rows.append(
-        {
-            "appendix_scope": scope,
-            "section_code": "",
-            "section_key": section_key,
-            "section_instance_key": section_key,
-            "section_title": section_title,
-            "section_level": 1,
-            "parent_section_code": "",
-            "has_children": False,
-            "is_leaf": True,
-            "source_page_start": _positive_int(zone.get("page_start")),
-            "source_page_end": _positive_int(zone.get("page_end")) or _positive_int(zone.get("page_start")),
-            "source_line_index_start": 0,
-            "source_line_index_end": 0,
-            "line_count": 0,
-            "section_char_count": len(section_title),
-            "requirement_like": True,
-            "is_appendix_marker": False,
-            "requirement_count": 1,
-            "total_chars": len(section_title),
-            "text_preview": section_title,
-            "first_req_order": 0,
-            "outline_order": None,
-            "complex_table_mode": True,
-            "complex_zone_id": str(zone.get("zone_id") or ""),
-            "complex_family": str(zone.get("family") or ""),
-        }
-    )
-    return rows
-
-
-def _build_zone_primary_row(zone: dict[str, Any], *, shadow_signatures: list[str] | None = None) -> dict[str, Any]:
-    review_title = str(zone.get("review_title") or "").strip() or "复杂跨页表"
-    zone_id = str(zone.get("zone_id") or "")
-    page_start = _positive_int(zone.get("page_start"))
-    page_end = _positive_int(zone.get("page_end")) or page_start
-    text = f"{review_title}\n复杂跨页表默认保留整表原图，不再自动拆分分组，请结合原文截图人工处理。"
-    section_key = f"CX:{_slug(zone_id)}:zone"
-    return {
-        "entry_id": f"REQ-CX-{_slug(zone_id)}",
-        "req_code": f"REQ-CX-{_slug(zone_id)}",
-        "entry_kind": "REQUIREMENT",
-        "appendix_scope": "CX",
-        "section_code": "",
-        "section_key": section_key,
-        "section_instance_key": section_key,
-        "section_level": 1,
-        "parent_section_code": "",
-        "parent_section_title": review_title,
-        "parent_section_label": review_title,
-        "source_page": page_start,
-        "source_page_end": page_end,
-        "source_line_index": 0,
-        "source_line_index_end": 0,
-        "source_anchor": f"Complex Table Zone {zone_id}",
-        "section_title": review_title,
-        "requirement_type": "OTHER",
-        "priority": "MEDIUM",
-        "text_length": len(text),
-        "requirement_text": text,
-        "display_text": text,
-        "raw_text": text,
-        "heading_text": "",
-        "text_relation": "distinct",
-        "is_deduped": False,
-        "merged_from_entry_ids": [f"REQ-CX-{_slug(zone_id)}"],
-        "merged_from_req_codes": [f"REQ-CX-{_slug(zone_id)}"],
-        "dedupe_version": "heading_requirement_v1",
-        "is_appendix_marker": False,
-        "is_synthetic_heading": False,
-        "keep": True,
-        "complex_table_mode": True,
-        "complex_zone_id": zone_id,
-        "complex_family": str(zone.get("family") or ""),
-        "complex_role": "group",
-        "complex_group_label": review_title,
-        "complex_split_level": "zone",
-        "complex_warnings": _normalize_string_list(zone.get("warnings")),
-        "complex_row_policy": "exportable_group",
-        "complex_snapshot_mode": "full_page_span",
-        "complex_snapshot_title": review_title,
-        "complex_after_label_hint": "",
-        "complex_shadow_signatures": _normalize_string_list(shadow_signatures),
-    }
-
-
-def _build_zone_summary_row(zone: dict[str, Any], *, shadow_signatures: list[str] | None = None) -> dict[str, Any]:
-    review_title = str(zone.get("review_title") or "").strip() or "复杂跨页表"
-    zone_id = str(zone.get("zone_id") or "")
-    page_start = _positive_int(zone.get("page_start"))
-    page_end = _positive_int(zone.get("page_end")) or page_start
-    text = f"{review_title}\n复杂跨页表整表总览，内部条目未自动细拆，请结合原文截图人工处理。"
-    return {
-        "entry_id": f"REQ-CX-{_slug(zone_id)}-SUMMARY",
-        "req_code": f"REQ-CX-{_slug(zone_id)}-SUMMARY",
-        "entry_kind": "REQUIREMENT",
-        "appendix_scope": "CX",
-        "section_code": "",
-        "section_key": f"CX:{_slug(zone_id)}:summary",
-        "section_instance_key": f"CX:{_slug(zone_id)}:summary",
-        "section_level": 1,
-        "parent_section_code": "",
-        "parent_section_title": review_title,
-        "parent_section_label": review_title,
-        "source_page": page_start,
-        "source_page_end": page_end,
-        "source_line_index": 0,
-        "source_line_index_end": 0,
-        "source_anchor": f"Complex Table Zone {zone_id}",
-        "section_title": review_title,
-        "requirement_type": "OTHER",
-        "priority": "MEDIUM",
-        "text_length": len(text),
-        "requirement_text": text,
-        "display_text": text,
-        "raw_text": text,
-        "heading_text": "",
-        "text_relation": "distinct",
-        "is_deduped": False,
-        "merged_from_entry_ids": [f"REQ-CX-{_slug(zone_id)}-SUMMARY"],
-        "merged_from_req_codes": [],
-        "dedupe_version": "heading_requirement_v1",
-        "is_appendix_marker": False,
-        "is_synthetic_heading": False,
-        "keep": False,
-        "complex_table_mode": True,
-        "complex_zone_id": zone_id,
-        "complex_family": str(zone.get("family") or ""),
-        "complex_role": "zone_summary",
-        "complex_group_label": "",
-        "complex_split_level": "zone",
-        "complex_warnings": _normalize_string_list(zone.get("warnings")),
-        "complex_row_policy": "review_only",
-        "complex_snapshot_mode": "full_page_span",
-        "complex_snapshot_title": review_title,
-        "complex_after_label_hint": "",
-        "complex_shadow_signatures": _normalize_string_list(shadow_signatures),
-    }
-
-
-def _build_zone_group_row(
-    zone: dict[str, Any],
-    group: dict[str, Any],
-    *,
-    shadow_signatures: list[str] | None = None,
-) -> dict[str, Any]:
-    label = str(group.get("label") or "").strip() or str(group.get("section_title") or "")
-    section_code = str(group.get("section_code") or "").strip()
-    section_title = str(group.get("section_title") or label).strip()
-    page_start = _positive_int(group.get("page_start"))
-    page_end = _positive_int(group.get("page_end")) or page_start
-    group_id = str(group.get("group_id") or "")
-    text = f"{label}\n复杂跨页表分组，内部条目未自动细拆，请结合原文截图人工处理。"
-    section_key = f"CX:{_slug(str(zone.get('zone_id') or 'zone'))}:{_slug(section_code or label)}"
-    return {
-        "entry_id": f"REQ-CX-{_slug(group_id)}",
-        "req_code": f"REQ-CX-{_slug(group_id)}",
-        "entry_kind": "REQUIREMENT",
-        "appendix_scope": "CX",
-        "section_code": section_code,
-        "section_key": section_key,
-        "section_instance_key": section_key,
-        "section_level": 1,
-        "parent_section_code": section_code,
-        "parent_section_title": section_title,
-        "parent_section_label": _compose_section_label(section_code, section_title),
-        "source_page": page_start,
-        "source_page_end": page_end,
-        "source_line_index": 0,
-        "source_line_index_end": 0,
-        "source_anchor": f"Complex Table Group {group_id}",
-        "section_title": section_title,
-        "requirement_type": "OTHER",
-        "priority": "MEDIUM",
-        "text_length": len(text),
-        "requirement_text": text,
-        "display_text": text,
-        "raw_text": text,
-        "heading_text": "",
-        "text_relation": "distinct",
-        "is_deduped": False,
-        "merged_from_entry_ids": [f"REQ-CX-{_slug(group_id)}"],
-        "merged_from_req_codes": [f"REQ-CX-{_slug(group_id)}"],
-        "dedupe_version": "heading_requirement_v1",
-        "is_appendix_marker": False,
-        "is_synthetic_heading": False,
-        "keep": True,
-        "complex_table_mode": True,
-        "complex_zone_id": str(zone.get("zone_id") or ""),
-        "complex_family": str(zone.get("family") or ""),
-        "complex_role": "group",
-        "complex_group_label": label,
-        "complex_split_level": "group",
-        "complex_warnings": _normalize_string_list(zone.get("warnings")),
-        "complex_row_policy": "exportable_group",
-        "complex_snapshot_mode": str(group.get("snapshot_mode") or "anchor_window"),
-        "complex_snapshot_title": str(group.get("start_label") or label),
-        "complex_after_label_hint": str(group.get("next_label_hint") or ""),
-        "complex_shadow_signatures": _normalize_string_list(shadow_signatures),
-    }
-
-
 def _normalize_string_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -617,21 +264,6 @@ def _positive_int(value: Any) -> int:
     except (TypeError, ValueError):
         return 0
     return token if token > 0 else 0
-
-
-def _slug(value: str) -> str:
-    token = re.sub(r"[^0-9A-Za-z]+", "-", str(value or "").strip()).strip("-").lower()
-    return token or "cx"
-
-
-def _row_matches_zone_collapse(row: dict[str, Any], zone: dict[str, Any]) -> bool:
-    _ = row, zone
-    return False
-
-
-def _section_matches_zone_collapse(section: dict[str, Any], zone: dict[str, Any]) -> bool:
-    _ = section, zone
-    return False
 
 
 def _row_shadow_signature(row: dict[str, Any]) -> str:
@@ -674,17 +306,3 @@ def _complex_row_shadow_signatures(row: dict[str, Any]) -> set[str]:
             continue
         signatures.extend(_normalize_string_list(ref.get("complex_shadow_signatures")))
     return set(_normalize_string_list(signatures))
-
-
-def _compose_section_label(section_code: str, section_title: str) -> str:
-    code = str(section_code or "").strip()
-    title = str(section_title or "").strip()
-    if not code:
-        return title
-    if not title:
-        return code
-    normalized_code = re.sub(r"\s+", " ", code)
-    normalized_title = re.sub(r"\s+", " ", title)
-    if normalized_title == normalized_code or normalized_title.startswith(f"{normalized_code} "):
-        return normalized_title
-    return f"{normalized_code} {normalized_title}"

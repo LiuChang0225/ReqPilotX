@@ -44,8 +44,9 @@ from reqpilotx_server.application.errors import ApplicationError
 from reqpilotx_server.application.source_runtime import resolve_source_record_path
 from reqpilotx_server.application.transport import ResponseSink
 from reqpilotx_server.ports.job_queue import DurableJob, JobExecutionContext, NonRetryableJobError
-from reqpilotx_server.adapters.agents.codex_app_server.json_stage_driver import (
-    LocalCodexAppServerJsonStageDriver,
+from reqpilotx_server.adapters.agents.provider_tool_loop import provider_loop_ready
+from reqpilotx_server.adapters.agents.provider_json_stage import (
+    ProviderJsonStage,
     SourceBoundImage,
 )
 
@@ -166,12 +167,12 @@ def start_source_item_analysis(
                 "message": "The SourceItem version changed before analysis.",
             },
         )
-    if container.settings.codex_bin is None or container.settings.codex_home is None:
+    if not provider_loop_ready(container.settings):
         raise ApplicationError(
             status_code=503,
             detail={
-                "code": "analysis_codex_not_configured",
-                "message": "The Codex App Server runtime is unavailable.",
+                "code": "analysis_agent_not_configured",
+                "message": "The configured document Agent runtime is unavailable.",
             },
         )
     _current, _bundle, _source, previews = _source_context(
@@ -363,12 +364,7 @@ def run_durable_source_item_analysis(job: DurableJob, context: JobExecutionConte
         )
         attempts = recovered["attempts"]
     if artifact is None:
-        driver = LocalCodexAppServerJsonStageDriver(
-            codex_bin=container.settings.codex_bin,
-            codex_home=container.settings.codex_home,
-            repository_root=ROOT,
-            model_id=container.settings.agent_model_id,
-        )
+        driver = ProviderJsonStage(container.settings)
         feedback = None
         with tempfile.TemporaryDirectory(
             prefix="reqpilotx-analysis-evidence-", dir=container.settings.scratch_root
@@ -673,12 +669,12 @@ def start_source_item_decomposition(
             },
         )
     settings = container.settings
-    if settings.codex_bin is None or settings.codex_home is None:
+    if not provider_loop_ready(container.settings):
         raise ApplicationError(
             status_code=503,
             detail={
-                "code": "decomposition_codex_not_configured",
-                "message": "The Codex App Server runtime is unavailable.",
+                "code": "decomposition_agent_not_configured",
+                "message": "The configured document Agent runtime is unavailable.",
             },
         )
     packets = [
@@ -1025,12 +1021,7 @@ def run_durable_source_item_decomposition(
         source_path = resolve_source_record_path(current["document"]).resolve(
             strict=True
         )
-        driver = LocalCodexAppServerJsonStageDriver(
-            codex_bin=container.settings.codex_bin,
-            codex_home=container.settings.codex_home,
-            repository_root=ROOT,
-            model_id=container.settings.agent_model_id,
-        )
+        driver = ProviderJsonStage(container.settings)
         skill = (
             ROOT
             / "agent-kit/.agents/skills/reqpilotx-requirement-decomposition/SKILL.md"

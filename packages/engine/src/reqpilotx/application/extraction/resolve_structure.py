@@ -143,7 +143,6 @@ _TABLE_NEXT_PAGE_TOP_RATIO = 0.30
 _TABLE_SPARSE_PAGE_TOP_MAX_POINTS = 96.0
 _TABLE_SPARSE_PAGE_TOP_ALIGNMENT_TOLERANCE_POINTS = 6.0
 _TABLE_SPARSE_PAGE_CONTENT_EXTENT_TOLERANCE_POINTS = 2.0
-_MAX_REPEATED_LEADING_ROWS = 3
 _VISUAL_LINE_MAX_X_SHIFT = 60.0
 _VISUAL_LINE_MAX_GAP_RATIO = 0.70
 _NATIVE_CONTINUATION_MAX_X_SHIFT = 60.0
@@ -3464,13 +3463,6 @@ def validate_structure_tree_against_source_ir(
     )
     if tree != expected:
         _reject_source_catalog_mismatch()
-
-
-def _reject_invalid_table_grounding() -> None:
-    raise StructureResolutionRejected(
-        StructureResolutionRejectionCode.INVALID_TABLE_GROUNDING,
-        "StructureTree table-row grounding does not match SourceIR.",
-    )
 
 
 def _reject_source_catalog_mismatch() -> None:
@@ -6999,24 +6991,6 @@ def _visual_table_fact_findings(
     return tuple(findings)
 
 
-def _merge_folded_table_row_nodes(
-    *mappings: dict[tuple[str, int], tuple[SourceNode, ...]],
-) -> dict[tuple[str, int], tuple[SourceNode, ...]]:
-    merged: dict[tuple[str, int], list[SourceNode]] = {}
-    for mapping in mappings:
-        for key, nodes in mapping.items():
-            merged.setdefault(key, []).extend(nodes)
-    return {
-        key: tuple(
-            sorted(
-                {node.source_node_id: node for node in nodes}.values(),
-                key=lambda item: (item.source_order, item.source_node_id),
-            )
-        )
-        for key, nodes in merged.items()
-    }
-
-
 def _reconcile_visual_page_tables(
     *,
     snapshot: SourceIRSnapshot,
@@ -9498,39 +9472,6 @@ def _table_column_boundaries(
     if any(right <= left for left, right in zip(boundaries, boundaries[1:])):
         return None
     return tuple(boundaries)
-
-
-def _repeated_leading_row_count(
-    source_cells: tuple[TableCellIR, ...],
-    target_cells: tuple[TableCellIR, ...],
-) -> int:
-    source_rows = _leading_row_fingerprints(source_cells)
-    target_rows = _leading_row_fingerprints(target_cells)
-    repeated = 0
-    for source_row, target_row in zip(source_rows, target_rows, strict=False):
-        if source_row != target_row:
-            break
-        repeated += 1
-    return repeated
-
-
-def _leading_row_fingerprints(
-    cells: tuple[TableCellIR, ...],
-) -> tuple[tuple[str, ...], ...]:
-    row_indices = sorted({cell.row for cell in cells})[:_MAX_REPEATED_LEADING_ROWS]
-    rows: list[tuple[str, ...]] = []
-    for row_index in row_indices:
-        row = tuple(
-            " ".join(cell.raw_text.split())
-            for cell in sorted(
-                (cell for cell in cells if cell.row == row_index),
-                key=lambda item: (item.column, item.cell_id),
-            )
-        )
-        if sum(bool(value) for value in row) < 2:
-            break
-        rows.append(row)
-    return tuple(rows)
 
 
 def _page_max_y(snapshot: SourceIRSnapshot) -> dict[int, float]:

@@ -103,22 +103,6 @@ if [[ ! "$WORKER_COUNT" =~ ^[12]$ ]]; then
 fi
 export REQPILOT_LOCAL_WORKER_COUNT="$WORKER_COUNT"
 
-# Local ReqPilotX uses the Codex desktop runtime as its single Agent backend.
-# Keep the paths overrideable for development, but require no provider setup UI
-# or shell configuration for the standard desktop installation.
-DEFAULT_CODEX_BIN="/Applications/ChatGPT.app/Contents/Resources/codex"
-DEFAULT_CODEX_HOME="$HOME/.codex-reqpilotx"
-if [[ -x "$DEFAULT_CODEX_BIN" && -d "$DEFAULT_CODEX_HOME" ]]; then
-  export REQPILOT_AGENT_RUNTIME="${REQPILOT_AGENT_RUNTIME:-codex-app-server}"
-  export REQPILOT_CODEX_BIN="${REQPILOT_CODEX_BIN:-$DEFAULT_CODEX_BIN}"
-  export REQPILOT_CODEX_HOME="${REQPILOT_CODEX_HOME:-$DEFAULT_CODEX_HOME}"
-  export REQPILOT_AGENT_MODEL_ID="${REQPILOT_AGENT_MODEL_ID:-gpt-5.6-sol}"
-  # The local desktop product has one Codex-owned document path.  Operators can
-  # still set this false explicitly, but a standard signed-in local launch must
-  # not silently fall back to legacy provider/rules extraction.
-  export REQPILOT_AGENT_CUSTOMER_DATA_ENABLED="${REQPILOT_AGENT_CUSTOMER_DATA_ENABLED:-true}"
-fi
-
 PID_FILE="$LOG_DIR/uvicorn_${PORT}.pid"
 LOG_FILE="$LOG_DIR/uvicorn_${PORT}.log"
 SESSION_FILE="$LOG_DIR/uvicorn_${PORT}.screen"

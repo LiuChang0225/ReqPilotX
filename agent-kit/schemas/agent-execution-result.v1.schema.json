@@ -254,7 +254,7 @@
     "AgentRunnerKind": {
       "enum": [
         "DESKTOP_REFERENCE",
-        "APP_SERVER_PRODUCT"
+        "PROVIDER_PRODUCT"
       ],
       "title": "AgentRunnerKind",
       "type": "string"

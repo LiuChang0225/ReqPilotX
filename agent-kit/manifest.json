@@ -253,13 +253,13 @@
     }
   ],
   "runner_profiles": [
-    "runtime/app-server-product.json",
     "runtime/desktop-discovery.json",
-    "runtime/desktop-reference.json"
+    "runtime/desktop-reference.json",
+    "runtime/provider-product.json"
   ],
   "parity": {
     "reference_profile_id": "desktop-reference",
-    "product_profile_id": "app-server-product",
+    "product_profile_id": "provider-product",
     "policy_path": "runtime/parity-policy.json"
   }
 }

@@ -49,25 +49,11 @@ cd prototype
 开发模式提供 Vite 5173 与 API 8010。常规启动复用/生成 apps/web/dist，不提交构建产物。
 具体 worker、Qdrant、备份与恢复边界见[本地部署](../docs/deployment/local-native-postgresql.md)。
 
-## Codex 运行配置
+## Agent 与 AI 阅读配置
 
-现有 AI 阅读和 Agent 文档路径使用本机 Codex App Server；读取与需求提取的业务状态分开。
-相关配置由代码读取：
+本地应用的整文提取、局部复核和分窗结构化任务由 LangGraph 执行。设置 `REQPILOT_AGENT_PROVIDER=opencode-go`，通过本机配置注入 `REQPILOT_OPENCODE_GO_API_KEY`，并设置 `REQPILOT_AGENT_CUSTOMER_DATA_ENABLED=1`。Azure 也有可选的文档模型配置。[本地部署](../docs/deployment/local-native-postgresql.md#langchain-与-langgraph-文档-agent)
 
-```text
-REQPILOT_CODEX_BIN
-REQPILOT_CODEX_HOME
-REQPILOT_AGENT_MODEL_ID
-REQPILOT_READING_AI_TIMEOUT_SECONDS
-REQPILOT_READING_DIRECT_INPUT_TOKEN_BUDGET
-```
-
-需要真实可用的 Codex 运行环境、批准的登录与目标模型。存在 Azure/百炼配置不等于 Codex 可运行，
-也不会自动退回旧 provider。不要复制他人的认证文件或降低目录/来源权限来绕过就绪检查。
-模型、协议与依赖版本以实际环境、Kit 锁和回执为准，不在这里复制易过期版本。
-
-第一阶段的 Codex App 原生探索不要求先完成所有 App Server 自动任务入口。
-当前 F06 局部结构可以复用，不能把局部产品发布当成全文自动处理。
+独立 AI 阅读使用 Azure 或百炼。可用 `REQPILOT_READING_AI_PROVIDER` 与 `REQPILOT_READING_MODEL_ID` 独立设置阅读供应商与模型。元数据、来源和正式需求链继续独立保存。
 
 ## 应用入口
 

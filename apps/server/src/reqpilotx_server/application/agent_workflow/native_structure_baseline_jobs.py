@@ -7,7 +7,6 @@ from reqpilotx_server.resource_paths import development_path
 from datetime import UTC, datetime
 from io import BytesIO
 import hashlib
-from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,7 +25,6 @@ from reqpilotx_server.application.agent_workflow.native_structure_baseline impor
 from reqpilotx_server.application.agent_workflow.native_structure_bridge import (
     _canonical_sha256,
     _document_source_sha256,
-    _load_latest_reference,
     _load_current_reference,
     _no_store_headers,
     _read_all_handoff_attempts,
@@ -282,18 +280,6 @@ def run_durable_native_structure_baseline_acceptance(
         expected_sha256=object_sha256,
         media_type="application/vnd.reqpilotx.native-baseline+json",
     )
-    from reqpilotx_server.application.agent_workflow.native_parent_provision_jobs import (
-        enqueue_native_parent_provision_recognition,
-    )
-
-    parent_job = enqueue_native_parent_provision_recognition(
-        project_id=project_id,
-        document_id=document_id,
-        baseline=identity,
-        baseline_object_key=stored.key,
-        baseline_object_sha256=stored.sha256,
-        baseline_artifact_sha256=artifact.artifact_sha256,
-    )
     return {
         "schema_version": NATIVE_STRUCTURE_BASELINE_RESULT_SCHEMA_VERSION,
         "status": "ACCEPTED",
@@ -309,8 +295,7 @@ def run_durable_native_structure_baseline_acceptance(
             "size": stored.size,
             "media_type": stored.media_type,
         },
-        "parent_job": parent_job,
-        "next_action": "WAIT_FOR_PARENT_PROVISION_RECOGNITION",
+        "next_action": "START_SOURCE_ITEMS",
     }
 
 

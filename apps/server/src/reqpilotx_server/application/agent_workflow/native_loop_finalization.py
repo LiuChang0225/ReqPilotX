@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import (
+from reqpilotx_server.adapters.agents.native_task_runtime import (
     NativeLoopResult,
 )
 from reqpilotx_server.adapters.agents.provider_tool_loop import (
@@ -107,45 +107,31 @@ def _completed_provider_result(runtime_root: Path) -> NativeLoopResult:
 
 
 def verified_finalization_inputs(root, meta, original_job):
-    from reqpilotx_server.adapters.agents.codex_app_server.native_loop_history import (
-        recover_completed_native_result,
-    )
-
     runtime_root = root / "runtime"
-    state_path = runtime_root / "run-state.json"
-    if state_path.is_symlink():
-        raise ValueError("Native loop state is a symbolic link")
-    state = _read(state_path) if state_path.exists() else {}
-    provider_runtime = state.get("schema_version") == PROVIDER_STATE_SCHEMA
-    result = (
-        _completed_provider_result(runtime_root)
-        if provider_runtime
-        else recover_completed_native_result(runtime_root)
-    )
+    result = _completed_provider_result(runtime_root)
     if (
         original_job.payload.get("task_id") != meta["task_id"]
         or original_job.payload.get("source_sha256") != meta["source_sha256"]
         or original_job.payload.get("capability_epoch") != meta.get("capability_epoch")
     ):
         raise ValueError("Completed turn task/source/frozen capability changed")
-    if provider_runtime:
-        binding = {
-            "task_id": meta["task_id"],
-            "project_id": meta["project_id"],
-            "document_id": meta["document_id"],
-            "source_sha256": meta["source_sha256"],
-        }
-        if meta.get("job_kind") == "agent.source-item.extract-loop":
-            binding["mode"] = "RAW_SOURCE"
-        else:
-            binding["document_map_sha256"] = meta["document_map_sha256"]
-        if (
-            result.receipt["identity"].get("binding_sha256")
-            != canonical_json_sha256(binding)
-            or result.receipt["identity"].get("capability_epoch_sha256")
-            != canonical_json_sha256(meta.get("capability_epoch") or {})
-        ):
-            raise ValueError("Provider completion belongs to another source/version binding")
+    binding = {
+        "task_id": meta["task_id"],
+        "project_id": meta["project_id"],
+        "document_id": meta["document_id"],
+        "source_sha256": meta["source_sha256"],
+    }
+    if meta.get("job_kind") == "agent.source-item.extract-loop":
+        binding["mode"] = "RAW_SOURCE"
+    else:
+        binding["document_map_sha256"] = meta["document_map_sha256"]
+    if (
+        result.receipt["identity"].get("binding_sha256")
+        != canonical_json_sha256(binding)
+        or result.receipt["identity"].get("capability_epoch_sha256")
+        != canonical_json_sha256(meta.get("capability_epoch") or {})
+    ):
+        raise ValueError("Provider completion belongs to another source/version binding")
     request_file = root / ("publish-request-" + original_job.job_id + ".json")
     request = _read(request_file)
     if request.get("job_id") != original_job.job_id:
@@ -162,24 +148,18 @@ def verified_finalization_inputs(root, meta, original_job):
     for receipt in result.receipt["tools"]:
         if not receipt.get("success"):
             continue
-        if provider_runtime:
-            path = root / "runtime/calls" / (
-                hashlib.sha256((receipt["thread_id"] + ":" + receipt["turn_id"]
-                                + ":" + receipt["call_id"]).encode()).hexdigest() + ".json"
-            )
-        else:
-            path = root / "runtime/calls" / (
-                canonical_json_sha256([receipt["thread_id"], receipt["call_id"]]) + ".json"
-            )
+        path = root / "runtime/calls" / (
+            hashlib.sha256(
+                f"{receipt['thread_id']}:{receipt['turn_id']}:{receipt['call_id']}".encode()
+            ).hexdigest() + ".json"
+        )
         if path.is_symlink():
             raise ValueError("Completed tool receipt is a symbolic link")
         call = _read(path)
         identity = call.get("identity", {})
         if (
             call.get("status") != "RETURNED"
-            or identity.get("turn_id") != (
-                receipt["turn_id"] if provider_runtime else result.receipt["turn_id"]
-            )
+            or identity.get("turn_id") != receipt["turn_id"]
             or identity.get("thread_id") != result.receipt["thread_id"]
             or identity.get("call_id") != receipt["call_id"]
             or identity.get("name") != receipt["name"]
@@ -187,7 +167,7 @@ def verified_finalization_inputs(root, meta, original_job):
             != receipt["arguments_sha256"]
             or canonical_json_sha256(call.get("response")) != receipt["response_sha256"]
             or call["response"].get("success") is not True
-            or (provider_runtime and call.get("response_sha256") != receipt["response_sha256"])
+            or call.get("response_sha256") != receipt["response_sha256"]
         ):
             raise ValueError("Original completed-turn tool receipt changed")
         calls.append(call)

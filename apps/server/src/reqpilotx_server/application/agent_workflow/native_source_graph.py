@@ -125,6 +125,10 @@ def _final_scope_coverage(value, document_map, baseline):
     scopes.update(t.scope_id for t in document_map.logical_tables)
     expected = scopes - set(baseline.covered_scope_ids)
     final = value.get("final_scope_coverage")
+    if isinstance(final, dict) and final.get("independent_image_scopes_checked") is True:
+        from reqpilotx_server.application.agent_workflow.document_map_jobs import remaining_document_map_scope_ids
+
+        expected = remaining_document_map_scope_ids(document_map, baseline, value["table_previews"])
     if final is None:
         if value.get("map_history"):
             raise ValueError(
@@ -238,20 +242,39 @@ def _validate_native_source_graph_uncached(
         and isinstance(runtime.get("run_state_sha256"), str)
         and len(runtime["run_state_sha256"]) == 64
         and bool(runtime.get("run_state_reference"))
-        and (runtime.get("identity") or {}).get("provider") in {"azure", "aliyun"}
+        and (runtime.get("identity") or {}).get("provider") in {"azure", "aliyun", "opencode-go"}
+    )
+    feedback_review = value.get("host_verification", {}).get("review") or {}
+    host_publication = value.get("host_verification", {}).get("host_publication")
+    host_completed = (
+        provider_runtime and runtime.get("status") == "CHECKPOINT"
+        and feedback_review.get("status") == "REVIEW_VERIFIED"
+        and feedback_review.get("source_sha256") == document_map.source_sha256
+        and bool(re.fullmatch(r"[0-9a-f]{64}", str(feedback_review.get("review_sha256") or "")))
+        and bool(re.fullmatch(r"[0-9a-f]{64}", str(value["delivery_receipt"].get("xlsx_sha256") or "")))
+        and host_publication == {
+            "authority": "HOST_VERIFIED_WORKFLOW",
+            "provider_checkpoint_sha256": runtime["run_state_sha256"],
+            "review_sha256": feedback_review["review_sha256"],
+            "baseline_sha256": baseline.artifact_sha256,
+            "workbook_sha256": value["delivery_receipt"]["xlsx_sha256"],
+        }
+        and feedback_review.get("delivery", {}).get("xlsx_sha256") == value["delivery_receipt"]["xlsx_sha256"]
+        and feedback_review.get("current", {}).get("baseline_sha256") == baseline.artifact_sha256
+        and feedback_review.get("current", {}).get("document_map_sha256") == document_map.artifact_sha256
+    )
+    agent_completed = runtime.get("status") == "COMPLETED" and any(
+        item.get("name") == "reqpilot_publish" and item.get("success") is True
+        for item in runtime.get("tools", [])
     )
     if (
         not (codex_runtime or provider_runtime)
-        or runtime.get("status") != "COMPLETED"
+        or not (agent_completed or host_completed)
         or runtime.get("is_human_accepted") is not False
         or not runtime.get("thread_id")
         or not runtime.get("turn_id")
         or not {"capture", "compile-map", "compile-items", "deliver"}.issubset(
             operations
-        )
-        or not any(
-            item.get("name") == "reqpilot_publish" and item.get("success") is True
-            for item in runtime.get("tools", [])
         )
         or value.get("human_acceptance") != "NOT_CLAIMED"
     ):
@@ -275,6 +298,16 @@ def _validate_native_source_graph_uncached(
             "Initial graph does not bind its actual source capture and Map compilation"
         )
     final_scope_coverage = _final_scope_coverage(value, document_map, baseline)
+    if host_completed:
+        from reqpilotx_server.application.agent_workflow.source_pipeline import source_pipeline_outcome
+
+        audit = value.get("host_verification", {}).get("source_ir_audit") or {}
+        workflow = source_pipeline_outcome(baseline=value["baseline"], decomposition=value.get("decomposition"),
+            assessments=value.get("assessments"), analysis_policy=value.get("analysis_policy") or {},
+            remaining_scopes=final_scope_coverage["unprocessed_scope_ids"])
+        if (not value.get("final_scope_coverage", {}).get("independent_image_scopes_checked")
+                or document_map.evidence_state != "SUFFICIENT" or not workflow["complete"] or audit.get("unreadable_pages")):
+            raise ValueError("Host publication requires complete structural, source and reasoning coverage")
     source_page_returns = _source_page_returns(value)
     tables = value["table_previews"]
     if set(tables) != {item.scope_id for item in document_map.logical_tables}:

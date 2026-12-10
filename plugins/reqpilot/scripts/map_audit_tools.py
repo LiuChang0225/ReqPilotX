@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from functools import lru_cache
 import hashlib
 import json
 import re
@@ -18,11 +19,87 @@ def uncovered_ranges(length, spans):
         yield cursor, length
 
 
-def build_map_audit(snapshot, artifact, previews, decisions, *, page_count=None):
+def verified_pdf_table_text_aliases(snapshot, previews, pdf, source_ids):
+    """Prove aliases by replaying the same original PDF words and exact text."""
+    from pymupdf import Rect, TEXTFLAGS_TEXT, TEXT_PRESERVE_IMAGES
+
+    table_sources = {
+        node['table_payload']['table_id']: node['source_node_id']
+        for node in snapshot['nodes'] if node.get('table_payload') and not node.get('visual_text_ref')
+    }
+    fragments = defaultdict(list)
+    for scope_id, table in previews.items():
+        for fragment in table['fragments']:
+            table_source = table_sources.get(fragment['table_token'])
+            if table_source and fragment.get('bbox') and fragment.get('page'):
+                fragments[fragment['page']].append((scope_id, table_source, fragment, Rect(fragment['bbox'])))
+
+    @lru_cache(maxsize=2)
+    def original_page(page_number):
+        page = pdf[page_number - 1]
+        text_page = page.get_textpage(flags=TEXTFLAGS_TEXT & ~TEXT_PRESERVE_IMAGES)
+        words = [Rect(word[:4]) for word in page.get_text('words', textpage=text_page)]
+        return page, text_page, words
+
+    @lru_cache(maxsize=512)
+    def original_region(page_number, coordinates):
+        page, text_page, words = original_page(page_number)
+        box = Rect(coordinates)
+        return (page.get_textbox(box, textpage=text_page),
+                frozenset(i for i, word in enumerate(words) if box.contains(word)))
+
+    aliases = []
+    for source in snapshot['nodes']:
+        handle, loc = source['source_node_id'], source['native_locator']
+        if (handle not in source_ids or loc.get('format') != 'pdf' or not loc.get('bbox')
+                or source.get('kind') not in {'paragraph', 'heading', 'list_item'}
+                or source.get('asset_ref') or source.get('pdf_text_trace') or source.get('visual_text_ref')):
+            continue
+        page_number, text = loc.get('page_number'), source.get('raw_text', '')
+        box = Rect(loc['bbox'])
+        if not text.strip() or box.is_empty or box.is_infinite:
+            continue
+        matching = [(scope, table, fragment) for scope, table, fragment, location in fragments.get(page_number, ())
+                    if location.contains(box)]
+        if not matching or not 1 <= page_number <= len(pdf):
+            continue
+        original_text, source_words = original_region(page_number, tuple(box))
+        if original_text != text or not source_words:
+            continue
+        proofs = []
+        for scope_id, table_source, fragment in matching:
+            claimed, cell_ids = set(), []
+            for cell in fragment['cells']:
+                if not cell.get('bbox') or not cell.get('text', '').strip():
+                    continue
+                cell_box = Rect(cell['bbox'])
+                if cell_box.is_empty or cell_box.is_infinite or not box.intersects(cell_box):
+                    continue
+                cell_text, cell_words = original_region(page_number, tuple(cell_box))
+                if cell_text != cell['text'] or not cell_words or not cell_words <= source_words:
+                    continue
+                if claimed.intersection(cell_words):
+                    break
+                claimed.update(cell_words)
+                cell_ids.append(cell['cell_id'])
+            else:
+                if claimed == source_words:
+                    proofs.append({'source_node_id': handle, 'table_source_node_id': table_source,
+                        'logical_table_scope_id': scope_id, 'fragment_id': fragment['fragment_id'],
+                        'cell_ids': cell_ids, 'page': page_number, 'bbox': list(box),
+                        'text_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest(),
+                        'proof': 'EXACT_ORIGINAL_PDF_WORDS_AND_TEXT'})
+        if len(proofs) == 1:
+            aliases.append(proofs[0])
+    return aliases
+
+
+def build_map_audit(snapshot, artifact, previews, decisions, *, page_count=None, verified_aliases=()):
     from reqpilotx.application.agent_workflow.source_item_workbench_metadata import numbering_findings
     sources = snapshot['nodes']
     indexes = {node['source_node_id']: i for i, node in enumerate(sources)}
     by_source = {node['source_node_id']: node for node in sources}
+    alias_handles = {alias['source_node_id'] for alias in verified_aliases}
     spans, rows = defaultdict(list), defaultdict(set)
     assets, evidence_only = set(), set()
     disposition_records = []
@@ -72,6 +149,8 @@ def build_map_audit(snapshot, artifact, previews, decisions, *, page_count=None)
             'reference_only': source['source_node_id'] in evidence_only, **extra}
     for index, source in enumerate(sources):
         handle, text = source['source_node_id'], source.get('raw_text', '')
+        if handle in alias_handles:
+            continue
         if source.get('table_payload'):
             payload = source['table_payload']
             selected = [(row, row + 1) for row in rows[handle]]
@@ -205,12 +284,14 @@ def build_map_audit(snapshot, artifact, previews, decisions, *, page_count=None)
         'source_findings': numbering_findings(artifact),
         'map_sha256': artifact['artifact_sha256'], 'scope': 'ENTIRE_CAPTURE_WITH_OPTIONAL_PAGE_DETAIL',
         'pages': inventory, 'gaps': gaps, 'dispositions': disposition_records,
+        'verified_table_text_aliases': list(verified_aliases),
         'expanded_tree': expanded, 'order_leads': backtracks, 'numbered_body_groups': numbered_groups,
         'numbered_parent_change_leads': parent_changes,
         'summary': {'gap_counts': dict(Counter(gap['kind'] for gap in gaps)), 'order_leads': len(backtracks),
+            'verified_table_text_aliases': len(verified_aliases),
             'unresolved_dispositions': sum(part['disposition'] == 'UNRESOLVED' for part in disposition_records),
             'numbered_body_groups':len(numbered_groups),'numbered_parent_changes':len(parent_changes)},
-        'limits': 'Capture coverage is not original-document semantic completeness. Parallel text/table leads remain unassigned until source review resolves ownership. Evidence references do not create content ownership. Position backtracks need source review, especially for columns or repeated contextual structures. Dispositions are Agent decisions, not independently accepted facts. No automatic deletion, reparenting, renumbering or semantic completion.',
+        'limits': 'Capture coverage is not original-document semantic completeness. Exact original PDF matches are evidence aliases of selected table cells. Other parallel text/table leads remain unassigned until source review resolves ownership. Evidence references do not create content ownership. Position backtracks need source review, especially for columns or repeated contextual structures. Dispositions are Agent decisions, not independently accepted facts. No automatic deletion, reparenting, renumbering or semantic completion.',
         'semantic_verification': 'NOT_RUN'}
 
 
@@ -235,19 +316,27 @@ def audit_map(args):
     if not source.is_relative_to(root) or hashlib.sha256(source.read_bytes()).hexdigest() != artifact['source_sha256']:
         raise ValueError('Map audit original does not match its source binding')
     page_count = None
+    previews = read('table-previews.json')
+    aliases = receipt.get('verified_table_text_aliases', [])
     if source.suffix.lower() == '.pdf':
         import pymupdf
         with pymupdf.open(source) as pdf:
             page_count = len(pdf)
+            if aliases:
+                replayed = verified_pdf_table_text_aliases(snapshot, previews, pdf,
+                    {alias['source_node_id'] for alias in aliases})
+                if replayed != aliases:
+                    raise ValueError('Verified table text aliases no longer match the original PDF')
     # The ordinary compiler owns integrity validation. Audit never accepts or
     # republishes this directory; rerender actual current inputs, not a stale report.
-    report = build_map_audit(snapshot, artifact, read('table-previews.json'), decisions, page_count=page_count)
+    report = build_map_audit(snapshot, artifact, previews, decisions, page_count=page_count, verified_aliases=aliases)
     pages = set(args.page or [])
     result = {key: value for key, value in report.items() if key not in {'gaps', 'dispositions'}}
     if pages:
         result['detail_pages'] = sorted(pages)
         result['gaps'] = [gap for gap in report['gaps'] if gap['page'] in pages]
         result['dispositions'] = [part for part in report['dispositions'] if part['page'] in pages]
+        result['verified_table_text_aliases'] = [alias for alias in aliases if alias['page'] in pages]
     else:
         result['detail_instruction'] = 'Use audit-map --map-dir <same-dir> --page <page> for exact unresolved text/row/asset ranges. The complete audit is also saved as map-audit.json on compilation.'
     return result

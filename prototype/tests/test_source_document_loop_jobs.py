@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from app.application.agent_workflow import source_document_loop_jobs as raw_loop
 from app.application.agent_workflow import native_loop_capabilities as caps
-from app.adapters.agents.codex_app_server.native_loop_driver import _digest
+from reqpilotx_server.adapters.agents.native_task_runtime import _digest
 from app.application.errors import ApplicationError
 from app.ports.job_queue import JobStatus
 
@@ -66,6 +66,29 @@ class Jobs:
 
 
 class SourceDocumentLoopTests(unittest.TestCase):
+    def setUp(self):
+        ready = patch.object(raw_loop, "provider_loop_ready", return_value=True)
+        ready.start()
+        self.addCleanup(ready.stop)
+
+    def test_full_goal_starts_from_the_saved_evidence_and_respects_analysis_policy(self):
+        request = "重点核对跨页表格的工况和数值。"
+        brief = {
+            "full_workflow": True,
+            "source_ir_audit": True,
+            "latest_source_ir_audit": {"source_ir": "ocr/source_ir.json"},
+            "analysis_policy": {"status": "SKIPPED", "reason": "NO_INTERNAL_EVIDENCE"},
+            "evidence_search": True,
+            "map_confirmation": "REQUIRED_AFTER_MAP",
+        }
+        goal = raw_loop.source_document_goal(request, origin="USER_REQUEST", phase="SOURCE", reading_v1=True, brief=brief)
+        self.assertIn(request, goal)
+        self.assertIn("从已核对的 SourceIR ocr/source_ir.json 接续", goal)
+        self.assertIn("收到对当前版本的确认后", goal)
+        self.assertIn("跳过符合性分析（NO_INTERNAL_EVIDENCE）", goal)
+        self.assertNotIn("reqpilot_inspect_parser", goal)
+        self.assertNotIn("reqpilot_find_evidence", goal)
+
     def test_missing_release_rejects_before_enqueue_and_preserves_preparation(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -265,6 +288,7 @@ class SourceDocumentLoopTests(unittest.TestCase):
             )
             container = SimpleNamespace(jobs=Jobs())
             meta = {
+                "runtime_kind": "PROVIDER_TOOL_LOOP",
                 "task_id": "loop-test",
                 "project_id": "project",
                 "document_id": "document",
@@ -573,7 +597,7 @@ class SourceDocumentLoopTests(unittest.TestCase):
                     raw_loop, "resolve_source_record_path", return_value=original
                 ),
                 patch.object(raw_loop.subprocess, "run") as process,
-                patch.object(raw_loop, "LocalCodexAppServerNativeLoopDriver") as model,
+                patch.object(raw_loop, "build_provider_tool_loop_driver") as model,
                 patch(
                     "app.application.knowledge_facts.build_project_knowledge_catalog",
                     return_value={"documents": [], "evidence_catalog": {}},

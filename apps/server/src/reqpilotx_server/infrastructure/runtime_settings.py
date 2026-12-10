@@ -40,13 +40,12 @@ class ObjectStoreBackend(StrEnum):
 
 class AgentRuntimeBackend(StrEnum):
     NONE = "none"
-    CODEX_APP_SERVER = "codex-app-server"
     PROVIDER_TOOL_LOOP = "provider-tool-loop"
 
 
 class AgentProvider(StrEnum):
     AZURE = "azure"
-    ALIYUN = "aliyun"
+    OPENCODE_GO = "opencode-go"
 
 
 class NativeCapabilityMode(StrEnum):
@@ -84,9 +83,7 @@ class RuntimeSettings:
     oss_prefix: str = "reqpilotx"
     agent_runtime_backend: AgentRuntimeBackend = AgentRuntimeBackend.NONE
     agent_provider: AgentProvider | None = None
-    codex_bin: Path | None = None
-    codex_home: Path | None = None
-    agent_model_id: str = "gpt-5.6-sol"
+    agent_model_id: str = ""
     agent_customer_data_enabled: bool = False
     native_capability_mode: NativeCapabilityMode = (
         NativeCapabilityMode.REGISTERED_RELEASE
@@ -197,29 +194,27 @@ class RuntimeSettings:
         oss_prefix = _normalized_object_prefix(
             str(source.get("REQPILOT_OSS_PREFIX") or "reqpilotx")
         )
-        agent_runtime_backend = _enum_value(
-            AgentRuntimeBackend,
-            source.get("REQPILOT_AGENT_RUNTIME", AgentRuntimeBackend.NONE.value),
-            "REQPILOT_AGENT_RUNTIME",
-        )
         raw_agent_provider = str(source.get("REQPILOT_AGENT_PROVIDER") or "").strip()
         agent_provider = (
             _enum_value(AgentProvider, raw_agent_provider, "REQPILOT_AGENT_PROVIDER")
             if raw_agent_provider
             else None
         )
+        default_agent_backend = (
+            AgentRuntimeBackend.PROVIDER_TOOL_LOOP
+            if deployment_mode is DeploymentMode.LOCAL and agent_provider is not None
+            else AgentRuntimeBackend.NONE
+        )
+        agent_runtime_backend = _enum_value(
+            AgentRuntimeBackend,
+            source.get("REQPILOT_AGENT_RUNTIME", default_agent_backend.value),
+            "REQPILOT_AGENT_RUNTIME",
+        )
         raw_structured_kit = str(source.get("REQPILOT_STRUCTURED_AGENT_KIT_ROOT") or "").strip()
         structured_agent_kit_root = Path(raw_structured_kit).expanduser() if raw_structured_kit else None
         if structured_agent_kit_root is not None and not structured_agent_kit_root.is_absolute():
             raise RuntimeConfigurationError("REQPILOT_STRUCTURED_AGENT_KIT_ROOT must be absolute.")
-        raw_codex_bin = str(source.get("REQPILOT_CODEX_BIN") or "").strip()
-        raw_codex_home = str(source.get("REQPILOT_CODEX_HOME") or "").strip()
-        codex_bin = Path(raw_codex_bin).expanduser() if raw_codex_bin else None
-        codex_home = Path(raw_codex_home).expanduser() if raw_codex_home else None
-        agent_model_id = str(
-            source.get("REQPILOT_AGENT_MODEL_ID")
-            or ("" if agent_runtime_backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP else "gpt-5.6-sol")
-        ).strip()
+        agent_model_id = str(source.get("REQPILOT_AGENT_MODEL_ID") or "").strip()
         agent_customer_data_enabled = _boolean_flag(
             source.get("REQPILOT_AGENT_CUSTOMER_DATA_ENABLED"),
             field_name="REQPILOT_AGENT_CUSTOMER_DATA_ENABLED",
@@ -265,31 +260,6 @@ class RuntimeSettings:
                 "Cloud mode cannot use REQPILOT_NATIVE_CAPABILITY_MODE="
                 "development-source."
             )
-        if agent_runtime_backend is AgentRuntimeBackend.CODEX_APP_SERVER:
-            if deployment_mode is not DeploymentMode.LOCAL:
-                raise RuntimeConfigurationError(
-                    "Codex App Server Agent Runtime is currently local-only."
-                )
-            if codex_bin is None or not codex_bin.is_absolute():
-                raise RuntimeConfigurationError(
-                    "Codex runtime requires absolute REQPILOT_CODEX_BIN."
-                )
-            if not codex_bin.is_file():
-                raise RuntimeConfigurationError(
-                    "REQPILOT_CODEX_BIN must identify an existing file."
-                )
-            if codex_home is None or not codex_home.is_absolute():
-                raise RuntimeConfigurationError(
-                    "Codex runtime requires absolute REQPILOT_CODEX_HOME."
-                )
-            if not codex_home.is_dir():
-                raise RuntimeConfigurationError(
-                    "REQPILOT_CODEX_HOME must identify an existing directory."
-                )
-            if not agent_model_id:
-                raise RuntimeConfigurationError(
-                    "REQPILOT_AGENT_MODEL_ID must not be blank."
-                )
         if agent_runtime_backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
             if deployment_mode is DeploymentMode.CLOUD:
                 raise RuntimeConfigurationError(
@@ -297,7 +267,7 @@ class RuntimeSettings:
                 )
             if agent_provider is None:
                 raise RuntimeConfigurationError(
-                    "REQPILOT_AGENT_PROVIDER must be azure or aliyun for provider-tool-loop."
+                    "REQPILOT_AGENT_PROVIDER must be azure or opencode-go for provider-tool-loop."
                 )
 
         if deployment_mode is DeploymentMode.CLOUD:
@@ -331,8 +301,6 @@ class RuntimeSettings:
             oss_prefix=oss_prefix,
             agent_runtime_backend=agent_runtime_backend,
             agent_provider=agent_provider,
-            codex_bin=codex_bin,
-            codex_home=codex_home,
             agent_model_id=agent_model_id,
             agent_customer_data_enabled=agent_customer_data_enabled,
             native_capability_mode=native_capability_mode,

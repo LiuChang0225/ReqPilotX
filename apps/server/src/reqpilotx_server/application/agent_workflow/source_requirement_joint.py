@@ -8,7 +8,7 @@ from __future__ import annotations
 from io import BytesIO
 import hashlib
 import json
-from typing import Any, Mapping
+from typing import Mapping
 
 from reqpilotx_server.ports.job_queue import NonRetryableJobError
 from reqpilotx_server.ports.source_requirement_window_executor import SourceRequirementWindowTaskV1

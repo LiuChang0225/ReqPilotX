@@ -14,8 +14,7 @@ Writable state is always host configured with `REQPILOT_STORAGE_DIR` and
 `REQPILOT_OBJECT_ROOT`; installed code never writes beside site-packages.
 `REQPILOT_FRONTEND_DIR` selects the separately built frontend. Checkout-only
 Agent Kit and development-source bundle operations require the explicit absolute
-`REQPILOT_DEVELOPMENT_ROOT`. PostgreSQL migrations and the App Server protocol
-lock are read-only package resources.
+`REQPILOT_DEVELOPMENT_ROOT`. PostgreSQL migrations are read-only package resources.
 
 Project creation and source import accept an optional body/form `command_id`.
 Migration `0038_entry_command_receipts.sql` binds unique command receipts to the
@@ -27,4 +26,4 @@ can protect concurrent imports. Document bindings and private derived caches are
 still removed. See [entry command contract](../../docs/architecture/project-source-entry-commands.md)
 for routes, compatibility, cleanup and the current single-owner boundary.
 
-Provider-backed windowed table/text execution uses the separately released compatibility kit, configured by absolute `REQPILOT_STRUCTURED_AGENT_KIT_ROOT`; the bare server wheel does not embed it. Exact kit identity and source/provider/model binding are checked before execution and resume. See `docs/issues/provider-tool-loop-foundation.md` for the current synthetic evidence and live-acceptance boundaries.
+The local provider runtime (`provider-tool-loop`) uses LangChain Core for model calls and LangGraph for control, model, and tool steps. The application stores the conversation and tool receipts in the existing private task workspace and resumes from that state. Windowed table/text execution also requires a separately released compatibility kit at `REQPILOT_STRUCTURED_AGENT_KIT_ROOT`. The server verifies the kit identity and source/provider/model binding before execution and resume. See [local deployment](../../docs/deployment/local-native-postgresql.md#langchain-与-langgraph-文档-agent) for configuration.

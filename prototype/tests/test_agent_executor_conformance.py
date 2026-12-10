@@ -15,7 +15,7 @@ import unittest
 
 from app.adapters.agents.portable_kit import load_portable_agent_kit
 from app.adapters.agents.portable_runtime import (
-    CodexAppServerProductAgentExecutor,
+    ProviderProductAgentExecutor,
     DesktopReferenceAgentExecutor,
     PortableAgentDriverResult,
 )
@@ -145,7 +145,7 @@ class AgentExecutorConformanceTests(unittest.TestCase):
             self.kit,
             _SyntheticDriver(self.kit, "codex-desktop-test"),
         )
-        app_server = CodexAppServerProductAgentExecutor(
+        app_server = ProviderProductAgentExecutor(
             self.kit,
             _SyntheticDriver(self.kit, "codex-app-server-test"),
         )
@@ -158,7 +158,7 @@ class AgentExecutorConformanceTests(unittest.TestCase):
             cancellation_requested=lambda: False,
         )
         product_result = app_server.execute(
-            _request(self.kit, "app-server-product"),
+            _request(self.kit, "provider-product"),
             emit_event=product_events.append,
             cancellation_requested=lambda: False,
         )
@@ -201,7 +201,7 @@ class AgentExecutorConformanceTests(unittest.TestCase):
             "portable_agent_runner_profile_mismatch",
         ):
             executor.execute(
-                request.model_copy(update={"runner_profile_id": "app-server-product"}),
+                request.model_copy(update={"runner_profile_id": "provider-product"}),
                 emit_event=lambda _event: None,
                 cancellation_requested=lambda: False,
             )

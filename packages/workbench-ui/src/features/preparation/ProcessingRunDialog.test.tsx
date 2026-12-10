@@ -53,38 +53,36 @@ function localCapability(state: RuntimeCapability["state"]): RuntimeCapability {
   };
 }
 
-function codexCapability(state: RuntimeCapability["state"]): RuntimeCapability {
+function providerCapability(state: RuntimeCapability["state"]): RuntimeCapability {
   return {
-    capability_id: CAPABILITY_IDS.codexAgent,
+    capability_id: CAPABILITY_IDS.aliyunLlm,
     category: "llm",
-    provider: "codex",
-    label: "Codex Agent",
+    provider: "aliyun",
+    label: "阿里云百炼",
     state,
     ready: state === "READY",
-    reason_code: state === "READY" ? "" : "codex_unavailable",
-    message: state === "READY" ? "" : "Codex Agent 不可用",
+    reason_code: state === "READY" ? "" : "provider_unavailable",
+    message: state === "READY" ? "" : "阿里云百炼 不可用",
   };
 }
 
-describe("ProcessingRunDialog automatic Codex path", () => {
+describe("ProcessingRunDialog project provider", () => {
   it("removes provider selectors and submits the fixed automatic override", async () => {
     const onStart = vi.fn();
     render(
       <ProcessingRunDialog
         open
         profile={profile}
-        capabilities={[localCapability("READY"), codexCapability("READY")]}
+        capabilities={[localCapability("READY"), providerCapability("READY")]}
         busy={false}
         onClose={() => undefined}
         onStart={onStart}
       />,
     );
 
-    expect(screen.getByRole("heading", { name: "Codex Agent 自动方案" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "文档自动解析" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByText("Azure Document Intelligence")).not.toBeInTheDocument();
-    expect(screen.getByText(/需求识别与精确拆分 Skills/)).toBeInTheDocument();
-    expect(screen.getByText(/模型只提交 Proposal/)).toBeInTheDocument();
 
     await userEvent.setup().click(
       screen.getByRole("button", { name: "开始自动解析" }),
@@ -97,7 +95,7 @@ describe("ProcessingRunDialog automatic Codex path", () => {
         complex_vision: null,
         auto_escalation: true,
       },
-      llm_provider: "codex",
+      llm_provider: "aliyun",
       force_visual_pages: [],
     });
   });
@@ -109,7 +107,7 @@ describe("ProcessingRunDialog automatic Codex path", () => {
         profile={profile}
         capabilities={[
           localCapability("UNREACHABLE"),
-          codexCapability("READY"),
+          providerCapability("READY"),
         ]}
         busy={false}
         onClose={() => undefined}

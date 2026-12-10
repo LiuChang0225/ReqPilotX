@@ -16,7 +16,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.adapters.agents.codex_app_server.canonical_stage_driver import (
+from reqpilotx_server.adapters.agents.parent_provision_candidate import (
     D3ParentProvisionDecisionCandidateV1 as DriverD3DecisionCandidateV1,
 )
 from app.application.agent_workflow.d3_parent_provision_compiler import (

@@ -95,6 +95,58 @@ class PortableCompilationTests(unittest.TestCase):
         self.assertEqual(receipt["evidence_state"], "INSUFFICIENT")
         self.assertEqual(len(receipt["uncovered_source_node_ids"]), 1)
 
+    def test_pdf_table_text_aliases_replay_original_and_keep_only_table_scope(self) -> None:
+        from map_audit_tools import audit_map
+
+        duplicate_ids = {entry["source_node_id"] for entry in self.map_input["source_dispositions"]}
+        self.map_input["source_dispositions"] = []
+        map_dir = self.compile_map()
+        receipt = json.loads((map_dir / "map-compilation-receipt.json").read_text())
+        aliases = receipt["verified_table_text_aliases"]
+        self.assertEqual({row["source_node_id"] for row in aliases}, duplicate_ids)
+        self.assertTrue(all(len(row["cell_ids"]) == 3 for row in aliases))
+        self.assertEqual(receipt["evidence_state"], "SUFFICIENT")
+        self.assertEqual(receipt["uncovered_source_node_ids"], [])
+        self.assertEqual(json.loads((map_dir / "map-source-ir.json").read_text()),
+                         json.loads((self.capture / "source_ir.json").read_text()))
+        mapping = json.loads((map_dir / "document-map.json").read_text())
+        owner = next(node for node in mapping["nodes"] if node["node_id"] == "s6")
+        self.assertEqual({anchor["source_handle"] for anchor in owner["evidence_anchors"]}, duplicate_ids)
+        scopes = json.loads((map_dir / "scope-requests.json").read_text())
+        self.assertEqual(len(scopes["table_requests"]), 1)
+        self.assertFalse(any(duplicate_ids.intersection(item["source_handles"])
+            for request in scopes["text_requests"] for item in request["source_content"]))
+        audit = audit_map(Namespace(map_dir=map_dir, page=[1]))
+        self.assertEqual(audit["verified_table_text_aliases"], aliases)
+        self.assertEqual(audit["gaps"], [])
+
+    def test_partial_pdf_text_overlap_stays_an_audit_lead(self) -> None:
+        from map_audit_tools import audit_map
+
+        capture_path = self.capture / "source_ir.json"
+        snapshot = json.loads(capture_path.read_text())
+        candidate = next(node for node in snapshot["nodes"] if node["raw_text"].startswith("Response\n"))
+        candidate["raw_text"] = candidate["raw_text"].split("\n", 1)[1]
+        candidate.pop("pdf_text_lines", None)
+        write(capture_path, snapshot)
+        self.map_input["source_dispositions"] = []
+        map_dir = self.compile_map()
+        receipt = json.loads((map_dir / "map-compilation-receipt.json").read_text())
+        self.assertEqual(receipt["uncovered_source_node_ids"], [candidate["source_node_id"]])
+        self.assertEqual(receipt["evidence_state"], "INSUFFICIENT")
+        audit = audit_map(Namespace(map_dir=map_dir, page=[1]))
+        gap, = audit["gaps"]
+        self.assertEqual(gap["text"], candidate["raw_text"])
+        self.assertTrue(gap["possible_parallel_table_fragments"])
+        self.assertNotIn(candidate["source_node_id"], {row["source_node_id"] for row in audit["verified_table_text_aliases"]})
+
+    def test_pdf_duplicate_body_claim_cannot_create_an_extra_scope(self) -> None:
+        duplicate = self.map_input["source_dispositions"].pop()["source_node_id"]
+        self.map_input["nodes"][-1]["content_source_ids"].append(duplicate)
+        with self.assertRaisesRegex(ValueError, "PDF_DUPLICATE_BODY_CAPTURE"):
+            self.compile_map()
+        self.assertFalse((self.directory / "map").exists())
+
     def test_text_coverage_gap_cannot_be_called_compiled(self) -> None:
         map_dir = self.compile_map()
         decisions = item_decisions(map_dir)

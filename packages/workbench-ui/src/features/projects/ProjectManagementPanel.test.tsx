@@ -1,5 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ProjectProcessingProfile,
@@ -192,7 +191,7 @@ describe("ProjectManagementPanel workflow truth", () => {
     value.refreshAll = vi.fn().mockRejectedValue(Error("list unavailable"));
     render(<WorkspaceProvider value={value}><ProjectManagementPanel /></WorkspaceProvider>);
     await waitFor(() => expect(value.updateRoute).toHaveBeenCalledWith(expect.objectContaining({ projectId: "recovered" }), { replace: true }));
-    expect(screen.queryByRole("textbox", { name: "项目名称" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "项目名称" })).not.toBeInTheDocument());
   });
 
   it("keeps project selection reachable when no project is selected", () => {

@@ -110,7 +110,7 @@ afterEach(() => {
 });
 
 describe("agent Structure proposal API", () => {
-  it("binds start, revise, reject, and Apply to the exact document proposal", async () => {
+  it("binds status, reject, and Apply to the exact document proposal", async () => {
     const fetchSpy = installFetchSpy();
     const base = {
       command_id: "proposal-command-1",
@@ -152,9 +152,6 @@ describe("agent Structure proposal API", () => {
       "document/1",
       controller.signal,
     );
-    await api.startAgentStructureProposal("project a", "document/1", start);
-    await api.reviseAgentStructureProposal("project a", "document/1", revise);
-    await api.steerAgentStructureProposal("project a", "document/1", steer);
     await api.rejectAgentStructureProposal(
       "project a",
       "document/1",
@@ -176,20 +173,8 @@ describe("agent Structure proposal API", () => {
       `${root}/status`,
       expect.objectContaining({ signal: controller.signal }),
     ]);
-    expect(fetchSpy.mock.calls[1]?.[0]).toBe(`${root}/start`);
-    expect(fetchSpy.mock.calls[1]?.[1]).toEqual(
-      expect.objectContaining({ method: "POST", body: JSON.stringify(start) }),
-    );
-    expect(fetchSpy.mock.calls[2]?.[0]).toBe(`${root}/revise`);
-    expect(fetchSpy.mock.calls[2]?.[1]).toEqual(
-      expect.objectContaining({ method: "POST", body: JSON.stringify(revise) }),
-    );
-    expect(fetchSpy.mock.calls[3]?.[0]).toBe(`${root}/steer`);
-    expect(fetchSpy.mock.calls[3]?.[1]).toEqual(
-      expect.objectContaining({ method: "POST", body: JSON.stringify(steer) }),
-    );
-    expect(fetchSpy.mock.calls[4]?.[0]).toBe(`${root}/reject`);
-    expect(JSON.parse(String(fetchSpy.mock.calls[4]?.[1]?.body))).toEqual(
+    expect(fetchSpy.mock.calls[1]?.[0]).toBe(`${root}/reject`);
+    expect(JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body))).toEqual(
       expect.objectContaining({
         proposal_record_id: revise.proposal_record_id,
         expected_proposal_payload_sha256:
@@ -197,8 +182,8 @@ describe("agent Structure proposal API", () => {
         command_id: "reject-1",
       }),
     );
-    expect(fetchSpy.mock.calls[5]?.[0]).toBe(`${root}/apply`);
-    expect(JSON.parse(String(fetchSpy.mock.calls[5]?.[1]?.body))).toEqual(
+    expect(fetchSpy.mock.calls[2]?.[0]).toBe(`${root}/apply`);
+    expect(JSON.parse(String(fetchSpy.mock.calls[2]?.[1]?.body))).toEqual(
       expect.objectContaining({
         proposal_record_id: revise.proposal_record_id,
         expected_proposal_payload_sha256:
@@ -336,17 +321,6 @@ describe("native Structure reference bridge API", () => {
       "document/1",
       decision,
     );
-    const continuation = {
-      schema_version: "native-structure-continue-request/v1",
-      command_id: "native-continue-1",
-      expected_source_sha256: "a".repeat(64),
-      expected_artifact_id: "pds-native-v1",
-    } satisfies NativeStructureContinueRequestV1;
-    await api.continueNativeStructureReference(
-      "project a",
-      "document/1",
-      continuation,
-    );
     const renderedReopen = {
       schema_version: "native-structure-rendered-reopen-request/v1" as const,
       command_id: "rendered-reopen-1",
@@ -375,16 +349,6 @@ describe("native Structure reference bridge API", () => {
       baselineStart,
     );
     await api.nativeStructureBaselineStatus(
-      "project a",
-      "document/1",
-      controller.signal,
-    );
-    await api.nativeParentProvisionStatus(
-      "project a",
-      "document/1",
-      controller.signal,
-    );
-    await api.nativeParentProvisionResult(
       "project a",
       "document/1",
       controller.signal,
@@ -460,66 +424,51 @@ describe("native Structure reference bridge API", () => {
     expect(fetchSpy.mock.calls[4]?.[1]).toEqual(
       expect.objectContaining({ method: "POST", body: JSON.stringify(decision) }),
     );
-    expect(fetchSpy.mock.calls[5]?.[0]).toBe(`${root}/continue`);
+    expect(fetchSpy.mock.calls[5]?.[0]).toBe(`${root}/rendered-reopen`);
     expect(fetchSpy.mock.calls[5]?.[1]).toEqual(
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify(continuation),
-      }),
-    );
-    expect(fetchSpy.mock.calls[6]?.[0]).toBe(`${root}/rendered-reopen`);
-    expect(fetchSpy.mock.calls[6]?.[1]).toEqual(
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify(renderedReopen),
       }),
     );
-    expect(fetchSpy.mock.calls[7]?.[0]).toBe(`${root}/advance`);
-    expect(fetchSpy.mock.calls[7]?.[1]).toEqual(
+    expect(fetchSpy.mock.calls[6]?.[0]).toBe(`${root}/advance`);
+    expect(fetchSpy.mock.calls[6]?.[1]).toEqual(
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify(baselineStart),
       }),
     );
-    expect(fetchSpy.mock.calls[8]).toEqual([
+    expect(fetchSpy.mock.calls[7]).toEqual([
       `${root}/advance-status`,
-      expect.objectContaining({ signal: controller.signal }),
-    ]);
-    expect(fetchSpy.mock.calls[9]).toEqual([
-      `${root}/parent-provision-status`,
-      expect.objectContaining({ signal: controller.signal }),
-    ]);
-    expect(fetchSpy.mock.calls[10]).toEqual([
-      `${root}/parent-provisions`,
       expect.objectContaining({ signal: controller.signal }),
     ]);
     const baselineRoot =
       "/api/projects/project%20a/sor-documents/document%2F1/agent-structure/requirement-baseline";
-    expect(fetchSpy.mock.calls[11]).toEqual([
+    expect(fetchSpy.mock.calls[8]).toEqual([
       `${baselineRoot}/status`,
       expect.objectContaining({ signal: controller.signal }),
     ]);
-    expect(fetchSpy.mock.calls[12]?.[0]).toBe(`${baselineRoot}/runs/start`);
-    expect(fetchSpy.mock.calls[12]?.[1]).toEqual(
+    expect(fetchSpy.mock.calls[9]?.[0]).toBe(`${baselineRoot}/runs/start`);
+    expect(fetchSpy.mock.calls[9]?.[1]).toEqual(
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify(sourceRequirementRun),
       }),
     );
-    expect(fetchSpy.mock.calls[13]).toEqual([
+    expect(fetchSpy.mock.calls[10]).toEqual([
       `${baselineRoot}/runs/status`,
       expect.objectContaining({ signal: controller.signal }),
     ]);
-    expect(fetchSpy.mock.calls[14]).toEqual([
+    expect(fetchSpy.mock.calls[11]).toEqual([
       `${baselineRoot}/outline`,
       expect.objectContaining({ signal: controller.signal }),
     ]);
-    expect(fetchSpy.mock.calls[15]).toEqual([
+    expect(fetchSpy.mock.calls[12]).toEqual([
       `${baselineRoot}/records/source-record-${"c".repeat(32)}`,
       expect.objectContaining({ signal: controller.signal }),
     ]);
-    expect(fetchSpy.mock.calls[16]?.[0]).toBe(`${baselineRoot}/feedback`);
-    expect(fetchSpy.mock.calls[16]?.[1]).toEqual(
+    expect(fetchSpy.mock.calls[13]?.[0]).toBe(`${baselineRoot}/feedback`);
+    expect(fetchSpy.mock.calls[13]?.[1]).toEqual(
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify(sourceRequirementFeedback),

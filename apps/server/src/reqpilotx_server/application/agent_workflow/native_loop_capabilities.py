@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import _digest, _write_json
+from reqpilotx_server.adapters.agents.native_task_runtime import _digest, _write_json
 from reqpilotx_server.application.agent_workflow.source_item_loop_jobs import (
     ACTIVE,
     _existing,
@@ -329,11 +329,15 @@ def upgrade_native_loop_capability(
                 detail="请先让当前轮次结束或完成中断核对，再升级同一任务能力。",
             )
         state = _read(root / "runtime/run-state.json")
-        terminal = state.get("status") in {"COMPLETED", "INTERRUPTED", "FAILED"} and (
-            (state.get("last_receipt") or {}).get("terminal_snapshot_verified") is True
-            or (state.get("terminal_observation") or {}).get("verified_terminal")
-            is True
-        )
+        from reqpilotx_server.adapters.agents.provider_tool_loop import STATE_SCHEMA, verified_provider_terminal_state
+
+        if state.get("schema_version") == STATE_SCHEMA:
+            terminal = verified_provider_terminal_state(root / "runtime", state)
+        else:
+            terminal = state.get("status") in {"COMPLETED", "INTERRUPTED", "FAILED"} and (
+                (state.get("last_receipt") or {}).get("terminal_snapshot_verified") is True
+                or (state.get("terminal_observation") or {}).get("verified_terminal") is True
+            )
         if not terminal or state.get("pid") or state.get("app_server_pid"):
             raise ApplicationError(
                 status_code=409, detail="运行状态尚未核对为终态，不能替换当前能力。"

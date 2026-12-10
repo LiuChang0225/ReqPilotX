@@ -61,7 +61,7 @@ def _gaps(length, covered):
 
 
 def expand_structure_retention(value: dict, document_map: dict, scope_requests: dict,
-                               *, covered_scope_ids=()) -> dict:
+                               *, covered_scope_ids=(), allow_generated_keys=True) -> dict:
     """Expand optional ``retain_map_structure`` without mutating inputs or artifacts.
 
     Unselected ordinary body scopes remain pending. Explicit decisions keep their
@@ -96,8 +96,8 @@ def expand_structure_retention(value: dict, document_map: dict, scope_requests: 
         'semantic_verification': 'NOT_RUN',
     }
     if not enabled:
-        bind_item_decisions(decisions, document_map, scope_requests)
-        return {'decisions': decisions, 'receipt': receipt}
+        bound = bind_item_decisions(decisions, document_map, scope_requests, allow_generated_keys=allow_generated_keys)
+        return {'decisions': decisions, 'receipt': receipt, 'bound_decisions': bound}
 
     mapping, texts, tables = _requests(document_map, scope_requests)
     known_text = {request.scope_id for request in texts}
@@ -143,8 +143,7 @@ def expand_structure_retention(value: dict, document_map: dict, scope_requests: 
                     raise ValueError('SOURCE_ITEM_TEXT_CONTENT_UNKNOWN: ' + span.content_id)
                 content = next(content for content in request.source_content
                                if content.content_id == span.content_id)
-                if span.end_offset > len(content.text):
-                    raise ValueError('SOURCE_ITEM_TEXT_SPAN_OUT_OF_RANGE')
+                core.require_source_text_span_bounds(request.scope_id, content, span)
                 covered[span.content_id].append((span.start_offset, span.end_offset))
         for content in request.source_content:
             if not (whole_front_matter or content.is_title):
@@ -205,11 +204,11 @@ def expand_structure_retention(value: dict, document_map: dict, scope_requests: 
 
     # No exception is suppressed: explicit overlaps, body coverage, false title
     # selections, invalid row groups and front-matter records all remain errors.
-    bind_item_decisions(decisions, document_map, scope_requests)
+    bound = bind_item_decisions(decisions, document_map, scope_requests, allow_generated_keys=allow_generated_keys)
     for count_key, entries in (
             ('added_text_scope_count', 'added_text_scope_ids'),
             ('added_table_scope_count', 'added_table_scope_ids'),
             ('added_structure_only_span_count', 'added_structure_only_spans'),
             ('added_context_row_group_count', 'added_context_row_groups')):
         receipt[count_key] = len(receipt[entries])
-    return {'decisions': decisions, 'receipt': receipt}
+    return {'decisions': decisions, 'receipt': receipt, 'bound_decisions': bound}

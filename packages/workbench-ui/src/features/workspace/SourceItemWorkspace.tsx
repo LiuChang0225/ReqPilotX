@@ -16,10 +16,10 @@ function WorkingExport({ state, projectId, documentId, onReview, onRefresh }: {
     <header><div><span>与原文审阅共用同一账本</span><h1>导出当前工作版</h1></div><button type="button" className="button secondary" onClick={onRefresh}>同步工作版</button></header>
     <section className="working-export-readiness" aria-label="交付就绪情况"><strong>可下载当前评审草稿</strong><p>当前仍有 {state.pending_unit_count} 个分析单元待完成响应。{state.awaiting_evidence_unit_count !== undefined ? `其中 ${state.awaiting_evidence_unit_count} 项待内部证据，${state.clarification_unit_count || 0} 项待澄清。` : ""}</p><span>下载会保留这些未决状态，正式响应由工程师确认。</span></section>
     <dl><div><dt>原文工作版</dt><dd>v{state.baseline_revision}</dd></div>
-      <div><dt>完整原文</dt><dd>{state.source_item_count} 项</dd></div><div><dt>原文需求</dt><dd>{state.requirement_count} 项</dd></div>
+      <div><dt>当前原文条目</dt><dd>{state.source_item_count} 项</dd></div><div><dt>原文需求</dt><dd>{state.requirement_count} 项</dd></div>
       <div><dt>非需求内容</dt><dd>{state.non_requirement_count} 项</dd></div><div><dt>派生需求</dt><dd>{derived} 项</dd></div>
       <div><dt>实际分析单元</dt><dd>{state.analysis_unit_count} 项</dd></div></dl>
-    <p>导出包含完整原文层级、SRC/REQ、派生关系、原表与原图，以及当前已保存的判断和图片释读。未完成的响应保持待分析或待补充。</p>
+    <p>导出保留当前工作版的原文层级、条目、派生关系及来源。尚未完成的响应保留为待分析或待补充。</p>
     <div className="source-working-export-actions"><SourceItemDeliveryActions workflow={workflow} exportOnly />
       <button type="button" className="button secondary" onClick={onReview}>回到原文审阅</button></div>
     <SourceItemReasoningStatus workflow={workflow} />

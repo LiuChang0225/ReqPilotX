@@ -708,9 +708,15 @@ def get_sor_document_file(project_id: str, document_id: str) -> FileArtifact:
             status_code=404, detail="SOR document not found for this project."
         )
 
-    path = _runtime_record_path(document)
-    if not path.exists():
-        raise ApplicationError(status_code=404, detail="SOR source file not found.")
+    try:
+        path = _runtime_record_path(document)
+        if not path.is_file():
+            raise FileNotFoundError
+    except FileNotFoundError as exc:
+        raise ApplicationError(
+            status_code=404,
+            detail={"code": "SOR_SOURCE_NOT_FOUND", "message": "已登记的客户文档原件在本机存储中不可用。"},
+        ) from exc
 
     file_name = str(document.get("file_name") or path.name or "sor_source")
     suffix = path.suffix.lower()

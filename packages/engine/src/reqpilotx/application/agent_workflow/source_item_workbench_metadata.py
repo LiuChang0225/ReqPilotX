@@ -12,8 +12,31 @@ from reqpilotx.application.agent_workflow.source_item_ledger import project_sour
 from reqpilotx.application.agent_workflow.source_item_delivery import project_source_item_number, _derived_source_number
 
 
+_NUMERIC_LABEL = re.compile(r'\d+(?:\.\d+)*[.)、）]?')
+_NUMBERED_TITLE = re.compile(r'^(\d+(?:\.\d+)+)(?=\s|[)）:：、]|\.(?!\d))')
+
+
 def _value(model):
     return model.model_dump(mode='json') if hasattr(model, 'model_dump') else model
+
+
+def _peer_number(node):
+    label = str(node.get('label') or '').strip()
+    if _NUMERIC_LABEL.fullmatch(label):
+        return label
+    prefix = _NUMBERED_TITLE.match(label)
+    if not prefix:
+        return None
+    # A full heading can be retained as the Map label. Require the same
+    # prefix on its bound title, rather than interpreting prose or units.
+    for source in node.get('source_content', []):
+        if not source.get('is_title'):
+            continue
+        text = str(source.get('text') or '').strip()
+        visible = _NUMBERED_TITLE.match(text)
+        if text == prefix[1] or (visible and visible[1] == prefix[1]):
+            return prefix[1]
+    return None
 
 
 def numbering_findings(document_map):
@@ -30,33 +53,35 @@ def numbering_findings(document_map):
             if ancestor['kind'] in {'FRONT_MATTER', 'TABLE_OF_CONTENTS'}:
                 front_matter = True
             ancestor = nodes.get(ancestor.get('parent_id'))
-        label = str(node.get('label') or '').strip()
-        if front_matter or node['kind'] not in eligible or not re.fullmatch(r'\d+(?:\.\d+)*[.)、）]?', label):
+        if front_matter or node['kind'] not in eligible:
             continue
-        sequence = tuple(int(n) for n in re.findall(r'\d+', label))
-        groups[(node.get('parent_id'), sequence[:-1])].append((node, sequence[-1]))
+        number = _peer_number(node)
+        if not number:
+            continue
+        sequence = tuple(int(n) for n in re.findall(r'\d+', number))
+        groups[(node.get('parent_id'), sequence[:-1])].append((node, number, sequence[-1]))
         checked.append(node['node_id'])
     for (parent, prefix), entries in groups.items():
         entries.sort(key=lambda entry: entry[0]['order'])
-        for (before, lo), (after, hi) in zip(entries, entries[1:]):
+        for (before, before_number, lo), (after, after_number, hi) in zip(entries, entries[1:]):
             if hi == lo + 1:
                 continue
             kind = 'NUMBER_SEQUENCE_GAP' if hi > lo + 1 else 'NUMBER_SEQUENCE_DUPLICATE' if hi == lo else 'NUMBER_SEQUENCE_REVERSED'
             code = {'NUMBER_SEQUENCE_GAP': '编号间断', 'NUMBER_SEQUENCE_DUPLICATE': '编号重复', 'NUMBER_SEQUENCE_REVERSED': '编号回退'}[kind]
             expected = ('.'.join(map(str, (*prefix, lo + 1))), '.'.join(map(str, (*prefix, hi - 1)))) if hi > lo + 1 else None
-            def endpoint(node):
+            def endpoint(node, number):
                 anchors = node.get('source_anchors') or []
-                return {'node_id': node['node_id'], 'source_number': node['label'], 'pages': node['pages'],
+                return {'node_id': node['node_id'], 'source_number': number, 'pages': node['pages'],
                         'source_refs': deepcopy(anchors or node.get('source_content', []))}
-            evidence = {'before': endpoint(before), 'after': endpoint(after)}
+            evidence = {'before': endpoint(before, before_number), 'after': endpoint(after, after_number)}
             identity = {'source_sha256': mapping['source_sha256'], 'kind': kind,
                         'node_ids': [before['node_id'], after['node_id']], 'labels': [before['label'], after['label']]}
             findings.append({'finding_id': 'finding-' + core.canonical_json_sha256(identity)[:32], 'kind': kind, 'code': kind,
                 'source_sha256': mapping['source_sha256'], 'document_map_sha256': mapping['artifact_sha256'],
                 'node_id': after['node_id'], 'parent_node_id': parent, 'node_ids': identity['node_ids'], 'source_item_ids': [],
                 'pages': sorted(set(before['pages']) | set(after['pages'])), 'evidence': evidence,
-                'observed': f"{before['label']} → {after['label']}", 'expected_number_range': list(expected) if expected else None,
-                'message': f"当前成果在 {before['label']} → {after['label']} 出现{code}，待回查原件。已保留原编号；不据此补号或新增需求。",
+                'observed': f"{before_number} → {after_number}", 'expected_number_range': list(expected) if expected else None,
+                'message': f"当前成果在 {before_number} → {after_number} 出现{code}，待回查原件。已保留原编号；不据此补号或新增需求。",
                 'severity': 'NOTICE', 'status': 'PENDING_SOURCE_REVIEW', 'source_review_state': 'NOT_REVIEWED',
                 'blocks_progress': False, 'suggested_action': '核对两端原页与中间范围，区分原件编号现象、列表重置及提取遗漏。'})
     return {'schema_version': 'source-findings/v1', 'source_sha256': mapping['source_sha256'],

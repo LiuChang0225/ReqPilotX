@@ -1,11 +1,4 @@
-"""Provider adapters for the existing source-bound table/text window machinery.
-
-The business compilers, retries, cumulative checkpoints and result schemas are
-shared with the Codex path. Only profile/lifecycle and stage transport differ.
-The legacy checkpoint/receipt ``codex_version`` field is an opaque transport
-identity here, explicitly prefixed ``provider-structured-stage:<provider>``;
-it does not assert a Codex installation or capability.
-"""
+"""Model transport for source-bound table and text windows."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -15,17 +8,17 @@ import json
 from pathlib import Path
 from typing import Any
 
-from reqpilotx_server.adapters.agents.codex_app_server.canonical_stage_driver import canonical_sha256
-from reqpilotx_server.adapters.agents.codex_app_server.source_item_text_executor import (
-    LocalCanonicalSourceItemTextExecutor,
+from reqpilotx_server.adapters.agents.stage_result import canonical_sha256
+from reqpilotx_server.adapters.agents.source_item_text_executor import (
+    SourceItemTextExecutor,
 )
-from reqpilotx_server.adapters.agents.codex_app_server.source_requirement_window_executor import (
-    LocalCanonicalSourceRequirementWindowExecutor,
+from reqpilotx_server.adapters.agents.source_requirement_window_executor import (
+    SourceRequirementWindowExecutor,
 )
-from reqpilotx_server.adapters.agents.codex_app_server.native_source_item_text_windowed import (
+from reqpilotx_server.adapters.agents.source_item_text_windows import (
     boundary_output_schema, classification_output_schema,
 )
-from reqpilotx_server.adapters.agents.codex_app_server.native_source_requirement_windowed_reference import (
+from reqpilotx_server.adapters.agents.source_requirement_windows import (
     _boundary_output_schema, _classification_output_schema,
 )
 from reqpilotx_server.adapters.agents.portable_kit import load_portable_agent_kit
@@ -35,20 +28,19 @@ from reqpilotx_server.adapters.agents.provider_structured_stage import (
     ProviderStructuredStageTransport,
 )
 from reqpilotx_server.application.agent_workflow.extraction_runtime import AgentExtractionStage
-from reqpilotx_server.infrastructure.runtime_settings import RuntimeSettings
+from reqpilotx_server.infrastructure.runtime_settings import AgentProvider, RuntimeSettings
 
 
 class _ProviderWindowedStageMixin:
     adapter_version = PROVIDER_STRUCTURED_STAGE_VERSION
     transport_kind = PROVIDER_STRUCTURED_STAGE_TRANSPORT_KIND
     # Neither provider has a universally portable reasoning-effort parameter.
-    # Do not report the Codex profile's high/medium effort as a provider setting.
     reasoning_effort = "provider-default"
 
     def __init__(self, *, provider: str, model_id: str, client_factory: Callable[[], Any],
                  kit_root: Path, customer_data_enabled: bool = False,
                  configuration_check: Callable[[], Any] | None = None) -> None:
-        if provider not in {"azure", "aliyun"} or not model_id:
+        if provider not in {item.value for item in AgentProvider} or not model_id:
             raise ValueError("Windowed provider requires an explicit provider and model")
         self.provider = provider
         self.model_id = model_id
@@ -90,7 +82,7 @@ class _ProviderWindowedStageMixin:
             "execution_context": getattr(task, "execution_context", None),
             "max_concurrency": task.max_concurrency,
         })
-        yield None, f"provider-structured-stage:{self.provider}:{self.adapter_version}:{context_sha256}"
+        yield f"provider-structured-stage:{self.provider}:{self.adapter_version}:{context_sha256}"
 
     def _invoke_phase(self, *, task, source, execution_mode, files, task_directive,
                       cancellation_requested, **_context):  # type: ignore[no-untyped-def]
@@ -140,13 +132,13 @@ class _ProviderWindowedStageMixin:
 
 
 class ProviderSourceRequirementWindowExecutor(
-    _ProviderWindowedStageMixin, LocalCanonicalSourceRequirementWindowExecutor,
+    _ProviderWindowedStageMixin, SourceRequirementWindowExecutor,
 ):
     adapter_id = "provider-source-requirement-window"
 
 
 class ProviderSourceItemTextExecutor(
-    _ProviderWindowedStageMixin, LocalCanonicalSourceItemTextExecutor,
+    _ProviderWindowedStageMixin, SourceItemTextExecutor,
 ):
     adapter_id = "provider-source-item-text"
 

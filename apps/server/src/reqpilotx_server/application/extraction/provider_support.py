@@ -27,51 +27,6 @@ def _build_llm_shadow_semantic_provider(
     from reqpilotx_server.application.runtime import _ASSET_RESPONSE_HEADERS
 
     provider_id = plan.llm_provider if plan is not None else "aliyun"
-    if provider_id == "codex":
-        from reqpilotx_server.application.runtime import (
-            _agent_customer_data_enabled,
-            _codex_semantic_provider,
-        )
-
-        if not _agent_customer_data_enabled():
-            raise ApplicationError(
-                status_code=409,
-                detail={
-                    "reason_code": "codex_customer_data_not_authorized",
-                    "message": (
-                        "Codex document extraction is disabled until the local "
-                        "customer-data authorization is enabled."
-                    ),
-                    "blocked_by": ["agent_customer_data_authorization"],
-                    "settings_path": "/settings",
-                },
-                headers=_ASSET_RESPONSE_HEADERS,
-            )
-        try:
-            provider = _codex_semantic_provider()
-        except RuntimeError as exc:
-            raise ApplicationError(
-                status_code=503,
-                detail={
-                    "reason_code": "codex_semantic_runtime_unavailable",
-                    "message": "Codex semantic extraction is not initialized.",
-                    "blocked_by": ["codex.agent"],
-                    "settings_path": "/settings",
-                },
-                headers=_ASSET_RESPONSE_HEADERS,
-            ) from exc
-        if not isinstance(provider, PreflightSemanticProviderPort):
-            raise ApplicationError(
-                status_code=503,
-                detail={
-                    "reason_code": "codex_semantic_runtime_invalid",
-                    "message": "Codex semantic extraction has an invalid runtime binding.",
-                    "blocked_by": ["codex.agent"],
-                    "settings_path": "/settings",
-                },
-                headers=_ASSET_RESPONSE_HEADERS,
-            )
-        return provider
     if provider_id == "azure_openai":
         from reqpilotx_server.adapters.documents.azure_openai_semantic_provider import (
             AzureOpenAISemanticProvider,

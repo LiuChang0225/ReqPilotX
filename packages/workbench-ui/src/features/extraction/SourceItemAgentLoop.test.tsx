@@ -78,7 +78,7 @@ describe("SourceItemAgentLoop", () => {
   it("starts a version-bound selected-item task while preserving later draft typing", async () => {
     setup(); await waitFor(() => expect(request).toHaveBeenCalled());
     let resolve: (value: AgentLoopTask) => void = () => {};
-    vi.mocked(request).mockImplementation((path, options) => options?.method === "POST" ? new Promise(done => { resolve = done as typeof resolve; }) : Promise.resolve(null) as never);
+    vi.mocked(request).mockImplementation((_path, options) => options?.method === "POST" ? new Promise(done => { resolve = done as typeof resolve; }) : Promise.resolve(null) as never);
     fireEvent.change(screen.getByLabelText("任务或修改意见"), { target: { value: "核对图表与分类" } });
     fireEvent.click(screen.getByRole("button", { name: "开始新任务" }));
     const call = vi.mocked(request).mock.calls.find(([, opts]) => opts?.method === "POST")!;

@@ -191,7 +191,7 @@ def read_ruled_table(frame, image, region, *, tessdata_dir=None):
 
 def read_page(frame, *, profile='page', tessdata_dir=None, table_regions=()):
     """Return one existing VisualTextSnapshot plus raw audit data and diagnostics."""
-    from PIL import Image,ImageOps
+    from PIL import Image
     validate_visual_text_page_input(frame)
     if profile not in {'page','lines','numbers','tables'}:
         raise ValueError('unknown_local_reading_profile')

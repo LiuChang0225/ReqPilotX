@@ -8,6 +8,7 @@ else:
 activate_test_runtime()
 
 import unittest
+from unittest.mock import patch
 import json
 
 from app.adapters.models.reading_json_chat import (
@@ -24,6 +25,7 @@ from app.adapters.models.reading_json_chat import (
 from app.adapters.models.reading_provider import (
     ConfiguredReadingProvider,
     build_reading_provider,
+    get_reading_provider_readiness,
 )
 from app.ports.reading_provider import (
     FULL_EFFECTIVE_TEXT_DISCLOSURE,
@@ -48,6 +50,13 @@ class _FakeTransport:
 
 
 class ReadingProviderTests(unittest.TestCase):
+    def test_built_provider_uses_reading_configuration_without_a_login_probe(self):
+        with patch("reqpilotx_server.adapters.models.reading_provider.load_reading_ai_config",
+                   return_value=ReadingAIConfig()):
+            with self.assertRaises(ReadingProviderUnavailable):
+                build_reading_provider()
+            self.assertFalse(get_reading_provider_readiness().ready)
+
     def test_aliyun_action_uses_only_source_slice_and_no_retrieval(self) -> None:
         config = ReadingAIConfig(
             provider="aliyun",
@@ -132,7 +141,7 @@ class ReadingProviderTests(unittest.TestCase):
         self.assertEqual(config.provider, "aliyun")
         self.assertEqual(config.model_name, "qwen-reading")
 
-    def test_shared_chat_model_is_inherited_but_azure_deployment_is_not(self) -> None:
+    def test_reading_inherits_configured_provider_models(self) -> None:
         aliyun = load_reading_ai_config(
             environment={
                 "REQPILOT_READING_AI_PROVIDER": "aliyun",
@@ -151,8 +160,18 @@ class ReadingProviderTests(unittest.TestCase):
             config_values={},
         )
         self.assertEqual(aliyun.model_name, "formal-model")
-        self.assertEqual(azure.model_name, "")
-        self.assertFalse(azure.ready)
+        self.assertEqual(azure.model_name, "formal-deployment")
+        self.assertTrue(azure.ready)
+
+    def test_default_reading_uses_the_go_agent_profile(self) -> None:
+        config = load_reading_ai_config(environment={
+            "REQPILOT_AGENT_PROVIDER": "opencode-go",
+            "REQPILOT_OPENCODE_GO_API_KEY": "synthetic-go-key",
+        }, config_values={})
+        self.assertTrue(config.ready)
+        self.assertEqual((config.provider, config.model_name), ("opencode-go", "deepseek-v4.1-flash"))
+        self.assertEqual(config.configuration_source, "SHARED_RUNTIME")
+        self.assertNotIn("synthetic-go-key", repr(config))
 
     def test_openai_sdk_debug_logging_is_forced_payload_safe(self) -> None:
         import logging
@@ -672,23 +691,6 @@ class ReadingProviderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_azure_endpoint("https://example.com")
 
-    def test_unavailable_codex_runtime_does_not_fall_back_to_legacy_provider(
-        self,
-    ) -> None:
-        from unittest import mock
-
-        with (
-            mock.patch(
-                "app.adapters.models.reading_provider.probe_codex_reading_runtime",
-                return_value=(False, "reading_codex_auth_required"),
-            ),
-            self.assertRaises(ReadingProviderUnavailable) as unavailable,
-        ):
-            build_reading_provider()
-        self.assertEqual(
-            unavailable.exception.reason_code,
-            "reading_codex_auth_required",
-        )
 
 
 if __name__ == "__main__":

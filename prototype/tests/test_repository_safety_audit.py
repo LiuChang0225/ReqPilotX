@@ -134,6 +134,17 @@ class RepositorySafetyAuditTests(unittest.TestCase):
 
         self.assertIn("personal_email", {finding.rule for finding in findings})
 
+    def test_public_vendor_contact_requires_exact_provenance(self) -> None:
+        path = "plugins/reqpilot/capabilities/pdf/provenance/openai-primary-runtime-pdf.plugin.json"
+        data = (repository_safety_audit.REPO_ROOT / path).read_bytes()
+        self.assertFalse(repository_safety_audit.audit_file(path, data))
+        self.assertIn("personal_email", {
+            finding.rule for finding in repository_safety_audit.audit_file(path, data + b"\n")
+        })
+        self.assertIn("personal_email", {
+            finding.rule for finding in repository_safety_audit.audit_file("docs/contact.json", data)
+        })
+
     def test_private_blocklist_reports_without_disclosing_identifier(self) -> None:
         findings = repository_safety_audit.audit_file(
             "docs/legacy.md",

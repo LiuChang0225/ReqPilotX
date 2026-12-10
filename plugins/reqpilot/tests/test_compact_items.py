@@ -136,6 +136,33 @@ class CompactItemsTests(unittest.TestCase):
                           if item['scope_id'] == choice['scope_id'])
             self.assertEqual(actual['items'], choice['items'])
 
+    def test_native_compiler_accepts_exact_quotes_and_derives_missing_keys(self):
+        choices = self.compact_choices()
+        scope = choices['text_decisions'][0]
+        item = scope['items'][0]
+        item.pop('item_key')
+        request = next(value for value in self.requests['text_requests'] if value['scope_id'] == scope['scope_id'])
+        span = item['text_spans'][0]
+        content = next(value for value in request['source_content'] if value['content_id'] == span['content_id'])
+        item['text_spans'][0] = {'content_ref': span['content_id'],
+                                 'quote': content['text'][span['start_offset']:span['end_offset']]}
+        expected = self.compile_items(choices, 'bound')
+        path = self.root / 'native.json'
+        write(path, choices)
+        output = self.root / 'native'
+        artifact_tools.compile_items(Namespace(map_dir=self.map_dir, input=path, baseline_dir=None, output_dir=output))
+        self.assertEqual(json.loads((output / 'source-requirement-baseline.json').read_text()), expected)
+        write(path, {**choices, 'source_sha256': self.mapping['source_sha256'],
+                     'document_map_artifact_sha256': self.mapping['artifact_sha256']})
+        with_hashes = self.root / 'native-with-hashes'
+        artifact_tools.compile_items(Namespace(map_dir=self.map_dir, input=path, baseline_dir=None, output_dir=with_hashes))
+        self.assertEqual((with_hashes/'source-requirement-baseline.json').read_bytes(),
+                         (output/'source-requirement-baseline.json').read_bytes())
+        write(path, {**choices, 'source_sha256': self.mapping['source_sha256']})
+        with self.assertRaisesRegex(ValueError, 'exact Document Map'):
+            artifact_tools.compile_items(Namespace(map_dir=self.map_dir, input=path,
+                                                   baseline_dir=None, output_dir=self.root / 'partial-binding'))
+
     def test_explicit_selectors_and_custom_reason_codes_remain_exact_without_duplicates(self):
         choices = self.full_choices()
         choices['retain_map_structure'] = True

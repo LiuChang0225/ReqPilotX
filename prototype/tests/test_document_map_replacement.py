@@ -209,7 +209,7 @@ class DocumentMapScopeReplacementTests(unittest.TestCase):
             _write_json(root / "assets/index.json", {"unique_assets": list(fixture.evidence.assets_by_id.values())})
             manifest = {
                 "schema_version": PRODUCT_EVIDENCE_WORKSPACE_SCHEMA_VERSION,
-                "workspace_kind": "APP_SERVER_PRODUCT_READ_ONLY",
+                "workspace_kind": "PROVIDER_PRODUCT_READ_ONLY",
                 "document": {"source_sha256": source_sha, "page_count": 2},
                 "capture": {
                     "source_ir_id": fixture.request.scope_request.source_ir_id,

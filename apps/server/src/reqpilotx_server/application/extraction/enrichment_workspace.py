@@ -1187,51 +1187,6 @@ def _build_requirement_atomization_provider(
     )
 
     plan = _require_enrichment_processing_plan(project_id, document_id)
-    if plan.llm_provider == "codex":
-        from reqpilotx_server.application.runtime import (
-            _agent_customer_data_enabled,
-            _codex_requirement_atomization_provider,
-        )
-
-        if not _agent_customer_data_enabled():
-            raise ApplicationError(
-                status_code=409,
-                code="codex_customer_data_not_authorized",
-                detail={
-                    "reason_code": "codex_customer_data_not_authorized",
-                    "message": (
-                        "Codex requirement decomposition is disabled until the "
-                        "local customer-data authorization is enabled."
-                    ),
-                    "blocked_by": ["agent_customer_data_authorization"],
-                    "settings_path": "/settings",
-                },
-            )
-        try:
-            provider = _codex_requirement_atomization_provider()
-        except RuntimeError as exc:
-            raise ApplicationError(
-                status_code=503,
-                code="codex_atomization_runtime_unavailable",
-                detail={
-                    "reason_code": "codex_atomization_runtime_unavailable",
-                    "message": "Codex requirement decomposition is not initialized.",
-                    "blocked_by": ["codex.agent"],
-                    "settings_path": "/settings",
-                },
-            ) from exc
-        if not isinstance(provider, RequirementAtomizationProviderPort):
-            raise ApplicationError(
-                status_code=503,
-                code="codex_atomization_runtime_invalid",
-                detail={
-                    "reason_code": "codex_atomization_runtime_invalid",
-                    "message": "Codex decomposition has an invalid runtime binding.",
-                    "blocked_by": ["codex.agent"],
-                    "settings_path": "/settings",
-                },
-            )
-        return provider
     return BailianRequirementAtomizationProvider(
         _build_llm_shadow_semantic_provider(plan)
     )

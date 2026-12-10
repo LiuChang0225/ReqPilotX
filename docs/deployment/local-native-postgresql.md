@@ -36,95 +36,42 @@ export REQPILOT_SCRATCH_ROOT='/absolute/private/path/reqpilotx-runtime'
 
 项目创建/来源导入的源码候选使用增量迁移 `0038_entry_command_receipts.sql`。服务端应用迁移后再更新对应客户端；不对旧项目/文档推断或回填命令。保存结果不明时先按原命令查询/重放，禁止手工删除共享来源对象。失败上传及显式移除文档后的原始对象保留，后者仍移除文档绑定及派生缓存；持久删除栅栏/孤立对象 GC 尚未实现。接口与当前单 owner 边界见[入口命令合同](../architecture/project-source-entry-commands.md)。本轮只验证临时测试实例，未迁移业务数据库或部署。
 
-### App Server 运行与指定任务恢复
+### LangChain 与 LangGraph 文档 Agent
 
-2026-09-10新增停止任务的二进制更新核验入口：`prototype/scripts/revalidate_native_task_runtime.py`。调用需提供当前仓库task-root、本机API、配置的codex-bin/codex-home及原因；先核对实际任务状态、来源和无未完成能力升级，再在任务/session锁内进行同线程只读检查。它只更新已验证的新binary pin并记录前后证据，保留历史回执/Map/确认，不重启模型、不清掉历史FAILED记录。运行/排队、前版或来源不匹配、模型/home变化、协议/PDF约束验证失败时拒绝修改。能力包变更仍走原有capability epoch，不能用重签身份绕过差异。
+本地应用的整文提取、原文条目复核和分窗结构化阶段由 LangGraph 安排模型调用、工具执行及终止。API 和 worker 使用同一组 OpenCode Go 或 Azure OpenAI 配置。
 
-应用的 Agent 入口需要 `REQPILOT_AGENT_RUNTIME=codex-app-server`、
-`REQPILOT_CODEX_BIN` 和专用的 `REQPILOT_CODEX_HOME`。凭据库由
-`REQPILOT_CODEX_AUTH_STORE=file|keyring|auto` 显式选择，默认仍为 keyring。
-应选择专用 home 已登录使用的存储；配置不会登录、复制凭据或读取其他项目的认证。
-运行前按检出版本的协议与能力锁核验二进制、schema、Skill、plugin manifest、Python 和渲染器身份。历史开发机版本不代表新机器已满足条件。
+整文 PDF 任务保存可用的 Document Map 后，worker 按现有条目工件的覆盖范围组织下一批。正文和所属逻辑表同批，最多并行判断两批独立范围，按原文顺序编译和保存。大范围可按块读，疑点可查原页。恢复按已提交工件接续，并复用与当前来源、Map、模型和反馈仍一致的未提交候选。用户要求先确认对应版本的 Map 时等待确认。能够从原页证明的重复正文与表格捕获保留证据关联和一份提取范围。
 
-首次 PDF 的生产入口是
-`POST /api/projects/{project_id}/sor-documents/{document_id}/agent-structure/document-map/start`，
-输入 `command_id` 与 `expected_source_sha256`，返回持久化 job_id；对应 `/status`
-返回进度、失败原因和真实 COMPLETE/PARTIAL 结果。Agent 的整文调查、章节判断、
-正文/表格/图像归属消费现有 Agent Kit 和验证器，发布到现有 working Document Map。
-已有原工作台直接读取该 PostgreSQL／对象存储指针。非 PDF 或缺少可恢复结构证据时
-必须保留明确的未完成状态，不会伪造章节、原文或成功。
-
-从仓库根可调用同一业务入口：
+整文 PDF 达到来源覆盖后，worker 使用保存的工件推进 KEEP／SPLIT、冻结项目依据的符合性判断和同版 Excel 登记。已有完整工作基线可直接接续这些阶段。工作簿与原文、条目版本及交付快照绑定。缺少依据时保留跳过原因或待证据状态。选定条目的反馈使用局部范围，沿用已有编译器保留与新版本仍匹配的派生和证据。
 
 ```bash
-REQPILOT_CODEX_AUTH_STORE=file prototype/.venv/bin/python prototype/scripts/agent_workflow.py doctor
-REQPILOT_CODEX_AUTH_STORE=file prototype/.venv/bin/python prototype/scripts/agent_workflow.py start \
-  --project-id PROJECT --document-id DOCUMENT --source-sha256 SHA --command-id COMMAND
-REQPILOT_CODEX_AUTH_STORE=file prototype/.venv/bin/python prototype/scripts/agent_workflow.py run-job --job-id JOB
+export REQPILOT_AGENT_RUNTIME=provider-tool-loop
+export REQPILOT_AGENT_PROVIDER=opencode-go
+export REQPILOT_AGENT_CUSTOMER_DATA_ENABLED=1
 ```
 
-`run-job` 只领取指定的现有任务并跳过全局维护，不消费其他历史任务；常规 worker 也可用
-`--once --job-id JOB`。相同 command_id 幂等，不会重复创建模型任务。失败后的自动重试
-使用同一来源/Kit绑定的对象存储检查点；终态任务可通过 start 的 `--resume-job-id JOB`
-显式续接。同一来源版本和 Kit 必须匹配。模型 turn 完成与文档 COMPLETE 分开：
-未解决范围保留 PARTIAL，CLI 对未完整成功返回非零值。源文本/候选/检查点留在私有
-ObjectStore，公共状态记录运行身份、阶段、来源哈希和模型调用数量。
+OpenCode Go 使用 `deepseek-v4.1-flash`。通过本机密钥配置注入 `REQPILOT_OPENCODE_GO_API_KEY`。应用调用官方 `https://opencode.ai/inference/go/openai/v1`，为每个模型会话发送稳定的 `x-opencode-session`。Azure 仍可通过 `REQPILOT_AGENT_PROVIDER=azure` 和已配置的部署选用。分窗阶段可配置 `REQPILOT_STRUCTURED_AGENT_KIT_ROOT`。首次整文任务和局部复核使用[能力包登记](native-loop-capabilities.md)。`GET /api/runtime/agent-readiness` 返回编排引擎、供应商和模型。
 
-地图发布后，`POST .../agent-structure/requirement-baseline/all-runs/start` 接受
-`command_id`、`expected_source_sha256`、`expected_artifact_id`，只枚举当前地图尚未处理的
-有正文节点、逻辑表和原图范围，调用同一 SourceItem 正文／表格／图像发布链。CLI 对应
-`source-items-start --project-id PROJECT --document-id DOCUMENT --source-sha256 SHA
---artifact-id ARTIFACT --command-id COMMAND`。返回 `jobs` 后逐个以指定 job_id 运行；
-标题原文也交给 D3 判断是否承载义务，已有范围不重复计算。首次来源使用明确的 EMPTY 原文账本，
-SRC/REQ 从第一条真实发布记录开始签发，不创建占位需求。分类 schema、窗口执行器与
-Agent Kit 共用 FUNCTIONAL／QUALITY／CONSTRAINT／PROJECT／PROCESS 五种类别。
+切到 OpenCode Go 后，只有已有已核对 SourceIR、尚未发布结构、旧模型轮次已结束且没有未执行工具调用的百炼整文任务，可以原地从已校验工件建立新会话。旧对话留在任务历史，复用原件、工具工件和版本检查。已经保存工作版的文档可从当前工作版发起 Go 复核。
 
-只运行新工作台入口时，在持续运行的终端启动 `prototype/scripts/agent-workbench-worker.sh start`。
-该命令以前台进程常驻，`stop` 对匹配的 PID 请求排空；终端应保持打开或交由系统进程管理器托管。
-它仅领取 `application_entrypoint=source-item-workbench-v1` 的地图、原文、分类、图像、
-显式拆分和分析任务，连同过期租约恢复也使用这一过滤器，不领取旧队列或执行全局维护。
-新图像任务的 `dependency_job_ids` 由入口绑定本次同源表格任务；任一前置缺失或未成功时，
-普通领取和指定 job 领取都保持等待且不增加 attempts，失败的表格任务需要恢复后再继续。
-地图入口可传 `auto_source_items=true`，地图发布后会在同一持久任务系统持续入队后续原文范围。
+任务沿用现有会话、工具回执、业务校验和版本发布。进程中断后从同一任务状态接续，已保存的工具结果可复用，结果不明的调用停在原回执处。运行图关闭 LangSmith 追踪。旧 Codex App Server 会话停止续跑。已有成果的文档可以从工作版本发起新的局部复核，尚未形成成果的文档可以从原文发起新任务。已保存的原件、工件和人工决定保存在原存储。
 
-原文分类 packet 带完整章节正文、关联表头／表注／工况，产品验证方法和条件随其功能或质量
-目标判断，不能仅凭“验证活动”归为 PROCESS。原图使用核验哈希的原页输入，视觉释读独立保存，
-不伪装逐字原文。图像、分类和正文后继共用一个基线版本序列与发布验证器。
+模型网络异常、请求超时或指定网关错误可重试一次，遵守取消状态和整个任务的时限。工具回执不因模型请求重试而重放。运行回执记录错误类型与 HTTP 状态，省略供应商错误正文。收到限流或请求无效时保留当前任务供查看和接续。
 
-显式拆分入口 `.../agent-structure/requirement-baseline/decomposition/start` 与证据分析入口
-`.../agent-structure/requirement-baseline/analysis/start`
-使用实际 App Server turn，保存输入快照、调用回执和修复尝试。分析默认读取当前 working 拆分，
-逐条绑定真实项目知识 fact 的版本、SHA、原文引用和适用工况；缺证据或准则不明保留待补证／待澄清。
-同一来源、拆分和知识版本的局部分析按 unit 合并；模型完成后的失败恢复也重新合并最新未选条目，
-不重复调用模型。来源或知识版本已变时不会继承旧结论。`PARTIAL` 与待补证结果均保留实际含义。
+已核对 SourceIR 且结构尚未发布的整文任务，遇到可识别的模型传输故障后可从已保存工件恢复。只有没有待执行工具调用时才清理发给模型的旧上下文。原任务、会话记录和来源回执保持可核对。
+
+### 命令行和读取状态
+
+独立文档 Agent 通过工作台的「Agent 提取与分析」入口，或调用 `POST /api/projects/{project_id}/sor-documents/{document_id}/agent-structure/delivery/extraction-loop`。提交 `command_id`、`expected_source_sha256` 和 `goal`。API 排队后由 worker 执行，已保存的结果和事件从同一任务读回。兼容能力包的分窗接口仍供现有 Document Map 按来源范围处理表格和正文。
+
+从仓库根可用同一业务入口。
 
 ```bash
-cd prototype
-./start.sh
-```
-
-启动脚本先按 `package-lock.json` 同步 React/Vite 依赖，并在前端源码新于
-`frontend/dist` 时执行 TypeScript + Vite production build；随后按
-`requirements.txt` 的 SHA-256 检查现有虚拟环境，应用版本化 PostgreSQL
-migration，再同时启动 API 与有界 durable worker 池。数据库不可用时会明确退出，
-不会安装系统软件，也不会回退 SQLite。默认两个隔离进程槽位：通用槽处理完整队列，
-第二槽只领取冻结方案为 `llm_provider=none` 的 `document.extract`；可用
-`REQPILOT_LOCAL_WORKER_COUNT=1|2` 下调，但不能超过 2。同一文档的
-extract/restore/optimize 仍由 PostgreSQL claim 互斥，knowledge sync 仍只有通用槽。
-
-每个槽位有独立 PID、screen 和日志。普通 `start.sh` 要求现有 API/worker 的源码
-revision、实例、端口和槽位合同完全一致且槽位完整；缺槽时也拒绝用当前 shell 的
-数据库/对象配置补进既有实例，必须成对重启。
-无损升级使用 `./start.sh --drain-restart`；也可先 `./stop.sh --drain`，观察
-`./status.sh`，待 worker 完成在手任务后再重启。排空只发 SIGTERM，不执行超时 SIGKILL；
-信号与 claim 竞态时，尚未执行的 lease 会 CAS 退回 PENDING。
-
-```bash
-./status.sh
-./stop.sh
-./stop.sh --drain
-./start.sh --drain-restart
-./start.sh --dev  # Vite 5173 + API 8010 + 同样的有界 worker 池
+prototype/.venv/bin/python prototype/scripts/agent_workflow.py doctor
+prototype/.venv/bin/python prototype/scripts/agent_workflow.py start \
+  --project-id PROJECT --document-id DOCUMENT --source-sha256 SOURCE_SHA \
+  --command-id COMMAND --goal '完整阅读原文并保存核对后的草稿'
+prototype/.venv/bin/python prototype/scripts/agent_workflow.py run-job --job-id JOB
 ```
 
 ### 历史 PUBLISHING 空租约恢复
@@ -192,6 +139,10 @@ PostgreSQL、LocalObjectStore 和应用启动状态判断基础运行是否可�
 可选 AI/Qdrant profile 会显示能力受限，但不会阻断本地项目、工作台、审阅
 和导出。
 
+本地 PostgreSQL 需要和保存其原件的对象目录配套使用。历史记录仍在且原件缺失时，
+工作台保留条目和已保存成果的查看入口，并显示原件不可用。原件预览或下载返回
+`SOR_SOURCE_NOT_FOUND`。恢复时以登记的对象键和 SHA-256 核对原件。
+
 核心运行仍不依赖 Docker。macOS/Linux 启用 Qdrant profile 并显式配置
 loopback URL 后，`start.sh` 会复用健康的本地实例，或从显式路径、随包路径、
 `PATH`、用户本地安装和 Homebrew 中解析 Qdrant 二进制并自动启动；不会自动
@@ -206,18 +157,9 @@ loopback 的 Docker 容器。
 
 ### Agent 与可选处理能力
 
-当前 AI 阅读和 Agent 文档路径使用本机 Codex App Server。运行配置为
-`REQPILOT_CODEX_BIN`、`REQPILOT_CODEX_HOME`、`REQPILOT_AGENT_MODEL_ID`；
-具体默认值与就绪检查以当前代码为准。必须具备批准的登录、目标模型和相应工具/来源权限，
-不能因为 Azure 或百炼参数存在就显示 Codex 已就绪，也不能静默切换 provider。
+独立 AI 阅读默认采用 `REQPILOT_AGENT_PROVIDER`，可用 `REQPILOT_READING_AI_PROVIDER` 单独配置。OpenCode Go 阅读使用相同模型和密钥。阅读发送选定文档的来源片段并校验引用。
 
-知识文件可以先保存；可选检索不可用时只影响同步或依赖检索的分析，不阻断本地项目与来源保存。
-旧 Azure/百炼/视觉 sidecar 配置保留为明确任务可用的兼容资产，不再作为普通运行的默认选择。
-如使用会外发整页内容的视觉 adapter，必须先确认客户授权与服务范围，不能把 Base64 当作脱敏。
-
-原文、已接受工件和历史会话在能力不足时仍应诚实可读；不得把缺少必需视觉内容或超限的输入
-标记为完整理解。配置模板见 [prototype/.env.example](../../prototype/.env.example)。
-当前开发主线见[三阶段计划](../需求提取/开发计划.md)，不是先补齐全部运行平台。
+知识文件可以先保存。检索未配置时，依赖检索的分析仍需要补齐内部依据。其他配置见 [prototype/.env.example](../../prototype/.env.example)。
 
 ### Codex直接修订既有来源版本
 
@@ -229,7 +171,7 @@ prototype/.venv/bin/python prototype/scripts/agent_workflow.py direct-revision-s
 prototype/.venv/bin/python prototype/scripts/agent_workflow.py run-job --job-id JOB
 ```
 
-输入合同为`source-item-direct-revision/v1`：固定source/Map/前版SHA、明确classification decisions、预期候选SHA、可选已验证decomposition、同源visual_readings和base_annotations，以及真实`CODEX_APP_DIRECT`provenance（动作记录、时间、模型、用户授权范围）。导入重新编译与核对，不运行LLM。指定job只处理该任务；成功后主工作台读取新版本，旧版对象及前驱指针保留，未创建人工接受或符合性结论。原App Server路径继续要求真实运行与清理回执，不能混用两种身份。
+输入合同为`source-item-direct-revision/v1`：固定source/Map/前版SHA、明确classification decisions、预期候选SHA、可选已验证decomposition、同源visual_readings和base_annotations，以及真实`CODEX_APP_DIRECT`provenance（动作记录、时间、模型、用户授权范围）。导入重新编译与核对，不运行LLM。指定job只处理该任务；成功后主工作台读取新版本，旧版对象及前驱指针保留，未创建人工接受或符合性结论。供应商任务的执行回执及直接修订的来源凭证分别记录。
 
 `source-item-visual-readings/v1`将图片解释关联到已有文字/表格SRC；校验source SHA、Map、原条目绑定、image anchor与版本。解释通过`record.visual_interpretation`和delivery的`node.source_item.visual_interpretation`提供，始终与客户原文分开，`related_images`/`figure_refs`保留原图。后续拆分与分析可读取direct工作版本中的同源派生，不把纯图片说明创建为新REQ。
 
@@ -237,22 +179,29 @@ prototype/.venv/bin/python prototype/scripts/agent_workflow.py run-job --job-id 
 
 `GET /api/runtime/agent-readiness` 根据已组合的
 `container.settings.agent_runtime_backend` 返回实际运行时、供应商和模型身份，
-不按项目历史 profile 或后来变化的 shell 环境猜测运行时。设置页使用此入口；
-原 `GET /api/runtime/codex-readiness` 保留 Codex 专用响应合同和认证／协议检查。
+不按项目历史 profile 或后来变化的 shell 环境猜测运行时。设置页使用此入口。
 
-`provider-tool-loop` 复用执行驱动的供应商配置解析器，显示 Azure／百炼 profile
-中实际选定的 chat deployment／model；不要求 Codex 登录、二进制或协议锁。
+`provider-tool-loop` 复用执行驱动的供应商配置解析器，显示 OpenCode Go 或 Azure 模型配置
+中实际选定的 chat deployment／model。
 此诊断不创建 SDK client、不发模型请求，`ready`／`configured` 只表示配置检查通过，
 `readiness_scope=configuration`、`authentication_verified=false` 明确表示尚未验证
 在线认证、模型权限、工具／视觉支持或服务可用性。缺 profile、供应商或已配置模型
 时返回 `PROVIDER_CONFIGURATION_UNAVAILABLE`；未选择或不支持的运行时分别返回
-`AGENT_RUNTIME_NOT_CONFIGURED`／`AGENT_RUNTIME_UNSUPPORTED`，不会退回 Codex。
+`AGENT_RUNTIME_NOT_CONFIGURED`／`AGENT_RUNTIME_UNSUPPORTED`，由设置页显示。
 
 `GET /api/runtime/agent-workflow-readiness` 仍检查数据库、对象存储、当前 durable
-worker 与不可变来源 reader；Codex 模式保留 `codex_auth`／`protocol_lock` 检查。
+worker 与不可变来源 reader。
 供应商模式的 worker 还必须覆盖实际自主任务 `agent.source-item.extract-loop` 与
 `agent.source-item.loop`，不能仅凭旧 D2/D3 job kinds 的可用槽位判定就绪。
 运行检查改为 `provider_configuration` 与 `customer_data_authorization`，后者要求
 `REQPILOT_AGENT_CUSTOMER_DATA_ENABLED=1`。供应商模式即使报告配置与基础运行就绪，
 仍返回 `readiness_scope=configuration_and_core`、`authentication_verified=false`，
 不构成在线供应商运行或每个业务入口均已支持该运行时的证明。
+
+### PDF 能力与固定依赖
+
+原生 PDF 新任务同时校验 vendored PDF skill/provenance 与 `REQPILOTX_OPENAI_PRIMARY_RUNTIME_ROOT` 指向的实际运行库。仅更新 Codex 协议锁不能解决 `PRIMARY_RUNTIME_VERSION_MISMATCH`。新任务的 PDF 能力当前使用 `26.1026.10807`，既有 Agent Kit 和旧快照继续保留自己的身份。
+
+运行库应安装或独立复制到私有版本目录，并通过环境变量显式绑定，避免长期指向会自动更新的 `~/.cache/codex-runtimes/codex-primary-runtime`。macOS 同卷可用 `cp -cR SOURCE VERSIONED_DESTINATION` 作独立写时复制；不要用指向可变缓存的符号链接代替固定依赖，也不要手改 `runtime.json` 伪造版本。升级时先用 `prototype/scripts/package_native_pdf_capability.py` 在新候选目录生成并验证能力；新建 vendor release，通过 `agent-assets/scripts/asset_registry.py` 更新当前投影，保留旧 release 和旧任务绑定。随后验证 PDF Python/Poppler、动态工具、新任务保存与同版导出，再切换服务。
+
+本次恢复证据与尚未完成的批量/撤销边界见 [2026-10-31 验证记录](../validation/codex-runtime-recovery-20261031.md)。

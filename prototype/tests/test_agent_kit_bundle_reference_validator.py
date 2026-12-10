@@ -21,7 +21,7 @@ import unittest
 
 import pymupdf
 
-from app.adapters.agents.codex_app_server.synthetic_pdf_fixture import (
+from tests.synthetic_pdf_fixture import (
     build_synthetic_pdf,
 )
 from app.adapters.agents.reference_workspace import materialize_reference_workspace

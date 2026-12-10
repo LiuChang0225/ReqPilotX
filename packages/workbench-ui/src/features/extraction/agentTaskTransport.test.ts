@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, request } from "../../shared/api/client";
+import { request } from "../../shared/api/client";
 import { readAgentEventTail, retainedCommand, settleCommand } from "./agentTaskTransport";
 vi.mock("../../shared/api/client", async original => ({ ...await original<object>(), request: vi.fn() }));
 afterEach(() => { vi.resetAllMocks(); localStorage.clear(); });

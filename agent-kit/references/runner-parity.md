@@ -1,6 +1,6 @@
 # Runner parity
 
-Codex Desktop Reference and Codex App Server Product are adapters for the same
+Desktop Reference and Provider Product are adapters for the same
 Portable Agent Kit. They may differ in transport, thread identifiers, timing,
 token accounting, cancellation, resume, sandbox, and deployment metadata.
 
@@ -14,4 +14,4 @@ single count as parity.
 Rich Desktop discovery is useful for finding missing capabilities, but it is
 not a gate. A discovery result becomes a product capability only after the
 needed context/tool/rule is externalized into the Kit and reproduced by both a
-hermetic Desktop cold run and the App Server runner.
+hermetic Desktop cold run and the provider conformance runner.

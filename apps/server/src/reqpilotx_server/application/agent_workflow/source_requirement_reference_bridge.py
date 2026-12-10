@@ -30,10 +30,7 @@ from reqpilotx_server.application.agent_workflow.source_requirement_baseline imp
 )
 from reqpilotx_server.application.agent_workflow.source_item_ledger import (
     project_source_item_ledger as _project_source_item_ledger,
-    can_fuse_structure_and_source_item as _can_fuse_structure_and_source_item,
     source_item_display_label as _source_item_display_label,
-    document_node_position as _document_node_position,
-    source_item_position as _source_item_position,
 )
 
 from reqpilotx_server.application.errors import ApplicationError
@@ -724,15 +721,18 @@ def _read_feedbacks(
     if not path.exists():
         return []
     resolved = _resolved_safe_file(path, root=path.parent)
-    result = []
+    result = {}
     for line in resolved.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         value = json.loads(line)
-        if not isinstance(value, dict):
+        if not isinstance(value, dict) or not isinstance(value.get("feedback_id"), str):
             raise _invalid_reference("source requirement feedback item is invalid")
-        result.append(value)
-    return result
+        feedback_id = value["feedback_id"]
+        previous = result.get(feedback_id)
+        if previous is None or previous.get("status") != "CONSUMED":
+            result[feedback_id] = value
+    return list(result.values())
 
 
 def _carry_feedbacks_to_baseline(
@@ -742,11 +742,13 @@ def _carry_feedbacks_to_baseline(
     to_baseline_artifact_id: str,
     feedback_ids: tuple[str, ...],
     status: Literal["ACKNOWLEDGED", "CONSUMED"],
+    document_map_artifact_sha256: str | None = None,
 ) -> None:
-    """Carry selected feedback history across one immutable baseline revision."""
+    """Carry feedback across revisions or record its progress on the same version."""
 
     selected_ids = tuple(sorted(set(feedback_ids)))
-    if not selected_ids or from_baseline_artifact_id == to_baseline_artifact_id:
+    same_baseline = from_baseline_artifact_id == to_baseline_artifact_id
+    if not selected_ids:
         raise _invalid_reference("source requirement feedback carry identity is invalid")
     with _FEEDBACK_LOCK:
         source_items = {
@@ -767,23 +769,21 @@ def _carry_feedbacks_to_baseline(
         }
         records = []
         for feedback_id in selected_ids:
-            if feedback_id in existing:
-                if str(existing[feedback_id].get("status") or "") != status:
-                    raise _invalid_reference(
-                        "source requirement feedback carry status conflicts"
-                    )
+            current = existing.get(feedback_id)
+            if current and current.get("status") in {status, "CONSUMED"}:
                 continue
-            value = dict(source_items[feedback_id])
+            value = dict(current or source_items[feedback_id])
             value.update(
                 {
                     "baseline_artifact_id": to_baseline_artifact_id,
                     "status": status,
-                    "carried_from_baseline_artifact_id": (
-                        from_baseline_artifact_id
-                    ),
                     "updated_at_utc": datetime.now(UTC).isoformat(),
                 }
             )
+            if not same_baseline:
+                value["carried_from_baseline_artifact_id"] = from_baseline_artifact_id
+            if document_map_artifact_sha256 is not None:
+                value["document_map_artifact_sha256"] = document_map_artifact_sha256
             records.append(value)
         if not records:
             return

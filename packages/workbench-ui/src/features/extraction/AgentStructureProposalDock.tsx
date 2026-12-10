@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api } from "../../shared/api/client";
 import type {
-  AgentStructureIntent,
   AgentStructureOperation,
-  AgentStructureProposalPublicV1,
   AgentStructureProposalStatusV1,
 } from "../../shared/api/contracts";
 import { cx } from "../../shared/lib/format";
 import { Dialog } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
-
-const ACTIVE_JOB_STATES = new Set(["PENDING", "RUNNING", "CANCEL_REQUESTED"]);
+import { isActiveJobStatus } from "../workspace/documentWorkSummary";
 
 interface AgentStructureProposalDockProps {
   projectId: string;
@@ -76,8 +73,6 @@ export function AgentStructureProposalDock({
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
-  const [revisionIntent, setRevisionIntent] =
-    useState<AgentStructureIntent>("REVIEW_PARENTAGE");
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -107,7 +102,7 @@ export function AgentStructureProposalDock({
   }, [load]);
 
   const jobStatus = String(state?.job?.status || "").toUpperCase();
-  const jobActive = ACTIVE_JOB_STATES.has(jobStatus);
+  const jobActive = isActiveJobStatus(jobStatus);
 
   useEffect(() => {
     if (!jobActive) return;
@@ -120,8 +115,6 @@ export function AgentStructureProposalDock({
   }, [jobActive, load]);
 
   const proposal = state?.proposal || null;
-  const activeJob = state?.job || null;
-  const latestSteer = state?.steer || null;
   const proposalReady = proposal?.status === "READY";
   const currentBase =
     proposal?.base.expected_revision_number === revisionNumber &&
@@ -163,63 +156,6 @@ export function AgentStructureProposalDock({
     } finally {
       setMutation("");
     }
-  };
-
-  const start = () =>
-    runMutation("start", () =>
-      api.startAgentStructureProposal(projectId, documentId, {
-        schema_version: "agent-structure-proposal-start-request/v1",
-        command_id: commandId("structure-proposal-start"),
-        expected_source_sha256: sourceSha256,
-        expected_revision_number: revisionNumber,
-        expected_effective_snapshot_id: effectiveSnapshotId,
-        intent: selectedStructureNodeId ? "REVIEW_PARENTAGE" : "GENERAL",
-        focus_structure_node_ids: selectedStructureNodeId
-          ? [selectedStructureNodeId]
-          : [],
-        suggested_operations: [],
-        suggested_operations_authority: "NONE",
-      }),
-    );
-
-  const revise = () => {
-    if (!proposal) return Promise.resolve();
-    return runMutation("revise", () =>
-      api.reviseAgentStructureProposal(projectId, documentId, {
-        schema_version: "agent-structure-proposal-revise-request/v1",
-        proposal_record_id: proposal.proposal_record_id,
-        expected_proposal_payload_sha256: proposal.proposal_payload_sha256,
-        command_id: commandId("structure-proposal-revise"),
-        expected_source_sha256: sourceSha256,
-        expected_revision_number: revisionNumber,
-        expected_effective_snapshot_id: effectiveSnapshotId,
-        intent: revisionIntent,
-        focus_structure_node_ids: selectedStructureNodeId
-          ? [selectedStructureNodeId]
-          : [],
-        suggested_operations: [],
-        suggested_operations_authority: "NONE",
-      }),
-    );
-  };
-
-  const steer = () => {
-    if (!activeJob || !selectedStructureNodeId) return Promise.resolve();
-    return runMutation("steer", () =>
-      api.steerAgentStructureProposal(projectId, documentId, {
-        schema_version: "agent-structure-proposal-steer-request/v1",
-        job_id: activeJob.job_id,
-        command_id: commandId("structure-proposal-steer"),
-        expected_job_generation: activeJob.generation,
-        expected_source_sha256: sourceSha256,
-        expected_revision_number: revisionNumber,
-        expected_effective_snapshot_id: effectiveSnapshotId,
-        intent: revisionIntent as Exclude<AgentStructureIntent, "GENERAL">,
-        focus_structure_node_ids: [selectedStructureNodeId],
-        suggested_operations: [],
-        suggested_operations_authority: "NONE",
-      }),
-    );
   };
 
   const reject = () => {
@@ -299,53 +235,6 @@ export function AgentStructureProposalDock({
             <p>
               {String(state?.job?.progress?.stage || "后台任务已提交")}。完成前不会修改当前结构。
             </p>
-            {jobStatus === "RUNNING" ? (
-              <div className="agent-structure-revise-row">
-                <label>
-                  <span>调整当前检查方向</span>
-                  <select
-                    value={revisionIntent}
-                    disabled={Boolean(mutation)}
-                    onChange={(event) =>
-                      setRevisionIntent(event.target.value as AgentStructureIntent)
-                    }
-                  >
-                    <option value="REVIEW_PARENTAGE">父子关系</option>
-                    <option value="REVIEW_ORDER">同级顺序</option>
-                    <option value="REVIEW_BOUNDARY">内容边界</option>
-                    <option value="REVIEW_RELATIONS">结构关系</option>
-                  </select>
-                </label>
-                <button
-                  className="button ghost compact"
-                  type="button"
-                  disabled={
-                    Boolean(mutation) ||
-                    !selectedStructureNodeId ||
-                    latestSteer?.status === "PENDING" ||
-                    latestSteer?.status === "DELIVERING"
-                  }
-                  title={
-                    selectedStructureNodeId
-                      ? "发送到当前正在运行的 exact turn"
-                      : "请先选择一个可编辑的结构节点"
-                  }
-                  onClick={() => void steer()}
-                >
-                  调整当前检查
-                </button>
-              </div>
-            ) : null}
-            {latestSteer ? (
-              <small>
-                最近调整：
-                {latestSteer.status === "DELIVERED"
-                  ? "已送达当前 turn"
-                  : latestSteer.status === "REJECTED"
-                    ? "未送达，请在本轮结束后生成新版本"
-                    : "等待当前 turn 接收"}
-              </small>
-            ) : null}
           </div>
         ) : null}
         {jobStatus === "FAILED" ? (
@@ -380,31 +269,6 @@ export function AgentStructureProposalDock({
                 );
               })}
             </ol>
-            <div className="agent-structure-revise-row">
-              <label>
-                <span>重新检查方向</span>
-                <select
-                  value={revisionIntent}
-                  disabled={actionDisabled}
-                  onChange={(event) =>
-                    setRevisionIntent(event.target.value as AgentStructureIntent)
-                  }
-                >
-                  <option value="REVIEW_PARENTAGE">父子关系</option>
-                  <option value="REVIEW_ORDER">同级顺序</option>
-                  <option value="REVIEW_BOUNDARY">内容边界</option>
-                  <option value="REVIEW_RELATIONS">结构关系</option>
-                </select>
-              </label>
-              <button
-                className="button ghost compact"
-                type="button"
-                disabled={actionDisabled}
-                onClick={() => void revise()}
-              >
-                生成新版本
-              </button>
-            </div>
             <div className="agent-structure-actions">
               <button
                 className="button ghost compact"
@@ -424,20 +288,7 @@ export function AgentStructureProposalDock({
               </button>
             </div>
           </>
-        ) : (
-          <div className="agent-structure-empty-action">
-            <p>只读取当前 SourceIR 与结构快照；建议经服务端验证后仍需由你明确应用。</p>
-            <button
-              className="button secondary compact"
-              type="button"
-              disabled={actionDisabled || loading}
-              onClick={() => void start()}
-            >
-              <Icon name="spark" size={14} />
-              {selectedStructureNodeId ? "检查当前节点" : "检查当前结构"}
-            </button>
-          </div>
-        )}
+        ) : null}
       </div>
 
       <Dialog

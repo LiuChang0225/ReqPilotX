@@ -58,6 +58,7 @@ import { originalNumber, scopeCountLabel, scopeCountDetail } from "./sourcePrese
 import { SourceLedgerTable, derivedTableRowId } from "./SourceLedgerTable";
 import type { SourcePreviewReader } from "./SourceRecordPreview";
 import { useDocumentAgent } from "../workspace/DocumentAgentContext";
+import { isActiveJobStatus } from "../workspace/documentWorkSummary";
 import { useWorkbenchHost } from "../workspace/WorkbenchHostContext";
 import { ProjectKnowledgePanel } from "../knowledge/ProjectKnowledgePanel";
 import { createPortal } from "react-dom";
@@ -1396,13 +1397,15 @@ function StructureTreeBranch({
   const expanded = children.length > 0 && expandedIds.has(node.node_id);
   const selected = selectedId === node.node_id;
   const recordCounts = recordCountsByNode?.get(node.node_id);
+  const hasTable = Boolean(node.content_blocks?.length);
+  const hasFinding = showStructureFindings && Boolean(node.finding_codes?.length);
   return (
     <li role="none">
       <div
         className={cx(
           "native-hierarchy-tree-row",
           selected && "is-selected",
-          showStructureFindings && node.finding_codes.length > 0 && "has-finding",
+          hasFinding && "has-finding",
         )}
         role="treeitem"
         aria-level={depth + 1}
@@ -1434,7 +1437,7 @@ function StructureTreeBranch({
             name={
               node.kind === "DOCUMENT_ROOT" || node.kind === "DOCUMENT_UNIT"
                 ? "document"
-                : node.content_blocks.length
+                : hasTable
                   ? "matrix"
                   : "evidence"
             }
@@ -1444,7 +1447,7 @@ function StructureTreeBranch({
             <strong>{nodeTitle(node)}</strong>
             <small>
               {pageLabel(node.pages)}
-              {node.content_blocks.length ? " · 含表格" : ""}
+              {hasTable ? " · 含表格" : ""}
             </small>
           </span>
           {["DERIVED_FROM_VISIBLE_TABLE_ROLE", "AGENT_SURVEY_LABEL"].includes(node.title_authority) ? (
@@ -1459,7 +1462,7 @@ function StructureTreeBranch({
                 : ""}
             </em>
           ) : null}
-          {showStructureFindings && node.finding_codes.length ? (
+          {hasFinding ? (
             <span className="native-hierarchy-finding-dot" aria-label="有待判断项" />
           ) : null}
         </button>
@@ -1742,13 +1745,11 @@ export function NativeStructureReferenceDock({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [draftsByNode, setDraftsByNode] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [continuing, setContinuing] = useState(false);
   const [liveActivity, setLiveActivity] = useState<
     NativeStructureActivityEventV2[]
   >([]);
   const [activitySyncNotice, setActivitySyncNotice] = useState("");
   const [feedbackNotice, setFeedbackNotice] = useState("");
-  const [continueNotice, setContinueNotice] = useState("");
   const [proposalMutation, setProposalMutation] = useState("");
   const [proposalNotice, setProposalNotice] = useState("");
   const [focusedProposalIds, setFocusedProposalIds] = useState<string[]>([]);
@@ -2009,7 +2010,6 @@ export function NativeStructureReferenceDock({
     setExpandedIds(new Set());
     setDraftsByNode({});
     setFeedbackNotice("");
-    setContinueNotice("");
     setLiveActivity([]);
     setActivitySyncNotice("");
     activityCursorRef.current = 0;
@@ -2455,7 +2455,7 @@ export function NativeStructureReferenceDock({
           sourceRequirementCompletedJobRef.current = value.job.job_id;
           setSourceRequirementRefreshToken((current) => current + 1);
         }
-        if (["PENDING", "RUNNING", "CANCEL_REQUESTED"].includes(jobStatus)) {
+        if (isActiveJobStatus(jobStatus)) {
           timer = window.setTimeout(poll, 1_500);
         }
       } catch (caught) {
@@ -3287,7 +3287,7 @@ export function NativeStructureReferenceDock({
     ? nodesById.get(selectedNode.parent_id) || null
     : null;
   const tableNodeCount = tree?.nodes.filter(
-    (node) => node.content_blocks.length > 0,
+    (node) => Boolean(node.content_blocks?.length),
   ).length || 0;
   const derivedTitleCount = tree?.nodes.filter(
     (node) => node.title_authority === "DERIVED_FROM_VISIBLE_TABLE_ROLE",
@@ -4052,36 +4052,6 @@ export function NativeStructureReferenceDock({
     }
   };
 
-  const continueWithFeedback = async () => {
-    if (host.readOnly || sourceReader) return;
-    if (!reference?.continuation.can_continue || continuing) return;
-    setContinuing(true);
-    setError("");
-    setContinueNotice("");
-    try {
-      const result = await api.continueNativeStructureReference(
-        projectId,
-        documentId,
-        {
-          schema_version: "native-structure-continue-request/v1",
-          command_id: commandId("native-structure-continue"),
-          expected_source_sha256: reference.source_sha256,
-          expected_artifact_id: reference.artifact_id,
-        },
-      );
-      const refreshed = await api.nativeStructureReference(projectId, documentId);
-      authoritativeReferenceRef.current = refreshed;
-      activityProjectionLifecycleRef.current =
-        nativeStructureProjectionLifecycleKey(refreshed.continuation);
-      setReference(refreshed);
-      setContinueNotice(result.delivery_message);
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setContinuing(false);
-    }
-  };
-
   const decideProposalGroup = async (
     proposals: NativeStructureProposalV1[],
     action: "CONFIRM" | "UNDO" | "KEEP_UNRESOLVED",
@@ -4627,7 +4597,6 @@ export function NativeStructureReferenceDock({
             <footer>
               <span>公开活动摘要，不包含模型隐藏思维链</span>
               {activitySyncNotice ? <p role="status">{activitySyncNotice}</p> : null}
-              {continueNotice ? <p role="status">{continueNotice}</p> : null}
               {sourceRequirementMode && sourceRequirementRunError ? (
                 <p role="alert">{sourceRequirementRunError}</p>
               ) : null}
@@ -4697,20 +4666,6 @@ export function NativeStructureReferenceDock({
           <strong>{agentStatusTitle}</strong>
           <span title={agentCurrentAction}>{agentCurrentAction}</span>
         </section>
-        {!sourceReader && !sourceRequirementMode && continuation?.can_continue ? (
-          <button
-            type="button"
-            className="button primary compact native-hierarchy-continue-button"
-            disabled={continuing}
-            onClick={() => void continueWithFeedback()}
-          >
-            {continuing
-              ? "正在提交…"
-              : continuation.pending_feedback_count
-                ? `继续处理 ${continuation.pending_feedback_count} 条指引`
-                : "继续处理本轮选择"}
-          </button>
-        ) : null}
         {!sourceRequirementMode && tree ? (
           <button
             type="button"
@@ -5521,9 +5476,6 @@ export function NativeStructureReferenceDock({
                           (proposal) => proposal.object_kind === "IMAGE_PLACEMENT",
                         );
                         const first = proposals[0];
-                        const pages = Array.from(
-                          new Set(proposals.map((proposal) => proposal.page)),
-                        ).sort((left, right) => left - right);
                         return (
                           <article key={key}>
                             <div className="native-hierarchy-proposal-copy">

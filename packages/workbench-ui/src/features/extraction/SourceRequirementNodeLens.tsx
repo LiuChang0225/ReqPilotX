@@ -6,7 +6,6 @@ import type {
   SourceRequirementRecordDetailV1,
   SourceItemImageBindingV1,
 } from "../../shared/api/contracts";
-import { Icon } from "../../shared/ui/Icon";
 import { StructuredTable } from "../restoration/StructuredTable";
 import { NativeOfficeSourceView, NativeOfficePreviewTable, nativeOfficeObjectUrl, officeLocation, officeLocationLabel } from "./NativeOfficeSourceView";
 import { tableDisplayTitle, tableDisplayAuthority } from "../restoration/tableDisplay";
@@ -538,13 +537,6 @@ export function SourceItemLens({
   };
 
   if (!selected) return null;
-
-  const evidencePages = Array.from(
-    new Set([
-      ...selected.pages,
-      ...(detail?.record.shared_source_content.map((content) => content.page) || []),
-    ].filter((page): page is number => typeof page === "number" && page > 0)),
-  ).sort((left, right) => left - right);
 
   const children = reasoning?.state?.decomposition?.records[selected.source_record_id] || [];
   const jump = (element: HTMLElement | null) => {

@@ -4608,7 +4608,7 @@ describe("RequirementMatrixWorkbench", () => {
   });
 
   it("keeps parent context, retries detail, protects failed edits and saves from the inspector shortcut", async () => {
-    const { matrix, root, clause, atomic1, atomic2 } = fixture();
+    const { matrix, root, clause, atomic1 } = fixture();
     vi.spyOn(api, "requirementMatrix").mockResolvedValue(matrix);
     vi.spyOn(api, "sourcePage").mockResolvedValue({
       source_identity: { source_sha256: "b".repeat(64) },

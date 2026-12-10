@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from reqpilotx_server.resource_paths import development_path
-
 import json
-from pathlib import Path
 import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -14,14 +11,7 @@ from reqpilotx_server.adapters.models.reading_json_chat import (
     OpenAIReadingJsonChatTransport,
     ReadingAIConfig,
     ReadingJsonChatTransportPort,
-)
-from reqpilotx_server.adapters.models.reading_codex import (
-    CodexReadingJsonChatTransport,
-    LocalCodexAppServerReadingDriver,
-    READING_CONFIGURATION_SOURCE,
-    READING_RUNTIME_ID,
-    load_codex_reading_runtime_config,
-    probe_codex_reading_runtime,
+    load_reading_ai_config,
 )
 from reqpilotx_server.ports.reading_provider import (
     FULL_EFFECTIVE_TEXT_DISCLOSURE,
@@ -191,11 +181,7 @@ class ConfiguredReadingProvider(ReadingProviderPort):
         except Exception as exc:
             raise ReadingProviderFailure(
                 "The reading chat model failed or returned an invalid payload.",
-                reason_code=(
-                    "reading_codex_turn_failed"
-                    if self._config.provider == "codex"
-                    else "reading_transport_failed"
-                ),
+                reason_code="reading_transport_failed",
             ) from exc
         allowed = set(citation_ids)
         if any(item not in allowed for item in parsed.citation_ids):
@@ -267,42 +253,32 @@ class ConfiguredReadingProvider(ReadingProviderPort):
 
 
 def build_reading_provider() -> ReadingProviderPort:
-    """Build the single supported reading runtime: local Codex App Server."""
-
-    runtime = load_codex_reading_runtime_config()
-    ready, reason_code = probe_codex_reading_runtime(runtime)
-    if not ready:
+    try:
+        config = load_reading_ai_config()
+    except ValueError:
         raise ReadingProviderUnavailable(
-            "Codex Agent is not ready for reading actions.",
-            reason_code=reason_code or "reading_codex_unavailable",
+            "Check the configured document reading provider and model.",
+            reason_code="reading_provider_not_configured",
+        ) from None
+    if not config.ready:
+        raise ReadingProviderUnavailable(
+            "Configure an Azure or Bailian model for document reading.",
+            reason_code="reading_provider_not_configured",
         )
-    config = runtime.provider_config()
-    repository_root = development_path()
-    return ConfiguredReadingProvider(
-        config,
-        transport=CodexReadingJsonChatTransport(
-            LocalCodexAppServerReadingDriver(
-                codex_bin=runtime.codex_bin,
-                codex_home=runtime.codex_home,
-                repository_root=repository_root,
-            )
-        ),
-    )
+    return ConfiguredReadingProvider(config)
 
 
 def get_reading_provider_readiness() -> ReadingProviderReadiness:
-    """Probe Codex auth/model readiness without starting an inference turn."""
-
-    runtime = load_codex_reading_runtime_config()
-    ready, reason_code = probe_codex_reading_runtime(runtime)
+    try:
+        config = load_reading_ai_config()
+    except ValueError:
+        config = ReadingAIConfig()
     return ReadingProviderReadiness(
-        ready=ready,
-        provider_id=READING_RUNTIME_ID if runtime.configured else None,
-        model_name=runtime.model_id or None,
-        configuration_source=(
-            READING_CONFIGURATION_SOURCE if runtime.configured else "NONE"
-        ),
-        reason_code=reason_code,
+        ready=config.ready,
+        provider_id=None if config.provider == "none" else config.provider,
+        model_name=config.model_name or None,
+        configuration_source=config.configuration_source,
+        reason_code=None if config.ready else "reading_provider_not_configured",
     )
 
 
@@ -417,7 +393,7 @@ def _model_context_chunk(item: ReadingChatContextChunk) -> dict[str, object]:
     Source identities, offsets, hashes and provider receipts remain host-owned
     and are reattached after the returned citation IDs pass the allowlist.
     Omitting them prevents large documents from duplicating internal provenance
-    into the App Server JSONL envelope.
+    in the provider request.
     """
 
     projected: dict[str, object] = {

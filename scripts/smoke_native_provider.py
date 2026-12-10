@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -35,11 +36,12 @@ def _tool(reply_id, name, args):
 class NativeProviderMock:
     """Choose actual registered tools; all outputs come from production compilers."""
 
-    def __init__(self, directory, map_input, source_sha):
+    def __init__(self, directory, map_input, source_sha, *, full_workflow=False):
         self.directory, self.map_input, self.source_sha = directory, map_input, source_sha
         self.calls = []
         self.errors = []
         self.fixture = shared.fixture_module()
+        self.full_workflow = full_workflow
 
     def respond(self, payload):
         shared.require(payload.get("model") == MODEL, "Unexpected mock model")
@@ -51,15 +53,35 @@ class NativeProviderMock:
             shared.require(envelope["success"] is True, f"Production tool failed: {envelope}")
             shared.require(len(envelope["text"]) == 1, "Expected one structured tool result")
             replies[item["tool_call_id"]] = json.loads(envelope["text"][0])
-        step = len(replies)
+        call_index = len(replies)
+        if self.full_workflow and call_index == 1:
+            reply = _tool("smoke-001", "reqpilot_inspect_parser", {})
+            self.calls.append({"step": 1, "name": "reqpilot_inspect_parser"})
+            return {**reply, "id": "synthetic-parser", "created": 0, "object": "chat.completion", "model": MODEL}
+        if self.full_workflow and call_index in {5, 6}:
+            if call_index == 5:
+                name = "reqpilot_run"
+                args = {"operation": "compile-map", "arguments": {
+                    "source": replies["smoke-000"]["source_intake"]["arguments"]["source"],
+                    "source_ir": "capture/source_ir.json", "input": replies["smoke-004"]["path"], "output_dir": "map",
+                }}
+            else:
+                shared.require(replies["smoke-005"]["status"] == "SOURCE_IR_AUDIT_REQUIRED", "Unaudited SourceIR reached Map compilation")
+                name = "reqpilot_audit_source_ir"
+                args = {"source_ir": "capture/source_ir.json", "comparison_page": 1}
+            reply = _tool(f"smoke-{call_index:03d}", name, args)
+            self.calls.append({"step": call_index, "name": name, "operation": args.get("operation")})
+            return {**reply, "id": f"synthetic-source-check-{call_index}", "created": 0, "object": "chat.completion", "model": MODEL}
+        step = call_index - int(self.full_workflow and call_index > 1) - 2 * int(self.full_workflow and call_index > 6)
 
         def result(index):
-            return replies[f"smoke-{index:03d}"]
+            actual = index + int(self.full_workflow and index > 0) + 2 * int(self.full_workflow and index >= 4)
+            return replies[f"smoke-{actual:03d}"]
 
         def call(name, args):
-            self.calls.append({"step": step, "name": name, "arguments_sha256": shared.sha(
+            self.calls.append({"step": step, "name": name, "operation": args.get("operation"), "arguments_sha256": shared.sha(
                 json.dumps(args, sort_keys=True).encode())})
-            return _tool(f"smoke-{step:03d}", name, args)
+            return _tool(f"smoke-{call_index:03d}", name, args)
 
         def run(operation, **arguments):
             return call("reqpilot_run", {"operation": operation, "arguments": arguments})
@@ -77,6 +99,10 @@ class NativeProviderMock:
         elif step == 3:
             reply = candidate("synthetic-map", deepcopy(self.map_input))
         elif step == 4:
+            if self.full_workflow:
+                checked = replies["smoke-006"]
+                shared.require(checked["source_sha256"] == self.source_sha and checked["comparison"]["parser"] == "pdfplumber",
+                               "SourceIR quality check used a different original or skipped parser comparison")
             reply = run("compile-map", source=result(0)["source_intake"]["arguments"]["source"],
                 source_ir="capture/source_ir.json", input=result(3)["path"], output_dir="map")
         elif step == 5:
@@ -97,6 +123,8 @@ class NativeProviderMock:
             reply = call("reqpilot_read", {"path": "items/source-requirement-baseline.json", "json_pointer": ""})
         elif step == 10:
             reply = run("review-open", source=result(0)["source_intake"]["arguments"]["source"], baseline_dir="items")
+        elif self.full_workflow:
+            reply = self.full_response(step, result, call, run, candidate)
         elif (step == 18 and payload["messages"][-1]["role"] == "tool") or step == 27:
             self.calls.append({"step": step, "name": "finish"})
             reply = {"choices": [{"index": 0, "finish_reason": "stop", "message": {
@@ -148,6 +176,83 @@ class NativeProviderMock:
         reply.update(id=f"synthetic-completion-{step}", created=0, object="chat.completion", model=MODEL)
         return reply
 
+    def full_response(self, step, result, call, run, candidate):
+        baseline = result(9)
+        parents = [row["source_record_id"] for row in baseline["records"] if row["requirementness"] == "REQUIREMENT"]
+        if step == 11:
+            shared.save(self.directory / "native-initial-baseline.json", baseline)
+            return run("decomposition-packet", baseline_dir="items", source_item_id=parents)
+        if step == 12:
+            decisions = []
+            for packet in result(11)["packets"]:
+                decision = {"source_item_id": packet["source_item_id"], "action": "KEEP", "reason": "Synthetic complete source provision."}
+                lines = []
+                for segment in packet["segments"]:
+                    text = segment["text"]
+                    for match in re.finditer(r"The valve shall [^.]+\.", text):
+                        lines.append({"text": match.group(), "source_ranges": [{
+                            "segment_index": segment["segment_index"], "start_offset": match.start(), "end_offset": match.end(),
+                        }]})
+                if len(lines) == 2:
+                    decision.update(action="SPLIT", reason="Opening and closing have independent limits.", children=lines)
+                decisions.append(decision)
+            return candidate("decompose", {"schema_version": "reqpilot-decomposition-decisions/v1", "baseline_sha256": baseline["artifact_sha256"],
+                "authorization": {"request": "Complete the synthetic document workflow, including necessary decomposition.", "source_item_ids": parents},
+                "decisions": decisions})
+        decomposition = "decomposition/source-item-decomposition.json"
+        if step == 13:
+            return run("compile-decomposition", baseline_dir="items", input=result(12)["path"], output_dir="decomposition")
+        if step == 14:
+            return run("analysis-packet", baseline_dir="items", decomposition=decomposition,
+                       output_dir="analysis")
+        if step == 15:
+            return call("reqpilot_read", {"path": "analysis/analysis-packet.json", "json_pointer": ""})
+        if step == 16:
+            return call("reqpilot_find_evidence", {"query": "Valve opening verification 24 ms", "document_version": "1", "limit": 1})
+        if step == 17:
+            packet = result(15)
+            evidence = result(16)
+            shared.require(evidence["catalog_sha256"] == packet["catalog_sha256"], "Search used the wrong knowledge catalog")
+            match = evidence["matches"][0]
+            citation = {"fact_id": match["fact_id"], "quote": match["quote"]}
+            shared.require(citation["quote"] in packet["evidence_catalog"][citation["fact_id"]]["text"],
+                           "Search quote differs from the frozen evidence")
+            rows = []
+            for unit in packet["units"]:
+                applicable = "shall open within 30 ms" in (unit.get("derived_statement") or "")
+                rows.append({"unit_id": unit["unit_id"], "decision": "COMPLIANT" if applicable else "PENDING_EVIDENCE",
+                    "reason": "Synthetic test covers the opening threshold and conditions." if applicable else "No applicable test record supplied.",
+                    "evidence": [citation] if applicable else [],
+                    "clarification_question": "" if applicable else "Provide the applicable released evidence."})
+            return candidate("assessments", {"decisions": rows})
+        if step == 18:
+            return run("compile-assessments", analysis_packet="analysis/analysis-packet.json",
+                       input=result(17)["path"], output_dir="assessments")
+        if step == 19:
+            return candidate("attach-workflow", {"schema_version": "reqpilot-review-revision/v1",
+                "expected_review_sha256": result(10)["review_sha256"], "expected_baseline_sha256": baseline["artifact_sha256"],
+                "addressed_feedback_ids": []})
+        if step == 20:
+            return run("review-revise", input=result(19)["path"], output_dir="review/versions/workflow", decomposition=decomposition,
+                       assessments="assessments/source-item-assessments.json", analysis_packet="assessments/analysis-packet.json",
+                       knowledge_catalog="assessments/knowledge-catalog.json")
+        if step == 21:
+            return run("deliver", source=result(0)["source_intake"]["arguments"]["source"],
+                       baseline_dir="review/" + result(20)["candidate_path"], output_dir="review/deliveries/workflow")
+        if step == 22:
+            return candidate("close-workflow", {"expected_review_sha256": result(20)["review_sha256"],
+                "candidate_path": result(20)["candidate_path"], "delivery_path": "deliveries/workflow", "resolutions": []})
+        if step == 23:
+            return run("review-close", input=result(22)["path"])
+        if step == 24:
+            return run("review-verify")
+        if step == 25:
+            return call("reqpilot_publish", {"review_sha256": result(24)["review_sha256"]})
+        if step == 26:
+            return {"choices": [{"index": 0, "finish_reason": "stop", "message": {
+                "role": "assistant", "content": "Synthetic document workflow saved."}}]}
+        raise RuntimeError(f"Unexpected complete workflow tool step {step}")
+
 
 def start_mock(mock, port):
     class Handler(BaseHTTPRequestHandler):
@@ -188,6 +293,7 @@ def start_api(directory, port, env):
 
 
 def run(args):
+    full_workflow = getattr(args, "full_workflow", False)
     directory = args.output.expanduser().resolve() if args.output else Path(tempfile.mkdtemp(prefix="reqpilotx-native-provider-smoke-"))
     if args.output:
         directory.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -288,7 +394,7 @@ def run(args):
         fixture = shared.fixture_module()
         source, _, map_input = fixture.make_fixture(directory / "synthetic-input")
         source_sha = shared.sha(source.read_bytes())
-        mock = NativeProviderMock(directory, map_input, source_sha)
+        mock = NativeProviderMock(directory, map_input, source_sha, full_workflow=full_workflow)
         mock_server, mock_thread = start_mock(mock, mock_port)
         process = start_api(directory, api_port, env); ready()
         shared.require(request("GET", "/api/projects").json() == [], "Fresh owned PostgreSQL was not empty")
@@ -300,6 +406,12 @@ def run(args):
                        "Native API did not apply every PostgreSQL migration")
         receipt["migrations"] = [{"version": row[0], "name": row[1], "sha256": row[2]} for row in migrations]
         project = request("POST", "/api/projects", json={"name": "Synthetic native provider smoke", "customer_name": "Invented demonstration only"}).json()
+        if full_workflow:
+            request("POST", f"/api/projects/{project['id']}/knowledge-documents",
+                files={"file": ("valve-test.txt",
+                    b"Valve opening verification at 12 V and 23 C: measured 24 ms.", "text/plain")},
+                data={"source_only": "true", "doc_type": "SPEC", "status": "ACTIVE", "doc_version": "1",
+                      "authority": "TEST_LAB", "claim_role": "TEST_RESULT", "applicability": "Synthetic valve module"})
         documents = f"/api/projects/{project['id']}/sor-documents"
         with source.open("rb") as stream:
             document = request("POST", documents, files={"file": (source.name, stream, "application/pdf")}).json()
@@ -308,6 +420,8 @@ def run(args):
         start_payload = {"command_id": "synthetic-native-cold-start", "expected_source_sha256": source_sha,
             "goal": "Complete the invented source draft and source-bound classification self-review through registered tools.",
             "origin": "USER_REQUEST", "analysis_mode": "SKIP", "require_map_confirmation": False}
+        if full_workflow:
+            start_payload.update(full_workflow=True, analysis_mode="AUTO")
         task = request("POST", delivery + "/extraction-loop", expected=202, json=start_payload).json()
         receipt.update(project_id=project["id"], document_id=document["id"], task_id=task["task_id"],
             source_sha256=source_sha, first_job_id=task["job_id"])
@@ -349,91 +463,123 @@ def run(args):
         restarted_export = export(delivery, snapshot, "native-after-restart.xlsx")
         shared.save(directory / "native-first-task.json", completed)
         shared.save(directory / "native-first-snapshot.json", snapshot)
-        resume_payload = {"command_id": "synthetic-native-exact-continuation",
-            "goal": "Continue this same synthetic task and revise the first target back to its QUALITY classification; preserve all source identities.",
-            "origin": "USER_REQUEST", "source_item_ids": [initial_ids[0]]}
-        resumed = request("POST", task_path + "/resume", expected=202, json=resume_payload).json()
-        resume_replay = request("POST", task_path + "/resume", expected=202, json=resume_payload).json()
-        shared.require(resumed["task_id"] == task["task_id"] and resumed["job_id"] != task["job_id"]
-            and resumed["job_id"] == resume_replay["job_id"], "Exact native continuation identity/replay mismatch")
-        worker(resumed["job_id"])
-        continued = request("GET", task_path).json()
-        shared.require(continued["job_status"] == "SUCCEEDED" and continued["result"]["application_saved"] is True,
-                       f"Native continuation did not publish: {continued}")
-        shared.require(continued["thread_id"] == completed["thread_id"] and continued["turn_id"] != completed["turn_id"]
-            and continued["result"]["runtime_receipt"]["resumed"] is True
-            and continued["plugin_bundle_sha256"] == completed["plugin_bundle_sha256"], "Native runtime lost its pinned thread/capability")
-        next_snapshot = request("GET", delivery).json()["snapshot"]
-        next_ids = [node["source_item"]["source_item_id"] for node in next_snapshot["nodes"] if node.get("source_item")]
-        next_display_ids = [node["source_item"]["source_display_id"] for node in next_snapshot["nodes"] if node.get("source_item")]
-        shared.require(next_ids == initial_ids and next_snapshot["source_item_baseline"]["revision"] == snapshot["source_item_baseline"]["revision"] + 1,
-                       "Native continuation changed IDs or skipped a baseline revision")
-        shared.require(next_display_ids == initial_display_ids, "Native continuation changed displayed source numbers")
-        shared.require(next_snapshot["source_item_baseline"]["source_sha256"] == source_sha
-            and next_snapshot["source_item_baseline"]["source_item_count"] == 8, "Native continuation changed source/count")
-        continuation_export = export(delivery, next_snapshot, "native-continuation.xlsx")
-        shared.save(directory / "native-continued-task.json", continued)
-        shared.save(directory / "native-continued-snapshot.json", next_snapshot)
+        if full_workflow:
+            workflow = completed["workflow"]
+            shared.require(workflow["complete"] and workflow["analysis_state"] == "COMPLETE", f"Workflow did not complete: {workflow}")
+            decomposition = graph["decomposition"]
+            assessments = graph["assessments"]
+            shared.require(sum(len(children) for children in decomposition["records"].values()) == 2,
+                           "Expected independent opening and closing requirements")
+            shared.require(any(row["decision"] == "COMPLIANT" and row["evidence"]
+                               for row in assessments["records"].values()),
+                           "Expected a compliant unit backed by the registered test record")
+            shared.require(workflow["pending_evidence_units"] > 0, "Missing evidence should remain explicit")
+            shared.require(graph["host_verification"]["parser_plan"]["source_sha256"] == source_sha,
+                           "Parser decision was not bound to the published source")
+            shared.require(graph["host_verification"]["source_ir_audit"]["source_sha256"] == source_sha,
+                           "Published Map lost its SourceIR audit")
+            stages = {item["stage"]: item for item in completed["stages"]}
+            for stage in ("DECOMPOSITION", "ASSESSMENT"):
+                pointer = stages[stage]
+                view = request("GET", task_path + "/stages/" + stage,
+                               params={"stage_version_id": pointer["stage_version_id"]}).json()
+                shared.require(view["source_sha256"] == source_sha and view["artifact_sha256"] == pointer["artifact_sha256"]
+                               and view["total"] > 0 and view["status"] == "DRAFT", "Stage draft did not reopen at the exact source and version")
+            receipt.update(workflow=workflow, exports=[initial_export, restarted_export],
+                           restart={"old_api_pid": old_pid, "new_api_pid": initial_restart_pid})
+        else:
+            resume_payload = {"command_id": "synthetic-native-exact-continuation",
+                "expected_source_sha256": source_sha, "expected_task_id": task["task_id"],
+                "expected_document_map_sha256": graph["document_map"]["artifact_sha256"]}
+            continued_response = request("POST", delivery + "/continue-workflow", expected=202, json=resume_payload).json()
+            replay_response = request("POST", delivery + "/continue-workflow", expected=202, json=resume_payload).json()
+            shared.require(continued_response["mode"] == "NATIVE_TASK", "Continuation did not reuse the existing task")
+            resumed, resume_replay = continued_response["task"], replay_response["task"]
+            shared.require(resumed["task_id"] == task["task_id"] and resumed["job_id"] != task["job_id"]
+                and resumed["job_id"] == resume_replay["job_id"], "Exact native continuation identity/replay mismatch")
+            prior_calls = len(mock.calls)
+            worker(resumed["job_id"])
+            continued = request("GET", task_path).json()
+            shared.require(continued["job_status"] == "SUCCEEDED" and continued["result"]["application_saved"] is True,
+                           f"Native continuation did not publish: {continued}")
+            shared.require(continued["thread_id"] == completed["thread_id"] and continued["turn_id"] != completed["turn_id"]
+                and continued["result"]["runtime_receipt"]["resumed"] is True
+                and continued["plugin_bundle_sha256"] == completed["plugin_bundle_sha256"], "Native runtime lost its pinned thread/capability")
+            shared.require(not any(record.get("operation") in {"capture", "compile-map"} for record in mock.calls[prior_calls:]),
+                           "Continuation repeated an earlier capture or Map compilation")
+            shared.require(continued["workflow"]["complete"] is False and continued["workflow"]["phase"] == "DECOMPOSITION",
+                           "Classification-only continuation must keep unprocessed decomposition visible")
+            next_snapshot = request("GET", delivery).json()["snapshot"]
+            next_ids = [node["source_item"]["source_item_id"] for node in next_snapshot["nodes"] if node.get("source_item")]
+            next_display_ids = [node["source_item"]["source_display_id"] for node in next_snapshot["nodes"] if node.get("source_item")]
+            shared.require(next_ids == initial_ids and next_snapshot["source_item_baseline"]["revision"] == snapshot["source_item_baseline"]["revision"] + 1,
+                           "Native continuation changed IDs or skipped a baseline revision")
+            shared.require(next_display_ids == initial_display_ids, "Native continuation changed displayed source numbers")
+            shared.require(next_snapshot["source_item_baseline"]["source_sha256"] == source_sha
+                and next_snapshot["source_item_baseline"]["source_item_count"] == 8, "Native continuation changed source/count")
+            continuation_export = export(delivery, next_snapshot, "native-continuation.xlsx")
+            shared.save(directory / "native-continued-task.json", continued)
+            shared.save(directory / "native-continued-snapshot.json", next_snapshot)
 
-        opinions = request("GET", delivery + "/engineer-responses").json()
-        decisions = [{"unit_id": unit_id, "expected_unit_context_sha256": unit["unit_context_sha256"],
-            "decision": "COMPLIANT", "reason": "Invented synthetic human-response integration test; no customer approval."}
-            for unit_id, unit in opinions["units"].items()]
-        opinion_payload = {"command_id": "synthetic-native-opinions", "expected_source_sha256": source_sha,
-            "expected_baseline_sha256": opinions["baseline_sha256"], "expected_response_revision": opinions["response_revision"],
-            "decisions": decisions}
-        saved_opinions = request("POST", delivery + "/engineer-responses", json=opinion_payload).json()
-        shared.require(request("POST", delivery + "/engineer-responses", json=opinion_payload).json() == saved_opinions,
-                       "Native human-response retry duplicated or changed opinions")
-        shared.require(saved_opinions["response_revision"] == opinions["response_revision"] + 1
-            and len(saved_opinions["records"]) == len(decisions), "Native synthetic opinions not saved")
-        preview = request("GET", delivery + "/versions/preview").json()
-        shared.require(preview["readiness"]["can_lock"] is True, f"Native formal delivery not ready: {preview}")
-        freeze_payload = {"command_id": "synthetic-native-formal-freeze", "expected_source_sha256": source_sha,
-            "expected_delivery_sha256": preview["delivery_sha256"], "expected_business_basis_sha256": preview["business_basis_sha256"],
-            "mode": "FORMAL", "accept_snapshot": False}
-        request("POST", delivery + "/versions", expected=409, json=freeze_payload)
-        freeze_payload["accept_snapshot"] = True
-        frozen = request("POST", delivery + "/versions", json=freeze_payload).json()
-        shared.require(request("POST", delivery + "/versions", json=freeze_payload).json() == frozen,
-                       "Native formal freeze replay duplicated delivery")
-        frozen_path = delivery + "/versions/" + str(frozen["revision"])
-        frozen_view = request("GET", frozen_path).json()
-        frozen_excel = request("GET", frozen_path + "/export")
-        frozen_file = directory / "native-formal.xlsx"; frozen_file.write_bytes(frozen_excel.content)
-        shared.require(shared.sha(frozen_excel.content) == frozen["export_sha256"]
-            and published_workbook_snapshot_sha256(frozen_file) == canonical_json_sha256(frozen_view["snapshot"]),
-            "Native frozen Excel hash/snapshot mismatch")
-        shared.require(frozen["mode"] == "FORMAL" and frozen["response_revision"] == saved_opinions["response_revision"],
-                       "Native formal delivery lost exact human responses")
-        withdrawal_payload = {"command_id": "synthetic-native-withdraw", "expected_source_sha256": source_sha,
-            "expected_baseline_sha256": saved_opinions["baseline_sha256"], "expected_response_revision": saved_opinions["response_revision"],
-            "decisions": [{"unit_id": decisions[0]["unit_id"], "expected_unit_context_sha256": decisions[0]["expected_unit_context_sha256"],
-                           "action": "WITHDRAW"}]}
-        withdrawn = request("POST", delivery + "/engineer-responses", json=withdrawal_payload).json()
-        shared.require(withdrawn["response_revision"] == saved_opinions["response_revision"] + 1, "Native opinion withdrawal did not advance")
-        shared.require(request("GET", delivery + "/versions/preview").json()["readiness"]["can_lock"] is False,
-                       "Native withdrawal did not invalidate current formal readiness")
-        shared.require(request("GET", frozen_path).json() == frozen_view
-            and request("GET", frozen_path + "/export").content == frozen_excel.content,
-            "Native withdrawal altered frozen history")
-        old_final_pid = process.pid; shared.stop_server(process)
-        process = start_api(directory, api_port, env); ready()
-        shared.require(request("GET", task_path).json() == continued
-            and request("GET", delivery + "/engineer-responses").json() == withdrawn
-            and request("GET", frozen_path).json() == frozen_view
-            and request("GET", frozen_path + "/export").content == frozen_excel.content,
-            "Native continuation/opinions/formal delivery changed after final restart")
-        receipt.update(continuation={"job_id": resumed["job_id"], "same_thread": True, "same_capability": True,
-            "source_ids_preserved": True, "baseline_revision": next_snapshot["source_item_baseline"]["revision"]},
-            human_response={"synthetic": True, "unit_count": len(decisions), "saved_revision": saved_opinions["response_revision"],
-                            "withdrawn_revision": withdrawn["response_revision"]},
-            formal_delivery={"revision": frozen["revision"], "export_sha256": frozen["export_sha256"],
-                "delivery_sha256": frozen["delivery_sha256"], "path": str(frozen_file), "unchanged_after_withdrawal_and_restart": True},
-            final_restart={"old_api_pid": old_final_pid, "new_api_pid": process.pid, "persisted_state_unchanged": True})
-        receipt.update(project_id=project["id"], document_id=document["id"], task_id=task["task_id"],
-            source_sha256=source_sha, first_job_id=task["job_id"], exports=[initial_export, restarted_export, continuation_export],
-            restart={"old_api_pid": old_pid, "new_api_pid": initial_restart_pid, "task_and_snapshot_unchanged": True})
+            opinions = request("GET", delivery + "/engineer-responses").json()
+            decisions = [{"unit_id": unit_id, "expected_unit_context_sha256": unit["unit_context_sha256"],
+                "decision": "COMPLIANT", "reason": "Invented synthetic human-response integration test; no customer approval."}
+                for unit_id, unit in opinions["units"].items()]
+            opinion_payload = {"command_id": "synthetic-native-opinions", "expected_source_sha256": source_sha,
+                "expected_baseline_sha256": opinions["baseline_sha256"], "expected_response_revision": opinions["response_revision"],
+                "decisions": decisions}
+            saved_opinions = request("POST", delivery + "/engineer-responses", json=opinion_payload).json()
+            shared.require(request("POST", delivery + "/engineer-responses", json=opinion_payload).json() == saved_opinions,
+                           "Native human-response retry duplicated or changed opinions")
+            shared.require(saved_opinions["response_revision"] == opinions["response_revision"] + 1
+                and len(saved_opinions["records"]) == len(decisions), "Native synthetic opinions not saved")
+            preview = request("GET", delivery + "/versions/preview").json()
+            shared.require(preview["readiness"]["can_lock"] is True, f"Native formal delivery not ready: {preview}")
+            freeze_payload = {"command_id": "synthetic-native-formal-freeze", "expected_source_sha256": source_sha,
+                "expected_delivery_sha256": preview["delivery_sha256"], "expected_business_basis_sha256": preview["business_basis_sha256"],
+                "mode": "FORMAL", "accept_snapshot": False}
+            request("POST", delivery + "/versions", expected=409, json=freeze_payload)
+            freeze_payload["accept_snapshot"] = True
+            frozen = request("POST", delivery + "/versions", json=freeze_payload).json()
+            shared.require(request("POST", delivery + "/versions", json=freeze_payload).json() == frozen,
+                           "Native formal freeze replay duplicated delivery")
+            frozen_path = delivery + "/versions/" + str(frozen["revision"])
+            frozen_view = request("GET", frozen_path).json()
+            frozen_excel = request("GET", frozen_path + "/export")
+            frozen_file = directory / "native-formal.xlsx"; frozen_file.write_bytes(frozen_excel.content)
+            shared.require(shared.sha(frozen_excel.content) == frozen["export_sha256"]
+                and published_workbook_snapshot_sha256(frozen_file) == canonical_json_sha256(frozen_view["snapshot"]),
+                "Native frozen Excel hash/snapshot mismatch")
+            shared.require(frozen["mode"] == "FORMAL" and frozen["response_revision"] == saved_opinions["response_revision"],
+                           "Native formal delivery lost exact human responses")
+            withdrawal_payload = {"command_id": "synthetic-native-withdraw", "expected_source_sha256": source_sha,
+                "expected_baseline_sha256": saved_opinions["baseline_sha256"], "expected_response_revision": saved_opinions["response_revision"],
+                "decisions": [{"unit_id": decisions[0]["unit_id"], "expected_unit_context_sha256": decisions[0]["expected_unit_context_sha256"],
+                               "action": "WITHDRAW"}]}
+            withdrawn = request("POST", delivery + "/engineer-responses", json=withdrawal_payload).json()
+            shared.require(withdrawn["response_revision"] == saved_opinions["response_revision"] + 1, "Native opinion withdrawal did not advance")
+            shared.require(request("GET", delivery + "/versions/preview").json()["readiness"]["can_lock"] is False,
+                           "Native withdrawal did not invalidate current formal readiness")
+            shared.require(request("GET", frozen_path).json() == frozen_view
+                and request("GET", frozen_path + "/export").content == frozen_excel.content,
+                "Native withdrawal altered frozen history")
+            old_final_pid = process.pid; shared.stop_server(process)
+            process = start_api(directory, api_port, env); ready()
+            shared.require(request("GET", task_path).json() == continued
+                and request("GET", delivery + "/engineer-responses").json() == withdrawn
+                and request("GET", frozen_path).json() == frozen_view
+                and request("GET", frozen_path + "/export").content == frozen_excel.content,
+                "Native continuation/opinions/formal delivery changed after final restart")
+            receipt.update(continuation={"job_id": resumed["job_id"], "same_thread": True, "same_capability": True,
+                "source_ids_preserved": True, "baseline_revision": next_snapshot["source_item_baseline"]["revision"]},
+                human_response={"synthetic": True, "unit_count": len(decisions), "saved_revision": saved_opinions["response_revision"],
+                                "withdrawn_revision": withdrawn["response_revision"]},
+                formal_delivery={"revision": frozen["revision"], "export_sha256": frozen["export_sha256"],
+                    "delivery_sha256": frozen["delivery_sha256"], "path": str(frozen_file), "unchanged_after_withdrawal_and_restart": True},
+                final_restart={"old_api_pid": old_final_pid, "new_api_pid": process.pid, "persisted_state_unchanged": True})
+            receipt.update(project_id=project["id"], document_id=document["id"], task_id=task["task_id"],
+                source_sha256=source_sha, first_job_id=task["job_id"], exports=[initial_export, restarted_export, continuation_export],
+                restart={"old_api_pid": old_pid, "new_api_pid": initial_restart_pid, "task_and_snapshot_unchanged": True})
         receipt["status"] = "PASS"
         receipt["limits"] = ["Deterministic synthetic tool choices, not provider authentication or semantic acceptance",
             "Local owned PostgreSQL, not RDS/OSS or deployment failover", "No rendered browser/employee UI validation"]
@@ -470,6 +616,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--postgres-bin", type=Path)
+    parser.add_argument("--full-workflow", action="store_true", help="Exercise parser choice, decomposition, registered evidence and delivery.")
     parser.add_argument("--_serve", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--_worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=0, help=argparse.SUPPRESS)

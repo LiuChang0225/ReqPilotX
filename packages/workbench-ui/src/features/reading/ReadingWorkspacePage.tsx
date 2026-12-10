@@ -298,9 +298,6 @@ function isProviderNotConfigured(cause: unknown): boolean {
   return (
     code.includes("provider_not_configured") ||
     code.includes("reading_ai_not_configured") ||
-    code.includes("reading_codex_auth_required") ||
-    code.includes("reading_codex_not_configured") ||
-    code.includes("reading_codex_model_unavailable") ||
     code === "reading_provider_unavailable"
   );
 }
@@ -2750,7 +2747,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                 {aiReady === false && context ? (
                   <ChatFailureNotice
                     failure={{
-                      message: "Codex Agent is not ready.",
+                      message: "The reading model is not configured.",
                       question: "",
                       sourceRefs: [],
                       providerNotConfigured: true,
@@ -3638,14 +3635,14 @@ function ChatFailureNotice({
       <div>
         <strong>
           {failure.providerNotConfigured
-            ? "Codex Agent 尚未就绪"
+            ? "阅读模型尚未就绪"
             : failure.stopped
               ? "已停止等待"
               : "这次没有回答成功"}
         </strong>
         <p>
           {failure.providerNotConfigured
-            ? "请先完成 Codex 登录并确认目标模型可用；原文浏览、结构地图和笔记不受影响。"
+            ? "请在服务设置中配置阅读供应商和模型。"
             : failure.message}
         </p>
       </div>

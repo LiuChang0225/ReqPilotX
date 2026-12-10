@@ -4,8 +4,6 @@ The tool's filesystem/knowledge generation is selected by the application.
 The existing upstream REST endpoint does not supply this extension by itself.
 """
 from copy import deepcopy
-import json
-from pathlib import Path
 
 class OpenKBOriginalError(ValueError):
     """An explicit original evidence or generation contract failure."""

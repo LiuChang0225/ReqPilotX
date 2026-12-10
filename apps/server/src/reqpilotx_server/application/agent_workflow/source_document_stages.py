@@ -1,6 +1,6 @@
 """Source-bound intermediate results, independent of final graph publication.
 
-The compatibility index contains only the current Map and its matching Items.
+The index contains the current stage artifacts that share a verified lineage.
 Valid out-of-order outputs are retained as immutable stage versions, not failures.
 """
 from contextlib import contextmanager
@@ -15,10 +15,16 @@ from reqpilotx_server.infrastructure.storage_lock import acquire_file_lease
 
 STAGES = {'compile-map': ('MAP', 'document-map.json'),
           'compile-items': ('ITEMS', 'source-requirement-baseline.json'),
-          'compile-images': ('ITEMS', 'source-requirement-baseline.json')}
+          'compile-images': ('ITEMS', 'source-requirement-baseline.json'),
+          'compile-decomposition': ('DECOMPOSITION', 'source-item-decomposition.json'),
+          'compile-assessments': ('ASSESSMENT', 'source-item-assessments.json')}
 _FILENAMES = dict(STAGES.values())
+STAGE_NAMES = tuple(_FILENAMES)
+_REVIEW_STAGES = {'DECOMPOSITION', 'ASSESSMENT'}
+_ATTACHMENTS = {'table_previews': 'table-previews.json', 'review_rows': 'review-rows.json'}
 _POINTER_FIELDS = {'stage', 'artifact_sha256', 'source_sha256', 'count', 'map_sha256',
-                   'stage_version_id', 'current', 'pairing_status', 'retention_reason'}
+                   'stage_version_id', 'current', 'pairing_status', 'retention_reason',
+                   'baseline_sha256', 'decomposition_sha256', 'result_status'}
 
 
 @contextmanager
@@ -36,9 +42,13 @@ def _read_json(path, default):
 
 
 def _version_id(pointer):
-    return core.canonical_json_sha256({key: pointer.get(key) for key in
+    identity = ({key: pointer.get(key) for key in
         ('stage', 'source_sha256', 'artifact_sha256', 'file_sha256')} |
         {'table_previews_sha256': pointer.get('table_previews', {}).get('sha256')})
+    if pointer['stage'] in _REVIEW_STAGES:
+        identity.update({key: pointer.get(key) for key in ('map_sha256', 'baseline_sha256', 'decomposition_sha256')})
+        identity['review_rows_sha256'] = pointer.get('review_rows', {}).get('sha256')
+    return core.canonical_json_sha256(identity)
 
 
 def _paired(mapping, items):
@@ -48,12 +58,35 @@ def _paired(mapping, items):
         and mapping.get('artifact_sha256') == items.get('map_sha256'))
 
 
+def _lineage_gap(pointer, current):
+    stage = pointer['stage']
+    if stage == 'MAP':
+        return None
+    if not current.get('MAP'):
+        return 'MAP_NOT_REGISTERED'
+    if not _paired(current['MAP'], pointer):
+        return 'MAP_MISMATCH'
+    if stage == 'ITEMS':
+        return None
+    items = current.get('ITEMS')
+    if not items:
+        return 'ITEMS_NOT_REGISTERED'
+    if pointer['baseline_sha256'] != items['artifact_sha256']:
+        return 'BASELINE_MISMATCH'
+    if stage == 'ASSESSMENT':
+        decomposition = current.get('DECOMPOSITION')
+        if pointer['decomposition_sha256'] != (decomposition['artifact_sha256'] if decomposition else ''):
+            return 'DECOMPOSITION_MISMATCH' if decomposition else 'DECOMPOSITION_NOT_REGISTERED'
+    return None
+
+
 def _current(raw, source_sha256=None):
-    result = {stage: {'stage': stage, **raw[stage]} for stage in ('MAP', 'ITEMS')
+    result = {stage: {'stage': stage, **raw[stage]} for stage in STAGE_NAMES
         if isinstance(raw.get(stage), dict)
         and (not source_sha256 or raw[stage].get('source_sha256') == source_sha256)}
-    if not _paired(result.get('MAP'), result.get('ITEMS')):
-        result.pop('ITEMS', None)
+    for stage in STAGE_NAMES[1:]:
+        if stage in result and _lineage_gap(result[stage], result):
+            result.pop(stage)
     return result
 
 
@@ -62,17 +95,12 @@ def _status(pointer, current):
     selected = current.get(pointer['stage'])
     is_current = bool(selected and _version_id(selected) == _version_id(pointer))
     if is_current:
-        status = 'PAIRED' if pointer['stage'] == 'ITEMS' else 'MAP_CURRENT'
+        status = 'MAP_CURRENT' if pointer['stage'] == 'MAP' else 'PAIRED'
         reason = None
-    elif pointer['stage'] == 'MAP':
-        status, reason = 'RETAINED', 'SUPERSEDED'
-    elif not current.get('MAP'):
-        status, reason = 'RETAINED', 'MAP_NOT_REGISTERED'
-    elif not _paired(current['MAP'], pointer):
-        status, reason = 'RETAINED', 'MAP_MISMATCH'
     else:
         status = 'RETAINED'
-        reason = 'SUPERSEDED' if current.get('ITEMS') else 'UNSELECTED'
+        reason = _lineage_gap(pointer, current) or (
+            'SUPERSEDED' if selected or pointer['stage'] == 'MAP' else 'UNSELECTED')
     return {**pointer, 'stage_version_id': _version_id(pointer), 'current': is_current,
             'pairing_status': status, 'retention_reason': reason}
 
@@ -85,7 +113,7 @@ def _state(root):
     current = _current(raw, source_sha256)
     entries = {_version_id(p): p for p in history.get('entries', [])}
     # Older indexes have no history. Keep mismatched pointers visible as retained.
-    for stage in ('MAP', 'ITEMS'):
+    for stage in STAGE_NAMES:
         if isinstance(raw.get(stage), dict):
             pointer = {'stage': stage, **raw[stage]}
             entries.setdefault(_version_id(pointer), pointer)
@@ -118,8 +146,112 @@ def _safe_file(workspace, relative):
 
 
 def _validate_raw(stage, raw):
+    if stage in _REVIEW_STAGES:
+        artifact = json.loads(raw)
+        if not isinstance(artifact, dict):
+            raise ValueError('Derived stage artifact must be an object')
+        prefix = Path(_FILENAMES[stage]).stem
+        digest = core.canonical_json_sha256({key: value for key, value in artifact.items()
+                                            if key not in {'artifact_id', 'artifact_sha256'}})
+        if (artifact.get('schema_version') != f'{prefix}/v1' or artifact.get('human_accepted') is not False
+                or artifact.get('artifact_sha256') != digest or artifact.get('artifact_id') != f'{prefix}-{digest[:32]}'):
+            raise ValueError('Derived stage artifact lost its compiled identity')
+        return artifact
     cls = core.DocumentMapArtifactV1 if stage == 'MAP' else core.SourceRequirementBaselineArtifactV1
     return cls.model_validate_json(raw)
+
+
+def _parent_row(parent):
+    return {'source_record_id': parent.source_record_id, 'source_display_id': parent.source_display_id,
+            'requirement_display_id': parent.requirement_display_id, 'label': parent.label,
+            'pages': list(parent.pages), 'ancestor_path': list(parent.ancestor_path)}
+
+
+def _decomposition_rows(artifact, baseline):
+    scope = artifact['review_scope']
+    authorized = set(scope['authorized_source_item_ids'])
+    decided = set(scope['decided_source_item_ids'])
+    rows = []
+    for parent in baseline.records:
+        parent_id = parent.source_record_id
+        if parent_id not in authorized:
+            continue
+        disposition = artifact['dispositions'].get(parent_id, {})
+        children = [{key: child[key] for key in ('singular_requirement_id', 'requirement_display_id',
+                    'text', 'derivation_type', 'group_logic')} | {
+                        'source_excerpts': [{'text': excerpt['text'], 'page': excerpt.get('page')}
+                                            for excerpt in child['source_excerpts']]}
+                    for child in artifact['records'].get(parent_id, [])]
+        rows.append({**_parent_row(parent), 'action': disposition.get('action'),
+                     'reason': disposition.get('reason'), 'scope_reviewed': parent_id in decided, 'children': children})
+    return rows
+
+
+def _assessment_rows(artifact, packet, baseline, decomposition):
+    parents = {parent.source_record_id: parent for parent in baseline.records}
+    by_parent = decomposition.get('records', {})
+    children = {child['singular_requirement_id']: child
+                for siblings in by_parent.values() for child in siblings}
+    ordered_units = [unit_id for parent_id in parents
+                     for unit_id in ([child['singular_requirement_id'] for child in by_parent.get(parent_id, [])] or [parent_id])]
+    unit_order = {unit_id: index for index, unit_id in enumerate(ordered_units)}
+    registry = packet['unit_registry']
+    if registry.keys() - unit_order.keys():
+        raise ValueError('Assessment units leave their retained source scope')
+    rows = []
+    for unit_id in sorted(registry, key=unit_order.__getitem__):
+        parent = parents[registry[unit_id]['source_item_id']]
+        row = _parent_row(parent)
+        if child := children.get(unit_id):
+            if child['source_item_id'] != parent.source_record_id:
+                raise ValueError('Assessment unit changed its parent requirement')
+            pages = sorted({item['page'] for item in child['source_excerpts'] if item.get('page')})
+            row.update(requirement_display_id=child['requirement_display_id'], label=child['text'], pages=pages or row['pages'])
+        elif unit_id != parent.source_record_id:
+            raise ValueError('Assessment unit does not resolve to its retained requirement')
+        record = artifact['records'].get(unit_id)
+        evidence = []
+        if record:
+            for citation in record['evidence']:
+                fact = artifact['evidence_catalog'][citation['fact_id']]
+                location = fact.get('source_ref', {})
+                evidence.append({'fact_id': citation['fact_id'], 'quote': citation['quote'],
+                                 **{key: fact.get(key) for key in ('document_name', 'document_version', 'authority')},
+                                 'page': (location.get('location') or {}).get('page_number') or location.get('page')})
+        rows.append({**row, 'unit_id': unit_id, 'decision': record['decision'] if record else None,
+                     'reason': record['reason'] if record else None,
+                     'clarification_question': record['clarification_question'] if record else None, 'evidence': evidence})
+    return rows
+
+
+def _review_stage_metadata(workspace, path, stage, artifact, arguments):
+    from reqpilotx_server.application.agent_workflow.source_item_analysis import validate_source_item_assessments
+    from reqpilotx_server.application.agent_workflow.source_item_decomposition import validate_source_item_decomposition
+
+    directory = Path(arguments['baseline_dir']) if stage == 'DECOMPOSITION' else path.parent / 'analysis-source'
+    baseline_file = _safe_file(workspace, directory / _FILENAMES['ITEMS'])
+    baseline = core.SourceRequirementBaselineArtifactV1.model_validate_json(baseline_file.read_bytes())
+    if (baseline.source_sha256, baseline.artifact_sha256) != (artifact['source_sha256'], artifact['baseline_sha256']):
+        raise ValueError('Derived stage does not match its exact source baseline')
+    lineage = {'baseline_sha256': baseline.artifact_sha256, 'map_sha256': baseline.document_map_artifact_sha256}
+    tables = json.loads(_safe_file(workspace, directory / 'table-previews.json').read_bytes())
+    if stage == 'DECOMPOSITION':
+        validate_source_item_decomposition(baseline, artifact, table_previews=tables)
+        rows = _decomposition_rows(artifact, baseline)
+    else:
+        packet = json.loads(_safe_file(workspace, path.parent / 'analysis-packet.json').read_bytes())
+        validate_source_item_assessments(packet, artifact)
+        if artifact['packet_sha256'] != packet['packet_sha256']:
+            raise ValueError('Assessment stage does not match its compiled packet')
+        decomposition = {}
+        if artifact['decomposition_sha256']:
+            decomposition = json.loads(_safe_file(workspace, directory / _FILENAMES['DECOMPOSITION']).read_bytes())
+            validate_source_item_decomposition(baseline, decomposition, table_previews=tables)
+            if decomposition['artifact_sha256'] != artifact['decomposition_sha256']:
+                raise ValueError('Assessment stage does not match its compiled decomposition')
+        lineage['decomposition_sha256'] = artifact['decomposition_sha256']
+        rows = _assessment_rows(artifact, packet, baseline, decomposition)
+    return {**lineage, 'count': len(rows), 'result_status': artifact['status']}, json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()
 
 
 def _load_pointer(workspace, pointer):
@@ -127,22 +259,31 @@ def _load_pointer(workspace, pointer):
     if hashlib.sha256(raw).hexdigest() != pointer['file_sha256']:
         raise ValueError('Stage artifact changed after publication')
     parsed = _validate_raw(pointer['stage'], raw)
-    map_sha256 = parsed.artifact_sha256 if pointer['stage'] == 'MAP' else parsed.document_map_artifact_sha256
-    if (parsed.source_sha256, parsed.artifact_sha256, map_sha256) != (
-            pointer['source_sha256'], pointer['artifact_sha256'], pointer['map_sha256']):
-        raise ValueError('Stage pointer does not match its artifact')
-    tables_raw = None
-    if pointer.get('table_previews'):
-        tables = pointer['table_previews']
-        tables_raw = _safe_file(workspace, tables['path']).read_bytes()
-        if hashlib.sha256(tables_raw).hexdigest() != tables['sha256']:
-            raise ValueError('Stage tables changed after publication')
-    return raw, tables_raw
+    if pointer['stage'] in _REVIEW_STAGES:
+        fields = ['source_sha256', 'artifact_sha256', 'baseline_sha256']
+        if pointer['stage'] == 'ASSESSMENT':
+            fields.append('decomposition_sha256')
+        if any(parsed[key] != pointer[key] for key in fields) or not pointer.get('review_rows'):
+            raise ValueError('Stage pointer does not match its compiled review')
+    else:
+        map_sha256 = parsed.artifact_sha256 if pointer['stage'] == 'MAP' else parsed.document_map_artifact_sha256
+        if (parsed.source_sha256, parsed.artifact_sha256, map_sha256) != (
+                pointer['source_sha256'], pointer['artifact_sha256'], pointer['map_sha256']):
+            raise ValueError('Stage pointer does not match its artifact')
+    attachments = {}
+    for name in _ATTACHMENTS:
+        if name in pointer:
+            attachment = pointer[name]
+            data = _safe_file(workspace, attachment['path']).read_bytes()
+            if hashlib.sha256(data).hexdigest() != attachment['sha256']:
+                raise ValueError('Stage attachment changed after publication')
+            attachments[name] = data
+    return raw, attachments
 
 
-def _retain(workspace, pointer, raw, tables_raw):
+def _retain(workspace, pointer, raw, attachments):
     """Atomically keep the exact bytes before selecting a new current stage."""
-    from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import _write_json
+    from reqpilotx_server.adapters.agents.native_task_runtime import _write_json
     version_id = _version_id(pointer)
     store = workspace / '.stage-artifacts'
     store.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -156,15 +297,13 @@ def _retain(workspace, pointer, raw, tables_raw):
     retained.update(stage_version_id=version_id,
         producer_path=pointer.get('producer_path', pointer['path']),
         path=str((target / filename).relative_to(workspace)))
-    if tables_raw is not None:
-        retained['table_previews'] = {'path': str((target / 'table-previews.json').relative_to(workspace)),
-            'sha256': hashlib.sha256(tables_raw).hexdigest()}
+    for name, data in attachments.items():
+        retained[name] = {'path': str((target / _ATTACHMENTS[name]).relative_to(workspace)),
+                          'sha256': hashlib.sha256(data).hexdigest()}
     if not target.exists():
         with TemporaryDirectory(prefix='.pending-', dir=store) as temporary:
             pending = Path(temporary)
-            for name, data in ((filename, raw), ('table-previews.json', tables_raw)):
-                if data is None:
-                    continue
+            for name, data in [(filename, raw), *[(_ATTACHMENTS[key], value) for key, value in attachments.items()]]:
                 with (pending / name).open('xb') as stream:
                     os.chmod(stream.name, 0o600)
                     stream.write(data)
@@ -184,20 +323,28 @@ def publish_stage(task_root, workspace, operation, arguments, source_sha256):
     path = _safe_file(workspace, Path(arguments['output_dir']) / filename)
     raw = path.read_bytes()
     parsed = _validate_raw(stage, raw)
-    if parsed.source_sha256 != source_sha256:
+    artifact_source = parsed['source_sha256'] if stage in _REVIEW_STAGES else parsed.source_sha256
+    if artifact_source != source_sha256:
         raise ValueError('Stage artifact belongs to another original')
-    pointer = {'stage': stage, 'artifact_sha256': parsed.artifact_sha256,
+    pointer = {'stage': stage, 'artifact_sha256': parsed['artifact_sha256'] if stage in _REVIEW_STAGES else parsed.artifact_sha256,
         'source_sha256': source_sha256, 'path': str(path.relative_to(workspace)),
-        'file_sha256': hashlib.sha256(raw).hexdigest(),
-        'count': len(parsed.nodes) if stage == 'MAP' else len(parsed.records),
-        'map_sha256': parsed.artifact_sha256 if stage == 'MAP' else parsed.document_map_artifact_sha256}
-    tables_raw = None
-    if (path.parent / 'table-previews.json').exists():
+        'file_sha256': hashlib.sha256(raw).hexdigest()}
+    attachments = {}
+    if stage in _REVIEW_STAGES:
+        metadata, rows = _review_stage_metadata(workspace, path, stage, parsed, arguments)
+        pointer.update(metadata)
+        pointer['review_rows'] = {'sha256': hashlib.sha256(rows).hexdigest()}
+        attachments['review_rows'] = rows
+    else:
+        pointer.update(count=len(parsed.nodes) if stage == 'MAP' else len(parsed.records),
+                       map_sha256=parsed.artifact_sha256 if stage == 'MAP' else parsed.document_map_artifact_sha256)
+    if stage not in _REVIEW_STAGES and (path.parent / 'table-previews.json').exists():
         tables = _safe_file(workspace, path.parent / 'table-previews.json')
         tables_raw = tables.read_bytes()
+        attachments['table_previews'] = tables_raw
         pointer['table_previews'] = {'path': str(tables.relative_to(workspace)),
             'sha256': hashlib.sha256(tables_raw).hexdigest()}
-    from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import _write_json
+    from reqpilotx_server.adapters.agents.native_task_runtime import _write_json
     root = Path(task_root)
     with _stage_lock(root):
         current, entries, pinned_source = _state(root)
@@ -215,26 +362,25 @@ def publish_stage(task_root, workspace, operation, arguments, source_sha256):
                     pass
             history[_version_id(old)] = old
         current = {key: history.get(_version_id(value), value) for key, value in current.items()}
-        pointer = _retain(workspace, pointer, raw, tables_raw)
+        pointer = _retain(workspace, pointer, raw, attachments)
         history[_version_id(pointer)] = pointer
-        if stage == 'MAP':
-            current['MAP'] = pointer
-            if not _paired(pointer, current.get('ITEMS')):
-                current.pop('ITEMS', None)
-                candidates = [p for p in history.values() if p['stage'] == 'ITEMS' and _paired(pointer, p)]
-                # Multiple matching candidates require an explicit Items publish;
-                # neither filesystem mtime nor an arbitrary hash picks a winner.
-                if len(candidates) == 1:
-                    try:
-                        _load_pointer(workspace, candidates[0])
-                    except (ValueError, OSError, KeyError):
-                        pass
-                    else:
-                        current['ITEMS'] = candidates[0]
-        elif _paired(current.get('MAP'), pointer):
-            current['ITEMS'] = pointer
+        if not _lineage_gap(pointer, current):
+            current[stage] = pointer
+            current = _current(current, source_sha256)
+            for dependent in STAGE_NAMES[STAGE_NAMES.index(stage)+1:]:
+                if dependent in current:
+                    continue
+                candidates = [p for p in history.values() if p['stage'] == dependent and not _lineage_gap(p, current)]
+                # A single paired artifact can be restored. Multiple candidates
+                # need an explicit publish rather than a clock or hash ordering.
+                if len(candidates) != 1:
+                    continue
+                try:
+                    _load_pointer(workspace, candidates[0])
+                except (ValueError, OSError, KeyError):
+                    continue
+                current[dependent] = candidates[0]
         _write_json(root / 'stage-history.json', {'source_sha256': source_sha256, 'entries': list(history.values())})
-        # The old two-key file remains compatible with evaluators and maintenance.
         _write_json(root / 'stage-results.json', current)
         return _status(pointer, current)
 
@@ -257,12 +403,16 @@ def read_stage(root, stage, *, artifact_sha256=None, stage_version_id=None):
     if pointer is None:
         raise ValueError('This stage has no matching current artifact; retained versions may be available')
     workspace = (Path(root) / 'workspace').resolve(strict=True)
-    raw, tables_raw = _load_pointer(workspace, pointer)
-    if pointer['current'] and stage == 'ITEMS':
-        _load_pointer(workspace, current['MAP'])
+    raw, attachments = _load_pointer(workspace, pointer)
+    if pointer['current']:
+        for dependency in STAGE_NAMES[:STAGE_NAMES.index(stage)]:
+            if dependency in current:
+                _load_pointer(workspace, current[dependency])
+    if stage in _REVIEW_STAGES:
+        return pointer, {'rows': json.loads(attachments['review_rows'])}
     artifact = json.loads(raw)
-    if stage == 'ITEMS' and tables_raw is not None:
-        previews = json.loads(tables_raw)
+    if stage == 'ITEMS' and 'table_previews' in attachments:
+        previews = json.loads(attachments['table_previews'])
         for record in artifact['records']:
             if record.get('table_fragments'):
                 wanted = {i for part in record['table_fragments'] for i in part['cell_ids']}
@@ -272,6 +422,11 @@ def read_stage(root, stage, *, artifact_sha256=None, stage_version_id=None):
                          for cell in fragment['cells'] if cell['cell_id'] in wanted]
                 record['source_text'] = '\n'.join(cell['text'] for cell in cells)
     return pointer, artifact
+
+
+def stage_rows(stage, artifact):
+    key = {'MAP': 'nodes', 'ITEMS': 'records'}.get(stage, 'rows')
+    return artifact[key]
 
 
 def analysis_policy(catalog, mode='AUTO'):

@@ -50,17 +50,20 @@ def export_registered_knowledge(catalog: dict, output_dir: Path) -> None:
 
 
 def export_current_review_input(project_id: str, document_id: str, output_dir: Path,
-                                *, expected_baseline_sha256: str) -> dict:
+                                *, expected_baseline_sha256: str, native_publication=None,
+                                full_workflow: bool = False) -> dict:
     from reqpilotx_server.application.agent_workflow.source_item_agent_jobs import _source_context, _container, _read_private
     from reqpilotx_server.application.agent_workflow.source_item_delivery_bridge import _reasoning
     from reqpilotx_server.application.agent_workflow.source_requirement_baseline import build_source_item_text_scope_request
+    from reqpilotx_server.application.agent_workflow.source_document_stages import analysis_policy
     from reqpilotx_server.application.knowledge_facts import build_project_knowledge_catalog
 
     _, seed, _, _ = _source_context(project_id, document_id, ())
     ids = tuple(record.source_record_id for record in seed['baseline'].records)
     _, bundle, source_path, tables = _source_context(project_id, document_id, ids)
     baseline, document_map = bundle['baseline'], bundle['document_map']
-    if baseline.artifact_sha256 != expected_baseline_sha256:
+    if (baseline.artifact_sha256 != expected_baseline_sha256
+            or (bundle.get('native_publication') or {}).get('graph_pointer') != (native_publication or {}).get('graph_pointer')):
         raise ValueError('The application baseline changed before review export')
     source_bytes = source_path.read_bytes()
     if hashlib.sha256(source_bytes).hexdigest() != baseline.source_sha256:
@@ -77,15 +80,20 @@ def export_current_review_input(project_id: str, document_id: str, output_dir: P
     if reasoning.get('decomposition'):
         values['source-item-decomposition.json'] = reasoning['decomposition']
     catalog = build_project_knowledge_catalog(project_id)
-    if reasoning.get('assessments'):
+    if reasoning.get('assessments') and reasoning.get('analysis_job_id'):
         job = _container().jobs.get(reasoning['analysis_job_id'])
+        if job is None:
+            raise ValueError('The saved assessment lost its source job')
         pointer = job.result['analysis_input_artifact'] if job.kind in {'agent.source-item.loop', 'agent.source-item.extract-loop'} else job.payload['input_artifact']
         inputs = _read_private(_container(), pointer, project_id=project_id,
                               document_id=document_id, namespace=job.payload.get('operation_namespace', 'working'))
-        values['source-item-assessments.json'] = reasoning['assessments']
-        values['analysis-packet.json'] = inputs['packet']
-        catalog = inputs['knowledge_catalog']
+        if not full_workflow or inputs['knowledge_catalog']['catalog_sha256'] == catalog['catalog_sha256']:
+            values['source-item-assessments.json'] = reasoning['assessments']
+            values['analysis-packet.json'] = inputs['packet']
+            catalog = inputs['knowledge_catalog']
     values['knowledge-catalog.json'] = catalog
+    if full_workflow:
+        values['analysis-policy.json'] = {'source_sha256': baseline.source_sha256, **analysis_policy(catalog)}
     # A reading workspace includes every original node, table and image; a
     # selected feedback scope never becomes the Agent's evidence-access limit.
     values['scope-requests.json'] = {
@@ -94,8 +102,9 @@ def export_current_review_input(project_id: str, document_id: str, output_dir: P
         'table_requests': [],
         'table_request_state': 'READ_FULL_TABLE_PREVIEWS; boundary revision uses the original current Map',
     }
-    current = _source_context(project_id, document_id, ())[1]['baseline']
-    if current.artifact_sha256 != baseline.artifact_sha256:
+    current = _source_context(project_id, document_id, ())[1]
+    if (current['baseline'].artifact_sha256 != baseline.artifact_sha256
+            or (current.get('native_publication') or {}).get('graph_pointer') != (native_publication or {}).get('graph_pointer')):
         raise ValueError('Application baseline changed while exporting the review workspace')
     output_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
     for name, value in values.items():
@@ -109,6 +118,7 @@ def export_current_review_input(project_id: str, document_id: str, output_dir: P
         'document_map_sha256': document_map.artifact_sha256, 'baseline_sha256': baseline.artifact_sha256,
         'baseline_revision': baseline.revision, 'source_item_count': len(baseline.records),
         'source_path': str(target), 'baseline_dir': str(output_dir),
+        **({'analysis_policy': values['analysis-policy.json'], 'knowledge_catalog_sha256': catalog['catalog_sha256']} if full_workflow else {}),
         'files': {str(path.relative_to(output_dir)): hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in output_dir.rglob('*') if path.is_file()},
         'human_acceptance': 'NOT_CLAIMED', 'application_write': False}

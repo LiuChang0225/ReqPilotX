@@ -12,15 +12,20 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import httpx
-from openai import AzureOpenAI, OpenAI
+from langsmith import tracing_context
+from langsmith.utils import tracing_is_enabled
+from openai import APIConnectionError, APIStatusError, AzureOpenAI, OpenAI
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from app.adapters.agents.codex_app_server.native_loop_driver import NativeLoopToolSpec, _digest
+from reqpilotx_server.adapters.agents.native_task_runtime import NativeLoopToolSpec, _digest
+from reqpilotx_server.ports.job_queue import NonRetryableJobError
 from reqpilotx_server.adapters.agents.provider_tool_loop import (
     ADAPTER_ID, TRANSPORT_KIND, ProviderToolLoopDriver, ProviderToolLoopError,
     build_provider_tool_loop_driver, _write_json,
 )
+from reqpilotx_server.adapters.agents.provider_json_stage import ProviderJsonStage, SourceBoundImage
+from reqpilotx_server.adapters.models.reading_json_chat import load_reading_ai_config
 from app.infrastructure.runtime_settings import (
     AgentProvider, AgentRuntimeBackend, RuntimeSettings, RuntimeConfigurationError,
 )
@@ -58,7 +63,7 @@ class FakeCompletions:
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
-        return response
+        return {"model": kwargs["model"], **response}
 
 
 def tool_choice(call_id="call-1", name="reqpilot_read", arguments='{"path":"source"}'):
@@ -103,8 +108,61 @@ class ProviderToolLoopTests(TestCase):
             **kwargs)
         return result, fake, host, driver, skill
 
+    def test_provider_json_stage_validates_output_and_bound_images(self):
+        settings = RuntimeSettings.from_environment(environment={
+            "REQPILOT_ENV": "test", "REQPILOT_AGENT_RUNTIME": "provider-tool-loop",
+            "REQPILOT_AGENT_PROVIDER": "azure", "REQPILOT_AGENT_CUSTOMER_DATA_ENABLED": "1",
+        })
+        model = FakeCompletions([final_choice('{"result":"reviewed"}')])
+        with (
+            TemporaryDirectory() as directory,
+            patch("reqpilotx_server.adapters.agents.provider_tool_loop._configuration",
+                  return_value=("azure", "synthetic-model", model.client)),
+            patch("reqpilotx_server.adapters.agents.provider_json_stage._configuration",
+                  return_value=("azure", "synthetic-model", model.client)),
+        ):
+            root = Path(directory)
+            image = root / "page.png"
+            data = b"\x89PNG\r\n\x1a\nfixture"
+            image.write_bytes(data)
+            driver = ProviderJsonStage(settings)
+            arguments = {
+                "packet": {"source": "invented"},
+                "output_schema": {"type": "object", "properties": {"result": {"type": "string"}},
+                                  "required": ["result"], "additionalProperties": False},
+                "skill_name": "reqpilotx-source-scope", "skill_markdown": "Check original facts.",
+                "task_directive": "Return an exact source assessment.", "authorized_image_roots": (root,),
+            }
+            bound = SourceBoundImage(image, hashlib.sha256(data).hexdigest(), "a" * 64, "p1")
+            with self.assertRaisesRegex(ValueError, "digest"):
+                driver.complete(**arguments, image_inputs=(SourceBoundImage(image, "b" * 64, "a" * 64, "p1"),))
+            self.assertEqual(model.calls, [])
+            result = driver.complete(**arguments, image_inputs=(bound,))
+        self.assertEqual(result.candidate, {"result": "reviewed"})
+        self.assertEqual(result.receipt["orchestration_engine"], "langgraph")
+        self.assertNotIn("tools", model.calls[0])
+        self.assertEqual(model.calls[0]["messages"][-1]["content"][-1]["type"], "image_url")
+
+    def test_graph_nodes_disable_ambient_tracing_for_model_and_tool(self):
+        tracing = []
+
+        class RecordingHost(ToolHost):
+            def invoke(self, name, args):
+                tracing.append(tracing_is_enabled())
+                return super().invoke(name, args)
+
+        with TemporaryDirectory() as directory, tracing_context(enabled="local"):
+            result, *_ = self._run(
+                Path(directory), "azure", [tool_choice(), final_choice()],
+                host=RecordingHost(), on_call=lambda: tracing.append(tracing_is_enabled()),
+            )
+
+        self.assertEqual(result.status, "COMPLETED")
+        self.assertEqual(result.receipt["orchestration_engine"], "langgraph")
+        self.assertEqual(tracing, [False, False, False])
+
     def test_both_providers_share_persistent_tool_contract(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), TemporaryDirectory() as directory:
                 root = Path(directory)
                 result, fake, host, driver, skill = self._run(
@@ -139,7 +197,7 @@ class ProviderToolLoopTests(TestCase):
             root = Path(directory)
             controls = {"cancel": False}
             result, fake, host, driver, skill = self._run(
-                root, "aliyun", [tool_choice()],
+                root, "opencode-go", [tool_choice()],
                 cancellation_requested=lambda: controls["cancel"],
                 on_call=lambda: controls.update(cancel=True))
             self.assertEqual(result.status, "INTERRUPTED")
@@ -181,7 +239,7 @@ class ProviderToolLoopTests(TestCase):
             self.assertEqual(model.calls, [])
 
     def test_cancel_before_first_request_never_creates_client(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), TemporaryDirectory() as directory:
                 result, model, host, _, _ = self._run(
                     Path(directory), provider, [final_choice()], cancellation_requested=lambda: True)
@@ -193,7 +251,7 @@ class ProviderToolLoopTests(TestCase):
                 self.assertEqual(host.invocations, [])
 
     def test_cancel_during_response_retains_safe_resume_without_completion(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for response in (final_choice(), tool_choice()):
                 with self.subTest(provider=provider, response=response), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -204,7 +262,9 @@ class ProviderToolLoopTests(TestCase):
                     self.assertEqual(result.status, "INTERRUPTED")
                     self.assertIsNone(result.final_message)
                     self.assertEqual(len(model.calls), 1)
-                    self.assertEqual(model.options, [{"max_retries": 0}])
+                    self.assertEqual(model.options[0], {"max_retries": 0})
+                    if provider == "opencode-go":
+                        self.assertTrue(model.options[1]["default_headers"]["x-opencode-session"].startswith("provider-"))
                     self.assertEqual(host.invocations, [])
                     with self.assertRaises(ValueError):
                         _completed_provider_result(root / "runtime")
@@ -218,7 +278,7 @@ class ProviderToolLoopTests(TestCase):
                     self.assertEqual(len(host.invocations), 1 if response == tool_choice() else 0)
 
     def test_deadline_during_response_never_completes_or_invokes_tools(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for response in (final_choice(), tool_choice()):
                 with self.subTest(provider=provider, response=response), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -238,7 +298,7 @@ class ProviderToolLoopTests(TestCase):
                         _completed_provider_result(root / "runtime")
 
     def test_timed_out_terminal_response_requires_fresh_completion_on_resume(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), TemporaryDirectory() as directory:
                 root = Path(directory)
                 clock = {"now": 0.0}
@@ -259,7 +319,7 @@ class ProviderToolLoopTests(TestCase):
                 self.assertEqual(host.invocations, [])
 
     def test_saved_terminal_response_obeys_cancel_and_deadline_on_resume(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for control in ("cancel", "deadline"):
                 with self.subTest(provider=provider, control=control), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -292,7 +352,7 @@ class ProviderToolLoopTests(TestCase):
                         _completed_provider_result(root / "runtime")
 
     def test_control_between_tools_preserves_returned_call_and_stops_batch(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for control in ("cancel", "deadline"):
                 with self.subTest(provider=provider, control=control), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -331,7 +391,7 @@ class ProviderToolLoopTests(TestCase):
                         ("reqpilot_read", {"path": "source"}), ("reqpilot_read", {"path": "adjacent"})])
 
     def test_deadline_expiring_during_client_setup_blocks_request(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), TemporaryDirectory() as directory:
                 root = Path(directory)
                 controls = {"cancel": False, "now": 0.0}
@@ -356,7 +416,7 @@ class ProviderToolLoopTests(TestCase):
                 self.assertEqual(model.calls, [])
 
     def test_transport_error_after_control_uses_control_terminal_status(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for control in ("cancel", "deadline"):
                 with self.subTest(provider=provider, control=control), TemporaryDirectory() as directory:
                     controls = {"cancel": False, "now": 0.0}
@@ -377,7 +437,7 @@ class ProviderToolLoopTests(TestCase):
                     self.assertEqual(host.invocations, [])
 
     def test_host_exception_is_unknown_and_cannot_replay_under_new_call_id(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), TemporaryDirectory() as directory:
                 root = Path(directory)
                 host = ToolHost()
@@ -405,8 +465,20 @@ class ProviderToolLoopTests(TestCase):
                 self.assertEqual(model.calls, [])
                 self.assertEqual(model.options, [])
 
+    def test_go_reports_known_operation_without_exposing_tool_arguments(self):
+        events = []
+        with TemporaryDirectory() as directory:
+            self._run(Path(directory), "opencode-go", [
+                tool_choice(name="reqpilot_run", arguments='{"operation":"compile-items","arguments":{"text":"private"}}'),
+                final_choice(),
+            ], event_sink=events.append)
+        event, = [value for value in events if value["type"] == "tool_started"]
+        self.assertEqual(event["operation"], "compile-items")
+        self.assertNotIn("arguments", event)
+        self.assertNotIn("private", json.dumps(event))
+
     def test_tool_started_callback_control_stops_before_host_invocation(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for control in ("cancel", "deadline"):
                 with self.subTest(provider=provider, control=control), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -435,7 +507,7 @@ class ProviderToolLoopTests(TestCase):
                     self.assertEqual(len(host.invocations), 1)
 
     def test_unsealed_returned_mutation_stays_unknown_even_after_control(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for control in ("cancel", "deadline"):
                 with self.subTest(provider=provider, control=control), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -478,7 +550,7 @@ class ProviderToolLoopTests(TestCase):
                     self.assertEqual(model.calls, [])
 
     def test_control_in_last_tool_step_takes_precedence_over_step_limit(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for control in ("cancel", "deadline"):
                 with self.subTest(provider=provider, control=control), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -516,7 +588,7 @@ class ProviderToolLoopTests(TestCase):
                     self.assertEqual(len(model.calls), 1)
 
     def test_failed_control_read_is_redacted_unknown_at_request_and_final_sealing(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for boundary in ("initial", "final", "transport_error"):
                 with self.subTest(provider=provider, boundary=boundary), TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -555,7 +627,7 @@ class ProviderToolLoopTests(TestCase):
                         _completed_provider_result(root / "runtime")
 
     def test_known_tool_failures_keep_normal_response_contract(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             for failure in ("schema", "host_response"):
                 with self.subTest(provider=provider, failure=failure), TemporaryDirectory() as directory:
                     host = ToolHost()
@@ -576,7 +648,7 @@ class ProviderToolLoopTests(TestCase):
                     self.assertFalse(tool_result["success"])
 
     def test_last_completion_boundary_rechecks_control(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), TemporaryDirectory() as directory:
                 root = Path(directory)
                 controls = {"cancel": False}
@@ -595,7 +667,7 @@ class ProviderToolLoopTests(TestCase):
                     _completed_provider_result(root / "runtime")
 
     def test_real_sdk_disables_retries_bounds_timeout_and_keeps_shared_client_open(self):
-        for provider in ("azure", "aliyun"):
+        for provider in ("azure", "opencode-go"):
             with self.subTest(provider=provider), TemporaryDirectory() as directory:
                 root = Path(directory)
                 requests = []
@@ -645,11 +717,176 @@ class ProviderToolLoopTests(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             result, model, host, _, _ = self._run(
-                root, "aliyun", [tool_choice(), final_choice()], ToolHost(image=True))
+                root, "opencode-go", [tool_choice(), final_choice()], ToolHost(image=True))
             self.assertEqual(result.status, "COMPLETED")
             messages = model.calls[1]["messages"]
             self.assertEqual(messages[-2]["role"], "tool")
             self.assertEqual(messages[-1]["content"][1]["type"], "image_url")
+
+    def test_transient_gateway_retries_model_without_replaying_a_saved_tool(self):
+        with TemporaryDirectory() as directory:
+            url = httpx.Request("POST", "https://synthetic.invalid")
+            failure = APIStatusError("private provider response", response=httpx.Response(504, request=url), body=None)
+            result, model, host, _, _ = self._run(Path(directory), "opencode-go", [tool_choice(), failure, final_choice()])
+            self.assertEqual(result.status, "COMPLETED")
+            self.assertEqual(len(model.calls), 3)
+            self.assertEqual(model.calls[1]["messages"], model.calls[2]["messages"])
+            self.assertEqual(len(host.invocations), 1)
+            self.assertEqual(result.receipt["model_request_failures"], [
+                {"type": "APIStatusError", "http_status": 504, "retried": True},
+            ])
+
+    def test_old_page_images_stay_in_receipts_but_are_not_resent_on_every_request(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, fake, _, _, _ = self._run(
+                root, "opencode-go",
+                [tool_choice(call_id="page-1"), tool_choice(call_id="page-2"),
+                 tool_choice(call_id="page-3"), final_choice()],
+                host=ToolHost(image=True),
+            )
+            stored = json.loads((root / "runtime/run-state.json").read_bytes())
+            def image_count(messages):
+                return sum(part.get("type") == "image_url" for message in messages
+                           if isinstance(message["content"], list) for part in message["content"])
+            self.assertEqual(image_count(stored["messages"]), 3)
+            self.assertEqual(image_count(fake.calls[-1]["messages"]), 2)
+            self.assertEqual(len(list((root / "runtime/calls").glob("*.json"))), 3)
+
+    def test_recovering_model_context_retains_history_and_uses_saved_artifacts(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            skill = root / "SKILL.md"
+            skill.write_text("Synthetic extraction skill")
+            request = httpx.Request("POST", "https://synthetic.invalid")
+            timeout = APIStatusError("Provider timeout", response=httpx.Response(408, request=request), body=None)
+            fake = FakeCompletions([tool_choice(), APIConnectionError(request=request), timeout, final_choice()])
+            driver = ProviderToolLoopDriver("opencode-go", "synthetic-model", fake.client)
+            host = ToolHost()
+            arguments = dict(session_dir=root / "runtime", goal="Read source after audit", skill_paths={"reqpilot": skill},
+                             tool_host=host, binding={"task_id": "synthetic-task"}, recover_from_artifacts=True)
+            with self.assertRaises(ProviderToolLoopError):
+                driver.run(**arguments)
+            result = driver.run(**arguments)
+            self.assertTrue(result.receipt["provider_context_recovered"])
+            self.assertEqual(result.receipt["model_request_count"], 1)
+            self.assertEqual([item["role"] for item in fake.calls[-1]["messages"]], ["system", "user"])
+            stored = json.loads((root / "runtime/run-state.json").read_bytes())
+            self.assertIn("tool", [item["role"] for item in stored["messages"]])
+            self.assertEqual(len(host.invocations), 1)
+
+    def test_switch_to_go_uses_a_fresh_thread_without_replaying_bailian_conversation(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, fake, host, driver, skill = self._run(
+                root, "opencode-go", [tool_choice(), final_choice("historical")])
+            state_path = root / "runtime/run-state.json"
+            old = json.loads(state_path.read_bytes())
+            old["identity"].update(provider="aliyun", model_id="qwen4-max")
+            _write_json(state_path, old)
+            fake.responses.append(final_choice("continued"))
+            result = driver.run(session_dir=root / "runtime", goal="Continue the audited SourceIR",
+                skill_paths={"reqpilot": skill}, tool_host=host,
+                binding={"task_id": "synthetic-task", "source_sha256": "a" * 64}, recover_from_artifacts=True)
+            archive, = (root / "runtime/provider-history").glob("*.json")
+            self.assertEqual(json.loads(archive.read_bytes()), old)
+            self.assertEqual(result.receipt["previous_provider"], "aliyun")
+            self.assertNotEqual(result.receipt["thread_id"], first.receipt["thread_id"])
+            self.assertEqual([item["role"] for item in fake.calls[-1]["messages"]], ["system", "user"])
+            self.assertEqual(len(host.invocations), 1)
+
+    def test_stage_continuation_reuses_thread_but_loads_context_from_saved_artifacts(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, fake, host, driver, skill = self._run(root, "opencode-go", [tool_choice(), final_choice("Map saved")])
+            state_path = root / "runtime/run-state.json"
+            previous = json.loads(state_path.read_bytes())
+            fake.responses.append(final_choice("Items saved"))
+            result = driver.run(session_dir=root / "runtime", goal="Continue from the exact saved Map",
+                skill_paths={"reqpilot": skill}, tool_host=host,
+                binding={"task_id": "synthetic-task", "source_sha256": "a" * 64}, continue_from_saved_stage=True)
+            self.assertTrue(result.receipt["provider_context_from_saved_stage"])
+            self.assertEqual(result.receipt["thread_id"], previous["thread_id"])
+            self.assertEqual([item["role"] for item in fake.calls[-1]["messages"]], ["system", "user"])
+            self.assertIn("Map saved", json.loads(state_path.read_bytes())["messages"][-3]["content"])
+            self.assertEqual(len(host.invocations), 1)
+
+    def test_stage_continuation_closes_pending_tool_before_resetting_context(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            interrupted = []
+
+            def stop_before_tool(event):
+                if event["type"] == "tool_started":
+                    interrupted.append(event)
+
+            previous, fake, host, driver, skill = self._run(
+                root, "opencode-go", [tool_choice()], event_sink=stop_before_tool,
+                cancellation_requested=lambda: bool(interrupted),
+            )
+            self.assertEqual(previous.status, "INTERRUPTED")
+            self.assertEqual(host.invocations, [])
+
+            runtime = root / "runtime"
+            fake.responses.append(final_choice())
+            result = driver.run(session_dir=runtime, goal="Read synthetic source",
+                skill_paths={"reqpilot": skill}, tool_host=host,
+                binding={"task_id": "synthetic-task", "source_sha256": "a" * 64},
+                continue_from_saved_stage=True)
+
+            self.assertEqual(result.status, "COMPLETED")
+            self.assertTrue(result.receipt["provider_context_from_saved_stage"])
+            self.assertEqual([item["role"] for item in fake.calls[-1]["messages"]], ["system", "user"])
+            self.assertEqual(host.invocations, [("reqpilot_read", {"path": "source"})])
+            state = json.loads((runtime / "run-state.json").read_bytes())
+            self.assertTrue(any(item["role"] == "tool" for item in state["messages"]))
+            self.assertEqual(len(list((runtime / "calls").glob("*.json"))), 1)
+
+    def test_host_checkpoint_yields_after_tool_receipt_and_resumes_with_fresh_context(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            host = ToolHost()
+            checkpoint, fake, _, driver, skill = self._run(
+                root, "opencode-go", [tool_choice()], host,
+                checkpoint_requested=lambda: bool(host.invocations),
+            )
+            self.assertEqual(checkpoint.status, "CHECKPOINT")
+            self.assertIsNone(checkpoint.final_message)
+            self.assertEqual(len(fake.calls), 1)
+            self.assertEqual(len(list((root / "runtime/calls").glob("*.json"))), 1)
+            fake.responses.append(final_choice())
+            resumed = driver.run(session_dir=root / "runtime", goal="Read synthetic source",
+                skill_paths={"reqpilot": skill}, tool_host=host,
+                binding={"task_id": "synthetic-task", "source_sha256": "a" * 64},
+                continue_from_saved_stage=True)
+            self.assertEqual(resumed.status, "COMPLETED")
+            self.assertEqual([item["role"] for item in fake.calls[-1]["messages"]], ["system", "user"])
+            self.assertEqual(len(host.invocations), 1)
+
+    def test_authorized_capability_upgrade_keeps_thread_and_archives_old_context(self):
+        from reqpilotx_server.adapters.agents.provider_tool_loop import verified_provider_terminal_state
+        from reqpilotx_server.adapters.agents.native_task_runtime import _digest
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, fake, host, driver, skill = self._run(root, "opencode-go", [tool_choice(), final_choice("Map saved")])
+            runtime = root / "runtime"
+            previous = json.loads((runtime / "run-state.json").read_bytes())
+            self.assertTrue(verified_provider_terminal_state(runtime, previous))
+            self.assertFalse(verified_provider_terminal_state(runtime, {**previous, "final_message": "changed"}))
+            skill.write_text("Use exact source selectors.")
+            fake.responses.append(final_choice("Items saved"))
+            result = driver.run(session_dir=runtime, goal="Continue the saved Map",
+                skill_paths={"reqpilot": skill}, tool_host=host,
+                binding={"task_id": "synthetic-task", "source_sha256": "a" * 64},
+                capability_epoch={"epoch_id": "cap-test", "previous_identity_sha256": _digest(previous["identity"])})
+            archive, = (runtime / "capability-history").glob("*.json")
+            self.assertEqual(json.loads(archive.read_bytes()), previous)
+            self.assertEqual(result.receipt["thread_id"], previous["thread_id"])
+            self.assertEqual(result.receipt["capability_epoch_id"], "cap-test")
+            self.assertEqual([item["role"] for item in fake.calls[-1]["messages"]], ["system", "user"])
+            self.assertIn("exact source selectors", fake.calls[-1]["messages"][0]["content"])
+            self.assertEqual(len(host.invocations), 1)
 
     def test_parallel_model_tool_calls_are_serialized_before_image_context(self):
         with TemporaryDirectory() as directory:
@@ -659,7 +896,7 @@ class ProviderToolLoopTests(TestCase):
                 "id": "call-2", "type": "function", "function": {
                     "name": "reqpilot_read", "arguments": '{"path":"adjacent"}'}})
             result, model, host, _, _ = self._run(
-                root, "aliyun", [{"choices": [first]}, final_choice()], ToolHost(image=True))
+                root, "opencode-go", [{"choices": [first]}, final_choice()], ToolHost(image=True))
             self.assertEqual(result.status, "COMPLETED")
             self.assertEqual(len(host.invocations), 2)
             self.assertEqual([row["role"] for row in model.calls[1]["messages"][-4:]],
@@ -682,7 +919,7 @@ class ProviderToolLoopTests(TestCase):
             model = FakeCompletions([
                 tool_choice(arguments='{"path":"source.pdf","page":1}'), final_choice(),
             ])
-            driver = ProviderToolLoopDriver("aliyun", "synthetic-model", model.client)
+            driver = ProviderToolLoopDriver("opencode-go", "synthetic-model", model.client)
             result = driver.run(session_dir=root / "runtime", goal="Read synthetic page",
                 skill_paths={"reqpilot": plugin / "skills/reqpilot/SKILL.md"},
                 tool_host=host, binding={"task_id": "synthetic-task",
@@ -698,22 +935,33 @@ class ProviderToolLoopTests(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             env = {"REQPILOT_ENV": "test", "REQPILOT_AGENT_RUNTIME": "provider-tool-loop",
-                   "REQPILOT_AGENT_PROVIDER": "aliyun", "REQPILOT_OBJECT_ROOT": str(root)}
+                   "REQPILOT_AGENT_PROVIDER": "opencode-go", "REQPILOT_OBJECT_ROOT": str(root)}
             settings = RuntimeSettings.from_environment(environment=env, prototype_dir=root)
             self.assertEqual(settings.agent_runtime_backend, AgentRuntimeBackend.PROVIDER_TOOL_LOOP)
-            self.assertEqual(settings.agent_provider, AgentProvider.ALIYUN)
-            self.assertIsNone(settings.codex_bin)
+            self.assertEqual(settings.agent_provider, AgentProvider.OPENCODE_GO)
             self.assertEqual(settings.agent_model_id, "")
             with self.assertRaises(RuntimeConfigurationError):
                 RuntimeSettings.from_environment(environment={**env, "REQPILOT_AGENT_PROVIDER": ""}, prototype_dir=root)
+
+    def test_local_provider_selects_graph_without_changing_reading_model(self):
+        env = {"REQPILOT_ENV": "local", "REQPILOT_AGENT_PROVIDER": "opencode-go",
+               "REQPILOT_AGENT_MODEL_ID": "deepseek-v4.1-flash"}
+        settings = RuntimeSettings.from_environment(environment=env)
+        self.assertIs(settings.agent_runtime_backend, AgentRuntimeBackend.PROVIDER_TOOL_LOOP)
+        self.assertEqual(settings.agent_model_id, "deepseek-v4.1-flash")
+        self.assertEqual(load_reading_ai_config(environment={
+            **env, "REQPILOT_READING_AI_PROVIDER": "azure", "REQPILOT_READING_MODEL_ID": "reading-model",
+        }, config_values={}).model_name, "reading-model")
+        disabled = RuntimeSettings.from_environment(environment={**env, "REQPILOT_AGENT_RUNTIME": "none"})
+        self.assertIs(disabled.agent_runtime_backend, AgentRuntimeBackend.NONE)
 
     def test_web_source_document_job_selects_provider_driver(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             settings = SimpleNamespace(agent_runtime_backend=AgentRuntimeBackend.PROVIDER_TOOL_LOOP,
-                                       agent_model_id="", agent_provider=AgentProvider.ALIYUN)
+                                       agent_model_id="", agent_provider=AgentProvider.OPENCODE_GO)
             container = SimpleNamespace(settings=settings)
-            meta = {"latest_job_id": "job", "task_id": "task", "project_id": "p",
+            meta = {"runtime_kind": TRANSPORT_KIND, "latest_job_id": "job", "task_id": "task", "project_id": "p",
                     "document_id": "d", "source_sha256": "a" * 64, "request": {}}
             job = SimpleNamespace(job_id="job", aggregate_id="d", payload={
                 "project_id": "p", "task_id": "task", "application_entrypoint": document_jobs.ENTRYPOINT,
@@ -727,17 +975,58 @@ class ProviderToolLoopTests(TestCase):
                     goal="Read original", origin="USER_REQUEST", require_map_confirmation=False)
                 factory.return_value.run.return_value = SimpleNamespace(status="COMPLETED", receipt={}, final_message="Ready")
                 result = document_jobs.run_durable_source_document_loop(job, Mock())
+                factory.return_value.run.return_value = SimpleNamespace(status="FAILED",
+                    receipt={"reason_code": "PROVIDER_LOOP_STEP_LIMIT"}, final_message=None)
+                with self.assertRaises(NonRetryableJobError) as failure:
+                    document_jobs.run_durable_source_document_loop(job, Mock())
+                self.assertEqual(failure.exception.error_code, "PROVIDER_LOOP_STEP_LIMIT")
             self.assertTrue(factory.called)
             self.assertEqual(result["status"], "NEEDS_CONTINUATION")
             self.assertFalse(result["application_saved"])
+
+    def test_whole_source_job_reconnects_and_rotates_a_progressing_checkpoint(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            container = SimpleNamespace(settings=SimpleNamespace(agent_provider=AgentProvider.OPENCODE_GO))
+            meta = {"runtime_kind": TRANSPORT_KIND, "latest_job_id": "job", "task_id": "task",
+                    "project_id": "p", "document_id": "d", "source_sha256": "a" * 64, "request": {"full_workflow": True}}
+            job = SimpleNamespace(job_id="job", aggregate_id="d", payload={
+                "project_id": "p", "task_id": "task", "application_entrypoint": document_jobs.ENTRYPOINT,
+                "phase": "INITIAL_SOURCE", "goal": "Read original", "origin": "USER_REQUEST"})
+            context = Mock()
+            context.cancellation_requested.return_value = False
+            lost = ProviderToolLoopError("PROVIDER_LOOP_APICONNECTIONERROR")
+            lost.runtime_receipt = {"reason_code": "PROVIDER_LOOP_APICONNECTIONERROR"}
+            capped = SimpleNamespace(status="FAILED", receipt={"reason_code": "PROVIDER_LOOP_STEP_LIMIT"}, final_message=None)
+            completed = SimpleNamespace(status="COMPLETED", receipt={}, final_message="Saved")
+            with (
+                patch.object(document_jobs, "_raw_existing", return_value=(container, root, meta)),
+                patch("app.application.agent_workflow.native_loop_capabilities.native_loop_plugin_for_job",
+                      return_value=root / "plugin"),
+                patch.object(document_jobs, "SourceDocumentToolHost") as host,
+                patch.object(document_jobs, "build_provider_tool_loop_driver") as factory,
+                patch.object(document_jobs, "_source_stage_progress", side_effect=[(0, 0, 1, 3), (0, 0, 2, 3)]),
+                patch.object(document_jobs.time, "sleep") as delay,
+            ):
+                host.return_value.task_brief.return_value = {"full_workflow": True, "saved_artifacts": [
+                    {"stage": "ITEMS", "producer_path": "items/source-requirement-baseline.json"},
+                ]}
+                driver = factory.return_value
+                driver.run.side_effect = [lost, capped, completed]
+                result = document_jobs.run_durable_source_document_loop(job, context)
+            self.assertEqual(result["status"], "NEEDS_CONTINUATION")
+            self.assertEqual(driver.run.call_count, 3)
+            self.assertTrue(driver.run.call_args_list[1].kwargs["continue_from_saved_stage"])
+            self.assertTrue(driver.run.call_args_list[2].kwargs["continue_from_saved_stage"])
+            delay.assert_called_once_with(5)
 
     def test_web_source_item_review_selects_same_provider_driver(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             settings = SimpleNamespace(agent_runtime_backend=AgentRuntimeBackend.PROVIDER_TOOL_LOOP,
-                                       agent_model_id="", agent_provider=AgentProvider.ALIYUN)
+                                       agent_model_id="", agent_provider=AgentProvider.OPENCODE_GO)
             container = SimpleNamespace(settings=settings)
-            meta = {"latest_job_id": "job", "task_id": "task", "project_id": "p",
+            meta = {"runtime_kind": TRANSPORT_KIND, "latest_job_id": "job", "task_id": "task", "project_id": "p",
                     "document_id": "d", "source_sha256": "a" * 64,
                     "document_map_sha256": "b" * 64, "request": {}}
             job = SimpleNamespace(job_id="job", aggregate_id="d", payload={
@@ -753,6 +1042,11 @@ class ProviderToolLoopTests(TestCase):
                 host.return_value.workspace = root / "review"
                 factory.return_value.run.return_value = SimpleNamespace(status="COMPLETED", receipt={}, final_message="Ready")
                 result = item_jobs.run_durable_source_item_loop(job, Mock())
+                factory.return_value.run.return_value = SimpleNamespace(status="FAILED",
+                    receipt={"reason_code": "PROVIDER_LOOP_TIMEOUT"}, final_message=None)
+                with self.assertRaises(NonRetryableJobError) as failure:
+                    item_jobs.run_durable_source_item_loop(job, Mock())
+                self.assertEqual(failure.exception.error_code, "PROVIDER_LOOP_TIMEOUT")
             self.assertTrue(factory.called)
             self.assertEqual(result["status"], "NEEDS_CONTINUATION")
 
@@ -760,24 +1054,23 @@ class ProviderToolLoopTests(TestCase):
         azure_profile = SimpleNamespace(
             azure_openai_chat_ready=True, azure_openai_chat_deployment="configured-azure",
             azure_openai_endpoint="https://example.openai.azure.com", secret="never-print")
-        aliyun_profile = SimpleNamespace(
-            dashscope_chat_ready=True, chat_model="configured-qwen",
-            screening_model="configured-screening", dashscope_api_key="never-print")
-        with patch("reqpilotx_server.services.ai_copilot.load_ai_copilot_config",
-                   side_effect=lambda name: azure_profile if name == "azure" else aliyun_profile), \
+        with patch("reqpilotx_server.services.ai_copilot.load_ai_copilot_config", return_value=azure_profile), \
+             patch("reqpilotx_server.services.ai_copilot.get_runtime_ai_config_value",
+                   side_effect=lambda name: "never-print" if name == "REQPILOT_OPENCODE_GO_API_KEY" else ""), \
              patch("reqpilotx_server.services.ai_copilot._azure_openai_client", return_value="azure-client") as azure, \
-             patch("reqpilotx_server.services.ai_copilot._aliyun_openai_client", return_value="aliyun-client") as aliyun:
+             patch("reqpilotx_server.adapters.models.opencode_go.cached_client", return_value="go-client") as go:
             for provider, expected_model, expected_client in (
                 (AgentProvider.AZURE, "configured-azure", "azure-client"),
-                (AgentProvider.ALIYUN, "configured-qwen", "aliyun-client"),
+                (AgentProvider.OPENCODE_GO, "deepseek-v4.1-flash", "go-client"),
             ):
                 driver = build_provider_tool_loop_driver(SimpleNamespace(
-                    agent_provider=provider, agent_model_id=""))
+                    agent_runtime_backend=AgentRuntimeBackend.PROVIDER_TOOL_LOOP,
+                    agent_provider=provider, agent_model_id="", agent_customer_data_enabled=True))
                 self.assertEqual(driver.model_id, expected_model)
                 self.assertEqual(driver.client_factory(), expected_client)
                 self.assertNotIn("never-print", repr(driver))
         azure.assert_called_once()
-        aliyun.assert_called_once()
+        go.assert_called_once_with("never-print")
 
     def test_completed_provider_publication_can_finalize_without_model_call(self):
         with TemporaryDirectory() as directory:

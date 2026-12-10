@@ -2555,18 +2555,6 @@ def _scoped_source_refs(
     }
 
 
-def _has_scoped_visual_incompleteness(
-    source_ir: SourceIRSnapshot,
-    scope_page_numbers: tuple[int, ...],
-) -> bool:
-    return bool(
-        _scoped_visual_incompleteness_cause_code(
-            source_ir,
-            scope_page_numbers,
-        )
-    )
-
-
 def _source_ir_adapter_with_visual_capture_progress(
     authorized_visual_runtime: AuthorizedPdfVisualRuntime | None,
     progress_callback: Callable[[int, int, int], None] | None,

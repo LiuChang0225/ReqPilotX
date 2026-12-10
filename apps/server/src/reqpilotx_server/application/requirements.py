@@ -881,9 +881,16 @@ def get_document_workspace(
         document_id,
         requirement_set_id=selected_set_id or None,
     )
-    requirements = _enrich_requirements_with_preview_context(
-        requirements, str(_runtime_record_path(workspace_document))
-    )
+    try:
+        source_path = _runtime_record_path(workspace_document)
+        source_available = source_path.is_file()
+    except FileNotFoundError:
+        source_path = None
+        source_available = False
+    if source_available:
+        requirements = _enrich_requirements_with_preview_context(
+            requirements, str(source_path)
+        )
     knowledge_docs = _list_project_knowledge_documents(project_id)
     preview, preview_meta = load_cached_preview(workspace_document)
     active_set_id = str(document.get("active_requirement_set_id") or "").strip()
@@ -900,6 +907,7 @@ def get_document_workspace(
         preview=preview,
         preview_meta=preview_meta,
     )
+    workspace["document"]["source_available"] = source_available
     if selected_set is not None:
         read_only_reason = (
             None
@@ -1723,79 +1731,6 @@ def _safe_name(file_name: str) -> str:
         or "file"
     )
 
-def _dump_snapshot_json(requirements: list[dict]) -> str:
-    snapshot: list[dict] = []
-    for row in requirements:
-        snapshot.append(
-            {
-                "id": row.get("id"),
-                "req_code": row.get("req_code"),
-                "display_req_code": row.get("display_req_code"),
-                "source_page": row.get("source_page"),
-                "source_anchor": row.get("source_anchor"),
-                "requirement_text": row.get("requirement_text"),
-                "display_text": row.get("display_text"),
-                "raw_text": row.get("raw_text"),
-                "heading_text": row.get("heading_text"),
-                "parent_section_code": row.get("parent_section_code"),
-                "parent_section_title": row.get("parent_section_title"),
-                "parent_section_label": row.get("parent_section_label"),
-                "entry_kind": row.get("entry_kind"),
-                "text_relation": row.get("text_relation"),
-                "is_deduped": row.get("is_deduped"),
-                "merged_from_req_codes": row.get("merged_from_req_codes"),
-                "merged_from_entry_ids": row.get("merged_from_entry_ids"),
-                "dedupe_version": row.get("dedupe_version"),
-                "table_refs": row.get("table_refs", []),
-                "content_blocks": row.get("content_blocks", []),
-                "has_table_asset": row.get("has_table_asset"),
-                "table_render_mode": row.get("table_render_mode"),
-                "complex_table_mode": row.get("complex_table_mode"),
-                "complex_zone_id": row.get("complex_zone_id"),
-                "complex_family": row.get("complex_family"),
-                "complex_role": row.get("complex_role"),
-                "complex_group_label": row.get("complex_group_label"),
-                "complex_split_level": row.get("complex_split_level"),
-                "complex_warnings": row.get("complex_warnings", []),
-                "complex_row_policy": row.get("complex_row_policy"),
-                "requirement_type": row.get("requirement_type"),
-                "priority": row.get("priority"),
-                "ai_decision": row.get("ai_decision"),
-                "compliance_status": row.get("compliance_status"),
-                "ai_reason": row.get("ai_reason"),
-                "ai_confidence": row.get("ai_confidence"),
-                "assessment_mode": row.get("assessment_mode"),
-                "assessment_reference_status": row.get("assessment_reference_status"),
-                "source_requirement_id": row.get("source_requirement_id"),
-                "analysis_label": row.get("analysis_label"),
-                "analysis_basis": row.get("analysis_basis"),
-                "normalized_requirement": row.get("normalized_requirement"),
-                "risk_level": row.get("risk_level"),
-                "clarification_question": row.get("clarification_question"),
-                "evidence_findings": row.get("evidence_findings", []),
-                "structured_information_gap": row.get(
-                    "structured_information_gap", {}
-                ),
-                "sub_judgments": row.get("sub_judgments", []),
-                "final_decision": row.get("final_decision"),
-                "engineer_reason": row.get("engineer_reason"),
-                "status": row.get("status"),
-                "evidences": row.get("evidences", []),
-            }
-        )
-    return json.dumps(snapshot, ensure_ascii=False)
-
-def _parse_snapshot_json(raw: str | None) -> list[dict]:
-    if not raw:
-        return []
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
-        return []
-    if not isinstance(payload, list):
-        return []
-    return [item for item in payload if isinstance(item, dict)]
-
 def _build_analysis_rows_from_preview(preview: dict) -> list[dict]:
     rows = (
         preview.get("complete_requirement_entries") if isinstance(preview, dict) else []
@@ -2596,10 +2531,6 @@ def _enrich_requirements_with_preview_context(
         db.update_requirement_parent_sections(pending_updates)
     return enriched
 
-def _load_document_preview(document: dict | None) -> dict | None:
-    preview, _ = load_cached_preview(document)
-    return preview
-
 def _attach_table_asset_urls_to_rows(
     rows: list[dict], *, project_id: str, document_id: str
 ) -> list[dict]:
@@ -3181,47 +3112,6 @@ def _prepare_requirements_for_display(
     diagnostics = _build_requirement_order_diagnostics(presented, preview=preview)
     return presented, diagnostics
 
-def _require_locked_extraction_for_export(
-    project_id: str,
-    *,
-    document: dict | None = None,
-    requirements: list[dict] | None = None,
-) -> None:
-    scoped_documents: list[dict] = []
-    if document is not None:
-        document_id = str(document.get("id") or "").strip()
-        current = db.backfill_sor_document_runtime(document_id) if document_id else None
-        scoped_documents.append(current or document)
-    else:
-        seen_document_ids: set[str] = set()
-        for row in requirements or []:
-            document_id = str(row.get("sor_document_id") or "").strip()
-            if not document_id or document_id in seen_document_ids:
-                continue
-            seen_document_ids.add(document_id)
-            current = db.backfill_sor_document_runtime(
-                document_id
-            ) or db.get_sor_document(document_id)
-            if current and current.get("project_id") == project_id:
-                scoped_documents.append(current)
-
-    unlocked_documents = [
-        item
-        for item in scoped_documents
-        if not str(item.get("extraction_locked_at") or "").strip()
-    ]
-    if not unlocked_documents:
-        return
-
-    names = ", ".join(
-        str(item.get("file_name") or item.get("id") or "").strip()
-        for item in unlocked_documents[:3]
-    )
-    detail = "Compliance Matrix export requires a locked extraction. Lock the reviewed requirement set before exporting."
-    if names:
-        detail = f"{detail} Unlocked document(s): {names}."
-    raise ApplicationError(status_code=409, detail=detail)
-
 def _requirement_enrichment_publication_trace(row: dict) -> dict[str, object] | None:
     trace = row.get("decision_reference")
     if not isinstance(trace, dict):
@@ -3498,28 +3388,6 @@ def _fallback_requirement_display_sort_key(row: dict, original_index: int) -> tu
         text_key,
         original_index,
     )
-
-def _requirement_match_tokens(row: dict) -> list[str]:
-    tokens: list[str] = []
-    req_code = str(row.get("req_code") or "").strip()
-    if req_code:
-        tokens.append(f"req:{req_code}")
-        base = _base_req_code(req_code)
-        if base:
-            tokens.append(f"base:{base}")
-    entry_id = str(row.get("entry_id") or "").strip()
-    if entry_id:
-        tokens.append(f"entry:{entry_id}")
-    page = _coerce_positive_int(row.get("source_page"))
-    text = str(
-        row.get("raw_text")
-        or row.get("display_text")
-        or row.get("requirement_text")
-        or ""
-    ).strip()
-    if page > 0 and text:
-        tokens.append(f"fp:{page}:{_normalize_requirement_match_text(text)}")
-    return tokens
 
 def _normalize_requirement_match_text(text: str) -> str:
     normalized = re.sub(r"\s+", " ", str(text or "").strip())

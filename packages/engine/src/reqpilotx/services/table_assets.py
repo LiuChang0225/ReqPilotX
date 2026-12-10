@@ -53,7 +53,6 @@ _TABLE_LINE_SPACING = 4
 _TABLE_UNIT_PX = 7
 _TABLE_MIN_COLUMN_UNITS = 10
 _SNAPSHOT_MAX_WIDTH_PX = 920
-_SNAPSHOT_MAX_HEIGHT_PX = 1480
 _COMPLEX_FULL_PAGE_SNAPSHOT_MAX_WIDTH_PX = 2160
 _MERGED_REQUIREMENT_COMPLEX_FULL_PAGE_SNAPSHOT_MAX_WIDTH_PX = 3200
 _SOURCE_SNAPSHOT_SIGNATURE_VERSION = "source-crop-v57"
@@ -6507,7 +6506,6 @@ def _compose_page_crop_bbox(
     page_height = float(page.rect.height)
     row_slice_bbox: tuple[float, float, float, float] | None = None
     numbered_section_row_slice = False
-    end_anchor_text = str(end_anchor.get("text") or "").strip() if end_anchor is not None else ""
     row_slice_mentions_end_anchor = _row_slice_mentions_anchor_text(slice_rows, end_anchor) or (
         _row_slice_candidate_mentions_anchor_text(
             chosen,
@@ -7522,17 +7520,6 @@ def _minimum_row_match_score(expected_tokens: list[str]) -> int:
     if token_count == 2:
         return 20
     return 14
-
-
-def _detect_first_data_row_index(candidate_rows: list[list[Any]]) -> int | None:
-    for index, row in enumerate(candidate_rows):
-        if not isinstance(row, list) or len(row) < 2:
-            continue
-        first = _normalize_match_text(str(row[0] or ""))
-        second = _normalize_match_text(str(row[1] or ""))
-        if first.isdigit() and second:
-            return index
-    return None
 
 
 def _looks_like_row_slice_first_item(row: list[str]) -> str:

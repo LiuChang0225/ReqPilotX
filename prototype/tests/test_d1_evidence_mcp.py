@@ -31,7 +31,7 @@ from app.adapters.agents.d1_evidence_mcp import (
 from app.adapters.agents.document_evidence_host import D1_TOOL_NAMES
 from app.adapters.agents.portable_kit import load_portable_agent_kit
 from app.adapters.agents.stage_context import compile_agent_stage_context
-from app.adapters.agents.codex_app_server.synthetic_pdf_fixture import (
+from tests.synthetic_pdf_fixture import (
     build_synthetic_pdf,
 )
 from app.application.agent_workflow.extraction_runtime import AgentExtractionStage
@@ -61,7 +61,7 @@ class D1EvidenceMcpTests(unittest.TestCase):
         self.materialized = materialize_agent_kit(
             canonical,
             self.root / "materialized-kit",
-            runner_profile_id="app-server-product",
+            runner_profile_id="provider-product",
         )
         self.kit = load_portable_agent_kit(self.materialized.root)
         self.stage_context = compile_agent_stage_context(

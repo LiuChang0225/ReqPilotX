@@ -19,7 +19,7 @@ from app.adapters.persistence.native_source_item_text_checkpoints import (
     NativeSourceItemTextDurableCheckpointStore,
 )
 from app.adapters.storage.local_object_store import LocalObjectStore
-from tests.test_source_item_text_app_server_executor import (
+from tests.provider_window_fixtures import (
     _WindowedTextTransportFactory,
     _scenario,
 )

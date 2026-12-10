@@ -166,6 +166,7 @@ class MapEditRequest(InputModel):
     nodes: tuple[MapNodeEdit,...] = ()
     logical_tables: tuple[MapTableEdit,...] = ()
     source_dispositions: tuple[MapSourceDisposition,...] = None
+    reviewed_visual_pages: tuple[Annotated[int, Field(strict=True, gt=0)], ...] = None
     remove_node_ids: tuple[Nonempty,...] = ()
     remove_table_ids: tuple[Nonempty,...] = ()
 
@@ -376,12 +377,13 @@ def _range_key(source_sha,scope_id,ranges,kind):
 def bind_item_decisions(value,document_map,scope_requests,*,covered_scope_ids=(),with_receipt=False,allow_generated_keys=True):
     """Resolve cheap selectors and emit the existing compile-items envelope."""
     typed=value if isinstance(value,ItemDecisionsRequest) else ItemDecisionsRequest.model_validate(value)
-    retention=None
     if typed.retain_map_structure:
         from compact_items import expand_structure_retention
-        expanded=expand_structure_retention(typed.model_dump(mode='json',exclude_unset=True),document_map,scope_requests,covered_scope_ids=covered_scope_ids)
-        typed=ItemDecisionsRequest.model_validate(expanded['decisions'])
-        retention=expanded['receipt']
+        expanded=expand_structure_retention(
+            typed.model_dump(mode='json',exclude_unset=True), document_map, scope_requests,
+            covered_scope_ids=covered_scope_ids, allow_generated_keys=allow_generated_keys)
+        result=expanded['bound_decisions']
+        return {'decisions':result,'structure_retention':expanded['receipt']} if with_receipt else result
     mapping=core.DocumentMapArtifactV1.model_validate(document_map)
     text_requests={v['scope_id']:core.SourceItemTextScopeRequestV1.model_validate(v) for v in scope_requests['text_requests']}
     table_requests={v['logical_table_scope_id']:core.SourceRequirementScopeRequestV1.model_validate(v) for v in scope_requests['table_requests']}
@@ -432,4 +434,4 @@ def bind_item_decisions(value,document_map,scope_requests,*,covered_scope_ids=()
         tables.append(payload)
     result={'schema_version':'reqpilot-item-decisions/v1','source_sha256':mapping.source_sha256,
         'document_map_artifact_sha256':mapping.artifact_sha256,'text_decisions':texts,'table_decisions':tables}
-    return {'decisions':result,'structure_retention':retention} if with_receipt else result
+    return {'decisions':result,'structure_retention':None} if with_receipt else result

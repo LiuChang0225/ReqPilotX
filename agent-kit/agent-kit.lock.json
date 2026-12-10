@@ -2,7 +2,7 @@
   "schema_version": "reqpilotx-portable-agent-kit-lock/v1",
   "kit_id": "reqpilotx-document-extraction",
   "kit_version": "0.16.0",
-  "bundle_sha256": "b07f2285b26400fce3e119f48b25b804b94c66feabe349441a6a3bb72506ffb9",
+  "bundle_sha256": "52fb78fe791cf4dc2cba49e79eeb4911218f299df92bb558abb9f51a51334c68",
   "files": [
     {
       "path": ".agents/skills/pdf/SKILL.md",
@@ -94,7 +94,7 @@
     },
     {
       "path": "manifest.json",
-      "sha256": "0c55a8789231548e4d9db1fa70143d70cf7e938bcf1c169db836b005708151bf"
+      "sha256": "1a21e0da8163907f7845e365e729d571523aec1c305ce9ec0aa5d564762a5060"
     },
     {
       "path": "policy/extraction-policy.v1.json",
@@ -138,7 +138,7 @@
     },
     {
       "path": "references/runner-parity.md",
-      "sha256": "ff1654558b7e62dfc47c97d23cc627ee8c4037e3c68f0de8430d845d01f2da55"
+      "sha256": "59404125c605c22b25c8f724829c9729d171f8cd4984c29993bf957f2ec66789"
     },
     {
       "path": "references/stage-contracts.md",
@@ -147,10 +147,6 @@
     {
       "path": "references/structure-failure-patterns.json",
       "sha256": "a8bdee893daa1f9b327979539be3de32da92721b9a05e6e9a72cba1114c3cc67"
-    },
-    {
-      "path": "runtime/app-server-product.json",
-      "sha256": "afbd9ddea69e1f981a968d787db6e728c11c3d78ff66224173738aeabb308f6f"
     },
     {
       "path": "runtime/desktop-discovery.json",
@@ -162,7 +158,11 @@
     },
     {
       "path": "runtime/parity-policy.json",
-      "sha256": "6c026250c3bd23a5c743493d433f13c2306afce721358cf63370e2418d0c02dc"
+      "sha256": "0f7cd50bd939ca514a2f8d1bb6e32e15eb9505b56904fd61a2b7067ff2568268"
+    },
+    {
+      "path": "runtime/provider-product.json",
+      "sha256": "2fe519e3b3e007b311273506936612f566ba55d98f7ac99ec28e10a15eab325f"
     },
     {
       "path": "schemas/agent-execution-request.v1.schema.json",
@@ -170,7 +170,7 @@
     },
     {
       "path": "schemas/agent-execution-result.v1.schema.json",
-      "sha256": "0837d7f2c4e0a88f8fa4209f9a5685a94702a4f8cc0a24d401c0875c62a61c33"
+      "sha256": "f31dda8486bbbcf1297751948787fc3e403735607cd9e267cf01dc8699d79ccb"
     },
     {
       "path": "schemas/agent-kit-identity.v1.schema.json",

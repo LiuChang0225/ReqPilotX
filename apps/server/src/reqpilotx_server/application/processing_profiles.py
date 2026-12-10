@@ -23,7 +23,6 @@ from reqpilotx_server.domain.extraction.processing_profile import (
     ResolvedProviderBindingsV1,
     RunProfileOverrideV1,
     RuntimeCapabilityV1,
-    build_codex_agent_profile,
     build_local_rules_profile,
     build_project_processing_profile,
     build_resolved_processing_plan,
@@ -43,7 +42,6 @@ from reqpilotx_server.services.ai_copilot import (
 
 
 CAPABILITY_LOCAL_PYMUPDF = "document.pymupdf"
-CAPABILITY_CODEX_AGENT = "codex.agent"
 CAPABILITY_AZURE_DI = "document.azure_document_intelligence"
 CAPABILITY_BAILIAN_OCR = "document.bailian_ocr"
 CAPABILITY_BAILIAN_LAYOUT = "document.bailian_layout"
@@ -90,23 +88,7 @@ def get_project_processing_profile(
             raise _processing_profile_corrupt(
                 "The project processing profile metadata is incomplete."
             )
-        from reqpilotx_server.application.runtime import RUNTIME_STATE
-
-        container = RUNTIME_STATE.container
-        backend = str(
-            getattr(
-                getattr(
-                    getattr(container, "settings", None), "agent_runtime_backend", None
-                ),
-                "value",
-                "",
-            )
-        )
-        return (
-            build_codex_agent_profile(project_id=project_id)
-            if backend == "codex-app-server"
-            else build_local_rules_profile(project_id=project_id)
-        )
+        return build_local_rules_profile(project_id=project_id)
     try:
         profile = ProjectProcessingProfileV1.model_validate_json(payload_text)
     except (ValidationError, ValueError) as exc:
@@ -260,7 +242,7 @@ def resolve_processing_plan(
             },
         )
     selected_llm = str(llm_override or override.llm_provider or profile.llm_provider)
-    if selected_llm not in {"none", "codex", "aliyun", "azure_openai"}:
+    if selected_llm not in {"none", "aliyun", "azure_openai"}:
         raise ApplicationError(
             status_code=422,
             detail="Unsupported LLM provider override.",
@@ -334,7 +316,6 @@ def build_runtime_capabilities(
             "PyMuPDF is not installed in the current runtime.",
         )
     )
-    codex_agent = _codex_runtime_capability()
 
     azure_di_endpoint = get_runtime_ai_config_value(
         "AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT"
@@ -523,14 +504,6 @@ def build_runtime_capabilities(
             "local",
             "PyMuPDF",
             local_pymupdf,
-            connection_revision,
-        ),
-        _capability(
-            CAPABILITY_CODEX_AGENT,
-            "llm",
-            "codex",
-            "Codex Agent",
-            codex_agent,
             connection_revision,
         ),
         _capability(
@@ -820,8 +793,6 @@ def required_capability_ids(
         required.extend((CAPABILITY_AZURE_SOL, CAPABILITY_AZURE_TERRA))
     elif llm_provider == "aliyun":
         required.append(CAPABILITY_ALIYUN_LLM)
-    elif llm_provider == "codex":
-        required.append(CAPABILITY_CODEX_AGENT)
     if knowledge_backend == "azure_ai_search":
         required.extend((CAPABILITY_AZURE_EMBEDDING, CAPABILITY_AZURE_SEARCH))
     elif knowledge_backend == "aliyun_qdrant":
@@ -834,8 +805,6 @@ def required_llm_capability_ids(llm_provider: str) -> tuple[str, ...]:
         return (CAPABILITY_AZURE_SOL, CAPABILITY_AZURE_TERRA)
     if llm_provider == "aliyun":
         return (CAPABILITY_ALIYUN_LLM,)
-    if llm_provider == "codex":
-        return (CAPABILITY_CODEX_AGENT,)
     return ()
 
 
@@ -985,36 +954,6 @@ def _resolve_provider_bindings(
         complex_vision_deployment = load_ai_copilot_config(
             DEFAULT_ALIYUN_PROFILE_ID
         ).chat_model
-    if llm_provider == "codex":
-        from reqpilotx_server.adapters.agents.codex_app_server.semantic_app_server import (
-            CODEX_APP_SERVER_SEMANTIC_PROVIDER_VERSION,
-        )
-        from reqpilotx_server.application.runtime import RUNTIME_STATE
-
-        model_id = str(
-            getattr(
-                getattr(RUNTIME_STATE.container, "settings", None),
-                "agent_model_id",
-                "gpt-5.6-sol",
-            )
-            or "gpt-5.6-sol"
-        )
-        return ResolvedProviderBindingsV1(
-            primary_parser_provider=primary,
-            enhancement_providers=enhancement,
-            complex_vision_provider=complex_vision,
-            complex_vision_deployment=complex_vision_deployment,
-            llm_transport_provider="codex-app-server",
-            structure_overview_deployment=("reqpilotx-structure-tree-generation@1.1.0"),
-            structure_repair_deployment=("reqpilotx-structure-tree-generation@1.1.0"),
-            semantic_deployment=(
-                f"{model_id}:semantic@{CODEX_APP_SERVER_SEMANTIC_PROVIDER_VERSION}"
-            ),
-            atomization_deployment=(
-                f"{model_id}:atomization@{CODEX_APP_SERVER_SEMANTIC_PROVIDER_VERSION}"
-            ),
-            refinement_deployment=None,
-        )
     if llm_provider == "azure_openai":
         sol = get_runtime_ai_config_value(
             "AZURE_OPENAI_SOL_DEPLOYMENT",
@@ -1300,56 +1239,6 @@ def _public_probe_check(
     return {key: payload[key] for key in allowed if key in payload}
 
 
-def _configured_capability(
-    *,
-    values: dict[str, Any],
-) -> _ProbeResult:
-    missing = [name for name, value in values.items() if not value]
-    if missing:
-        return _ProbeResult(
-            CapabilityState.NOT_CONFIGURED,
-            "runtime_not_configured",
-            "Missing runtime settings: " + ", ".join(missing),
-        )
-    return _ProbeResult(CapabilityState.READY)
-
-
-def _codex_runtime_capability() -> _ProbeResult:
-    """Read the already-composed local runtime without starting a model turn."""
-
-    from reqpilotx_server.application.runtime import RUNTIME_STATE
-
-    container = RUNTIME_STATE.container
-    if container is None:
-        return _ProbeResult(
-            CapabilityState.CHECKING,
-            "codex_runtime_initializing",
-            "Codex App Server runtime composition is still initializing.",
-        )
-    settings = container.settings
-    backend = str(getattr(settings.agent_runtime_backend, "value", ""))
-    if backend != "codex-app-server":
-        return _ProbeResult(
-            CapabilityState.NOT_CONFIGURED,
-            "codex_runtime_not_configured",
-            "Codex App Server is not the active document Agent runtime.",
-        )
-    if not settings.agent_customer_data_enabled:
-        return _ProbeResult(
-            CapabilityState.NOT_CONFIGURED,
-            "codex_customer_data_not_authorized",
-            "Local customer-document authorization for Codex is disabled.",
-        )
-    if (
-        container.semantic_provider is None
-        or container.requirement_atomization_provider is None
-    ):
-        return _ProbeResult(
-            CapabilityState.DEPENDENCY_UNAVAILABLE,
-            "codex_extraction_provider_unavailable",
-            "Codex semantic or decomposition provider is not initialized.",
-        )
-    return _ProbeResult(CapabilityState.READY)
 
 
 def _configured_or_probe(

@@ -2,18 +2,14 @@ from __future__ import annotations
 
 from reqpilotx_server.application import assessment, exports, knowledge, runtime
 from reqpilotx_server.application.agent_workflow import (
-    document_map_jobs,
     source_item_agent_jobs,
     source_item_classification_jobs,
     source_item_image_jobs,
     source_item_direct_revision,
     source_item_loop_jobs,
     source_document_loop_jobs,
-    native_parent_provision_jobs,
     source_requirement_jobs,
     native_structure_baseline_jobs,
-    native_structure_handoff_jobs,
-    structure_proposal_jobs,
 )
 from reqpilotx_server.application.extraction import (
     document_jobs,
@@ -36,18 +32,8 @@ def build_job_handlers(container: RuntimeContainer) -> dict[str, JobHandler]:
         "agent.source-item.classify": source_item_classification_jobs.run_durable_source_item_classification_review,
         "agent.source-item.decompose": source_item_agent_jobs.run_durable_source_item_decomposition,
         "agent.source-item.analyze": source_item_agent_jobs.run_durable_source_item_analysis,
-        "agent.document-map": document_map_jobs.run_durable_document_map,
-        "agent.structure.propose": (
-            structure_proposal_jobs.run_durable_agent_structure_proposal
-        ),
-        "agent.structure.handoff": (
-            native_structure_handoff_jobs.run_durable_native_structure_handoff
-        ),
         "agent.native-baseline.accept": (
             native_structure_baseline_jobs.run_durable_native_structure_baseline_acceptance
-        ),
-        "agent.parent-provision.recognize": (
-            native_parent_provision_jobs.run_durable_native_parent_provision_recognition
         ),
         "agent.source-requirement.baseline": (
             source_requirement_jobs.run_durable_source_requirement_baseline

@@ -46,7 +46,6 @@ export function UploadQueueDialog({
     >
       <header>
         <div>
-          <p className="section-label">文件上传</p>
           <h2>本批次 {items.length} 份文件</h2>
           <p>
             {active
@@ -136,7 +135,7 @@ export function UploadQueueDialog({
       </div>
 
       <footer>
-        <span>文件传输完成后，解析与知识索引会在后台继续。</span>
+        <span>保存后可从项目台账打开文件。</span>
         <div>
           <button
             className="button ghost"

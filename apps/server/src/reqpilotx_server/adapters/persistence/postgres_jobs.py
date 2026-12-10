@@ -520,12 +520,6 @@ class PostgresJobQueue:
                           AND active.lease_expires_at >= now()
                           AND (
                               (
-                                  (queued.kind = 'agent.document-map' OR active.kind = 'agent.document-map')
-                                  AND active.aggregate_type = queued.aggregate_type
-                                  AND active.aggregate_id = queued.aggregate_id
-                              )
-                              OR
-                              (
                                   queued.kind IN (
                                       'document.extract',
                                       'document.restore',

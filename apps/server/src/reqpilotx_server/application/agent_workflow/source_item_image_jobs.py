@@ -3,10 +3,9 @@ from __future__ import annotations
 
 from reqpilotx_server.resource_paths import development_path
 
-from copy import deepcopy
 from pathlib import Path
 import tempfile
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,7 +27,8 @@ from reqpilotx_server.application.errors import ApplicationError
 from reqpilotx_server.application.source_runtime import resolve_source_record_path
 from reqpilotx_server.application.transport import ResponseSink
 from reqpilotx_server.ports.job_queue import DurableJob, JobExecutionContext, NonRetryableJobError
-from reqpilotx_server.adapters.agents.codex_app_server.json_stage_driver import LocalCodexAppServerJsonStageDriver
+from reqpilotx_server.adapters.agents.provider_tool_loop import provider_loop_ready
+from reqpilotx_server.adapters.agents.provider_json_stage import ProviderJsonStage
 
 IMAGE_JOB_KIND = "agent.source-item.images"
 ROOT = development_path()
@@ -128,8 +128,8 @@ def start_source_item_images(project_id: str, document_id: str, payload: SourceI
     current = _current_reference_context(project_id, document_id)
     if current["source_sha256"] != payload.expected_source_sha256 or current["artifact_id"] != payload.expected_artifact_id:
         raise ApplicationError(status_code=409, detail={"code": "image_source_map_changed", "message": "The original source or current Map changed."})
-    if container.settings.codex_bin is None or container.settings.codex_home is None:
-        raise ApplicationError(status_code=503, detail={"code": "image_agent_not_configured", "message": "The Codex image reasoning runtime is unavailable."})
+    if not provider_loop_ready(container.settings):
+        raise ApplicationError(status_code=503, detail={"code": "image_agent_not_configured", "message": "The configured image reasoning runtime is unavailable."})
     if len(payload.node_ids) != len(set(payload.node_ids)):
         raise ApplicationError(status_code=422, detail={"code": "image_scope_duplicate", "message": "Image node scopes must be unique."})
     bundle = _load_effective_reference(project_id=project_id, document_id=document_id, source_sha256=payload.expected_source_sha256)
@@ -244,8 +244,7 @@ def run_durable_source_item_images(job: DurableJob, context: JobExecutionContext
         state["semantic_contexts"] = semantic_contexts
         checkpoint_pointer = _write_private(container, **arguments, stage="checkpoint", value=state)
         context.heartbeat(progress={"stage":"IMAGE_OWNERSHIP_FROZEN", "image_checkpoint":checkpoint_pointer})
-    driver = LocalCodexAppServerJsonStageDriver(codex_bin=container.settings.codex_bin, codex_home=container.settings.codex_home,
-        repository_root=ROOT, model_id=container.settings.agent_model_id)
+    driver = ProviderJsonStage(container.settings)
     for packet in state["packets"]:
         if packet["node_id"] in state["completed_node_ids"]:
             continue

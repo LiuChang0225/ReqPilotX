@@ -15,6 +15,7 @@ export interface SorDocument {
   file_type?: string;
   status?: string;
   source_size?: number;
+  source_available?: boolean;
   created_at?: string;
   extraction_locked?: boolean;
   requirement_count?: number;
@@ -898,8 +899,8 @@ export interface NativeStructureTreeNodeV1 extends JsonRecord {
   title: string;
   title_authority: string;
   pages: number[];
-  content_blocks: NativeStructureTreeContentBlockV1[];
-  finding_codes: string[];
+  content_blocks?: NativeStructureTreeContentBlockV1[];
+  finding_codes?: string[];
   source_anchors: NativeStructureSourceAnchorV1[];
   source_content: NativeStructureSourceContentV1[];
 }

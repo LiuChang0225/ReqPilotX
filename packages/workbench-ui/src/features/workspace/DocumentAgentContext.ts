@@ -17,6 +17,7 @@ export type DocumentAgentContextValue = {
   producer?: "NATIVE" | "EXTERNAL_PLUGIN";
   bind: (binding: DocumentAgentBinding) => () => void;
   task: AgentLoopTask | null;
+  acceptTask?: (task: AgentLoopTask) => void;
   show: (goal?: string, scope?: "selected" | "document") => void;
   openStage: (stage: SourceStage) => void;
   historyHost: HTMLElement | null;

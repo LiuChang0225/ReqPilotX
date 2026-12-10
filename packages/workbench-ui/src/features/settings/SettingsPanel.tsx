@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, asRecord, request } from "../../shared/api/client";
 import type {
   JsonRecord,
-  ProjectProcessingProfile,
   RuntimeWorkerFleetStatusV1,
   RuntimeWorkerStatusV1,
 } from "../../shared/api/contracts";
@@ -22,7 +21,7 @@ function normalizeAgentReadiness(value: unknown): AgentReadiness {
   const record = asRecord(value);
   const runtimeId = String(record.runtime_id || "none");
   const configured = record.configured === true;
-  const supported = runtimeId === "codex-app-server" || (
+  const supported = (
     runtimeId === "provider-tool-loop" && configured &&
     record.readiness_scope === "configuration" && record.authentication_verified === false
   );
@@ -44,19 +43,7 @@ function agentReadinessMessage(readiness: AgentReadiness | null, loading: boolea
       ? "供应商与目标模型配置已就绪；尚未核验在线认证、模型权限或服务可用性。此检查不会发送模型请求。"
       : "供应商或目标模型配置不完整，请检查当前服务的 provider 配置后刷新状态。";
   }
-  if (readiness.runtimeId !== "codex-app-server") {
-    return "当前服务未选择受支持的 Agent 运行时，请检查运行配置。";
-  }
-  if (readiness.ready) {
-    return "ChatGPT 登录与目标模型均已核验；AI 阅读会直接使用 Codex Agent。";
-  }
-  if (readiness.reasonCode.includes("auth_required")) {
-    return "Codex 尚未登录。完成 ChatGPT 登录后刷新状态即可。";
-  }
-  if (readiness.reasonCode.includes("model_unavailable")) {
-    return "当前 Codex 账号不可用该模型，请检查模型权限。";
-  }
-  return "Codex App Server 当前不可用；原文浏览和确定性捕获不受影响。";
+  return "当前服务未选择受支持的 Agent 运行时，请配置 OpenCode Go 或 Azure。";
 }
 
 function normalizeWorkerFleet(value: unknown): RuntimeWorkerFleetStatusV1 | null {
@@ -123,26 +110,11 @@ function workerStateLabel(worker: RuntimeWorkerStatusV1): string {
   return worker.eligible ? "可接单" : "当前不可接单";
 }
 
-function isAutomaticProfile(profile: ProjectProcessingProfile | null): boolean {
-  if (!profile) return false;
-  return (
-    profile.document.primary_parser === "pymupdf" &&
-    profile.document.enhancement_chain.length === 0 &&
-    profile.document.complex_vision === null &&
-    profile.document.auto_escalation === true &&
-    profile.llm_provider === "codex" &&
-    profile.knowledge_backend === "none"
-  );
-}
-
 export function SettingsPanel() {
   const {
     readiness,
     processingProfile,
     selectedProject,
-    busyAction,
-    runAction,
-    refreshProject,
   } = useWorkspace();
   const [agentReadiness, setAgentReadiness] = useState<AgentReadiness | null>(null);
   const [agentLoading, setAgentLoading] = useState(true);
@@ -193,34 +165,6 @@ export function SettingsPanel() {
     void Promise.all([refreshAgent(), refreshWorkers()]);
   }, [refreshAgent, refreshWorkers]);
 
-  const providerRuntime = agentReadiness?.runtimeId === "provider-tool-loop";
-  const codexRuntime = agentReadiness?.runtimeId === "codex-app-server";
-  const runtimeLabel = providerRuntime ? "Provider Agent" : codexRuntime ? "Codex Agent" : "Agent";
-  const automaticProfile = isAutomaticProfile(processingProfile);
-  const captureOnly = processingProfile?.llm_provider === "none";
-  const restoreAutomaticProfile = async () => {
-    if (!selectedProject || !processingProfile) return;
-    const saved = await runAction(
-      "恢复 Agent 自动方案",
-      () =>
-        api.saveProjectProcessingProfile(selectedProject.id, {
-          schema_version: "project-processing-profile-update/v1",
-          expected_revision: processingProfile.revision,
-          document: {
-            primary_parser: "pymupdf",
-            enhancement_chain: [],
-            complex_vision: null,
-            auto_escalation: true,
-          },
-          llm_provider: "codex",
-          knowledge_backend: "none",
-          reindex_knowledge: processingProfile.knowledge_backend !== "none",
-        } satisfies JsonRecord),
-      { refresh: "none" },
-    );
-    if (saved) await refreshProject();
-  };
-
   const workersReady = Boolean(
     workerFleet?.state === "READY" && workerFleet.eligible_worker_count > 0,
   );
@@ -230,12 +174,8 @@ export function SettingsPanel() {
       <header className="page-command-header">
         <div>
           <p className="section-label">运行设置</p>
-          <h1>{runtimeLabel} 与自动解析</h1>
-          <p>
-            {codexRuntime
-              ? "登录一次 Codex，AI 阅读、文档理解和结构修订由 Agent Skills 接管。"
-              : "文档自主任务使用服务已选择的 Agent 运行时；供应商模式仅检查配置，不核验在线认证。"}
-          </p>
+          <h1>Agent 与自动解析</h1>
+          <p>文档 Agent 使用服务选定的供应商和模型。</p>
         </div>
         <button
           className="button secondary"
@@ -252,18 +192,18 @@ export function SettingsPanel() {
           <header>
             <div>
               <p className="section-label">Agent Runtime</p>
-              <h2>{runtimeLabel}</h2>
+              <h2>Agent</h2>
             </div>
             <StatusBadge
-              tone={agentLoading || (providerRuntime && agentReadiness?.ready) ? "warning" : agentReadiness?.ready ? "success" : "danger"}
+              tone={agentLoading || (agentReadiness?.ready) ? "warning" : agentReadiness?.ready ? "success" : "danger"}
             >
-              {agentLoading ? "正在核验" : agentReadiness?.ready ? providerRuntime ? "配置就绪" : "已登录" : "需要处理"}
+              {agentLoading ? "正在核验" : agentReadiness?.ready ? "配置就绪" : "需要处理"}
             </StatusBadge>
           </header>
           <p>{agentReadinessMessage(agentReadiness, agentLoading)}</p>
           <dl className="worker-fleet-checks">
             <div><dt>运行时</dt><dd>{agentReadiness?.runtimeId || "尚未取得"}</dd></div>
-            {providerRuntime ? <div><dt>供应商</dt><dd>{agentReadiness?.providerId || "尚未配置"}</dd></div> : null}
+            {agentReadiness?.runtimeId === "provider-tool-loop" ? <div><dt>供应商</dt><dd>{agentReadiness.providerId || "尚未配置"}</dd></div> : null}
             <div><dt>模型</dt><dd>{agentReadiness?.modelName || "尚未配置"}</dd></div>
           </dl>
           {agentError ? <InlineNotice tone="danger">{agentError}</InlineNotice> : null}
@@ -323,17 +263,9 @@ export function SettingsPanel() {
       <section className="settings-project-card" aria-label="当前项目自动方案">
         <header>
           <div><p className="section-label">当前项目</p><h2>{selectedProject?.name || "尚未选择项目"}</h2></div>
-          <StatusBadge tone={!selectedProject || !processingProfile || captureOnly ? "neutral" : automaticProfile ? "success" : "warning"}>{!selectedProject ? "尚未选择项目" : !processingProfile ? "方案尚未读取" : automaticProfile ? "自动方案" : captureOnly ? "仅原文捕获" : "旧自定义方案"}</StatusBadge>
+          <StatusBadge tone="neutral">{!processingProfile ? "方案尚未读取" : processingProfile.llm_provider === "none" ? "仅原文捕获" : "项目解析方案"}</StatusBadge>
         </header>
-        <p>{providerRuntime
-          ? "自主 Agent 任务使用上方供应商配置；当前项目的历史处理方案不改变运行时选择。单独阅读功能的可用性由对应入口判断。"
-          : "自动方案固定为“确定性来源捕获 → Agent Skills → 宿主校验 → 人工 Diff / Apply”，不保存项目级模型供应商选择。"}</p>
-        {codexRuntime && !automaticProfile && processingProfile ? (
-          <footer>
-            <small>{captureOnly ? "当前项目尚未启用 Agent 处理，可按需切换到自动方案。" : "该项目仍保留旧 provider 方案；恢复后只使用自动解析主路径。"}</small>
-            <button className="button secondary" type="button" disabled={Boolean(busyAction) || !selectedProject} onClick={() => void restoreAutomaticProfile()}>{captureOnly ? "启用 Agent 自动方案" : "恢复自动方案"}</button>
-          </footer>
-        ) : null}
+        <p>项目解析方案用于程序解析。自主 Agent 任务使用服务配置。</p>
       </section>
     </section>
   );

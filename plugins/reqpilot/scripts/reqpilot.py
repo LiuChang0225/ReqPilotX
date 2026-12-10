@@ -179,7 +179,7 @@ def catalog(_: argparse.Namespace) -> dict:
         {"command":"review-attach-delivery", "effect":"PRIVATE_DELIVERY_REGISTRATION", "role":"Verify and attach an already exported unchanged current review without creating a candidate. workspace run deliver does this automatically for a committed current-review export.", "arguments":["--review-dir","--delivery-dir","--expected-review-sha256","--workspace"]},
         {"command": "review-verify", "effect": "READ_ONLY", "role": "Verify complete source-bound review ancestry, preserved feedback, current effective artifacts and exact exported state for a host publisher"},
         {"command": "schemas", "effect": "READ_ONLY", "role": "Current shared model schemas, not a semantic validator"},
-        {"command": "host", "effect": "EXPLICIT_HOST_ACTION", "role": "Optional existing ReqPilotX API/App Server adapter; requires --project-root"},
+        {"command": "host", "effect": "EXPLICIT_HOST_ACTION", "role": "Optional existing ReqPilotX API/Agent adapter; requires --project-root"},
         {"command": "bootstrap", "effect": "PRIVATE_WORKSPACE_WRITE", "role": "Prepare a relocatable project AGENTS, skills, runtime and raw inputs for a new session"}
     ], "model_dispatch": "AGENT_HOST", "source_checkout_required_for_portable_path": False}
 
@@ -207,7 +207,7 @@ def host(args: argparse.Namespace) -> int:
         raise ValueError("The optional host adapter requires an explicit --project-root; portable tools do not")
     script = args.project_root.expanduser().resolve() / "prototype/scripts/agent_workflow.py"
     if not script.is_file():
-        raise ValueError("This checkout does not provide the App Server host adapter")
+        raise ValueError("This checkout does not provide the Agent host adapter")
     return subprocess.run([sys.executable, str(script), *args.arguments], check=False).returncode
 
 

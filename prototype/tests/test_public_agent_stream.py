@@ -6,35 +6,12 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-from app.adapters.agents.codex_app_server.native_loop_driver import NativeLoopEventLedger, LifecycleProbeError
-from app.adapters.agents.codex_app_server.public_messages import PublicMessageStore, read_public_messages
 from app.application.agent_workflow import source_item_loop_jobs as loop
 from app.api.routers import source_item_stream as api
 from app.application.errors import ApplicationError
 
 
 class PublicStreamTests(unittest.TestCase):
-    def test_real_protocol_delta_identity_and_durable_authoritative_completion(self):
-        with TemporaryDirectory() as directory:
-            path=Path(directory)/'messages.json';store=PublicMessageStore(path);events=[]
-            def emit(event):
-                event={**event,'attempt_id':'a'};events.append(event);store.observe(event)
-            ledger=NativeLoopEventLedger(emit=emit);ledger.bind_thread('t');ledger.bind_turn('r')
-            item={'id':'m','type':'agentMessage','phase':'commentary','text':''}
-            ledger.observe({'method':'item/started','params':{'threadId':'t','turnId':'r','item':item}})
-            delta={'method':'item/agentMessage/delta','params':{'threadId':'t','turnId':'r','itemId':'m','delta':'表格正在核对'}}
-            ledger.observe(delta)
-            self.assertEqual(store.messages[0]['text'],'表格正在核对')
-            with self.assertRaises(LifecycleProbeError):ledger.observe({**delta,'params':{**delta['params'],'turnId':'other'}})
-            ledger.observe({'method':'item/completed','params':{'threadId':'t','turnId':'r','item':{**item,'text':'核对完成。','phase':'final_answer'}}})
-            self.assertEqual(read_public_messages(path)[0]['text'],'核对完成。')
-            self.assertEqual(read_public_messages(path)[0]['status'],'complete')
-            with self.assertRaises(LifecycleProbeError):ledger.observe(delta)
-            for method in ('item/started','item/completed'):
-                ledger.observe({'method':method,'params':{'threadId':'t','turnId':'r','item':{'id':'secret','type':'reasoning','summary':['private']}}})
-            self.assertNotIn('private',json.dumps(events))
-            with self.assertRaises(LifecycleProbeError): ledger.observe({'method':'item/reasoning/textDelta','params':{'threadId':'t','turnId':'r','delta':'private'}})
-
     def test_public_read_cursor_and_snapshot_are_bound_and_filter_hidden_phases(self):
         with TemporaryDirectory() as directory:
             root=Path(directory);(root/'runtime').mkdir()

@@ -9,7 +9,6 @@ import type {
 
 export const CAPABILITY_IDS = {
   pymupdf: "document.pymupdf",
-  codexAgent: "codex.agent",
   azureDi: "document.azure_document_intelligence",
   bailianOcr: "document.bailian_ocr",
   bailianLayout: "document.bailian_layout",
@@ -79,7 +78,6 @@ export function gateCapabilities(
 }
 
 export function llmCapabilityIds(provider: LlmProvider): string[] {
-  if (provider === "codex") return [CAPABILITY_IDS.codexAgent];
   if (provider === "azure_openai") {
     return [CAPABILITY_IDS.azureSol, CAPABILITY_IDS.azureTerra];
   }
@@ -147,6 +145,9 @@ export function profileGate(
   llmProvider: LlmProvider,
   capabilities: RuntimeCapability[] | null | undefined,
 ): CapabilityGate {
+  if (llmProvider === "codex") {
+    return { ready: false, blockedBy: [], message: "请选择当前支持的处理方案。" };
+  }
   return gateCapabilities(
     capabilities,
     [
@@ -181,7 +182,7 @@ export function buildVisualRestorationOverride(
   profile: ProjectProcessingProfile | null | undefined,
   capabilities: RuntimeCapability[] | null | undefined,
 ): RunProfileOverride | null {
-  if (!profile) return null;
+  if (!profile || profile.llm_provider === "codex") return null;
   const pymupdfReady = capabilityReady(capabilities, CAPABILITY_IDS.pymupdf);
   const bailianOcrReady = capabilityReady(
     capabilities,

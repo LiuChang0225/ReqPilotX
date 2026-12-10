@@ -1,4 +1,4 @@
-"""Durable ReqPilotX tool loop for configured Azure OpenAI or Aliyun Bailian.
+"""Durable ReqPilotX Agent graph for configured Azure OpenAI or OpenCode Go.
 
 The application owns the transcript, tool calls, receipts and restart state. Model
 providers only choose the next tool or produce a message. No Codex login or CLI is
@@ -14,13 +14,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any
 from uuid import uuid4
 
 from jsonschema import Draft202012Validator
+from langgraph.graph import END
+from openai import APIConnectionError, APIStatusError
 
-from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import (
+from reqpilotx_server.adapters.agents.native_task_runtime import (
     NativeLoopResult,
     NativeLoopToolHost,
     NativeLoopToolSpec,
@@ -29,13 +32,23 @@ from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import
     _tool_failure,
     _write_json,
 )
-from reqpilotx_server.infrastructure.runtime_settings import AgentProvider, RuntimeSettings
+from reqpilotx_server.adapters.agents.provider_graph import (
+    ProviderGraphState,
+    ProviderNextStep,
+    provider_chat_model,
+    run_provider_graph,
+)
+from reqpilotx_server.adapters.models import opencode_go
+from reqpilotx_server.infrastructure.runtime_settings import AgentProvider, AgentRuntimeBackend, RuntimeSettings
 
 ADAPTER_ID = "reqpilotx-provider-tool-loop"
 STATE_SCHEMA = "reqpilotx-provider-tool-loop-session/v1"
 TRANSPORT_KIND = "PROVIDER_TOOL_LOOP"
 _MAX_TOOL_STEPS = 160
 _MAX_IMAGE_BYTES = 8_000_000
+_MAX_MODEL_REQUEST_SECONDS = 300
+_RETRYABLE_MODEL_HTTP_STATUS = frozenset({408, 500, 502, 503, 504})
+_CONTEXT_RECOVERY_ERRORS = {"PROVIDER_LOOP_APICONNECTIONERROR", "PROVIDER_LOOP_APITIMEOUTERROR"}
 
 _SYSTEM_INSTRUCTIONS = (
     "You are the ReqPilotX Agent executing an authorized requirement-engineering task. "
@@ -53,6 +66,16 @@ class ProviderToolLoopError(RuntimeError):
     """Redacted provider or transport failure for the durable job boundary."""
 
 
+def is_retryable_provider_transport_failure(error: ProviderToolLoopError) -> bool:
+    receipt = getattr(error, "runtime_receipt", {})
+    reason = receipt.get("reason_code")
+    if reason in _CONTEXT_RECOVERY_ERRORS:
+        return True
+    failures = receipt.get("model_request_failures") or []
+    return (reason == "PROVIDER_LOOP_APISTATUSERROR" and bool(failures)
+            and failures[-1].get("http_status") in _RETRYABLE_MODEL_HTTP_STATUS)
+
+
 class _ToolOutcomeUnknown(RuntimeError):
     """An invoked host tool must be inspected before this task can proceed."""
 
@@ -61,13 +84,36 @@ class _ControlReadFailed(RuntimeError):
     """The task's lease/cancellation heartbeat could not be read safely."""
 
 
+def verified_provider_terminal_state(root: Path, state: Mapping[str, Any]) -> bool:
+    if state.get("schema_version") != STATE_SCHEMA or state.get("status") not in {"COMPLETED", "FAILED", "INTERRUPTED", "CHECKPOINT"}:
+        return False
+    receipt = state.get("last_receipt")
+    if not isinstance(receipt, Mapping):
+        return False
+    reference = receipt.get("run_state_reference")
+    if not isinstance(reference, str) or not re.fullmatch(r"turn-state-[0-9a-f]{32}\.json", reference):
+        return False
+    try:
+        snapshot = json.loads((root / reference).read_bytes())
+        if snapshot != {key: value for key, value in state.items() if key != "last_receipt"}:
+            return False
+        if _digest(snapshot) != receipt.get("run_state_sha256"):
+            return False
+        for pending in ProviderToolLoopDriver._pending_calls(state["messages"]):
+            key = f"{state['thread_id']}:{state['call_turn_ids'][pending['id']]}:{pending['id']}"
+            if (root / "calls" / (hashlib.sha256(key.encode()).hexdigest() + ".json")).exists():
+                return False
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    return True
+
+
 def _configuration(settings: RuntimeSettings, *, fresh_client: bool = False) -> tuple[str, str, Callable[[], Any]]:
     """Resolve the existing provider profile without returning credentials to callers."""
     from reqpilotx_server.services.ai_copilot import (
-        _aliyun_openai_client,
         _azure_openai_client,
-        _new_aliyun_openai_client,
         _new_azure_openai_client,
+        get_runtime_ai_config_value,
         load_ai_copilot_config,
     )
 
@@ -81,7 +127,6 @@ def _configuration(settings: RuntimeSettings, *, fresh_client: bool = False) -> 
             # These named deployments are already supported by the application.
             # A request cannot select an arbitrary, unconfigured Azure deployment.
         }
-        from reqpilotx_server.services.ai_copilot import get_runtime_ai_config_value
         allowed.update(filter(None, (
             get_runtime_ai_config_value("AZURE_OPENAI_SOL_DEPLOYMENT"),
             get_runtime_ai_config_value("AZURE_OPENAI_TERRA_DEPLOYMENT"),
@@ -91,19 +136,18 @@ def _configuration(settings: RuntimeSettings, *, fresh_client: bool = False) -> 
             raise ValueError("Agent model is not a configured Azure chat deployment")
         factory = _new_azure_openai_client if fresh_client else _azure_openai_client
         return provider.value, model, lambda: factory(profile)
-    if provider is AgentProvider.ALIYUN:
-        profile = load_ai_copilot_config("aliyun")
-        if not profile.dashscope_chat_ready:
-            raise ValueError("Aliyun Bailian chat model or API credential is not configured")
-        model = settings.agent_model_id or profile.chat_model
-        if model not in {profile.chat_model, profile.screening_model}:
-            raise ValueError("Agent model is not a configured Aliyun chat model")
-        factory = _new_aliyun_openai_client if fresh_client else _aliyun_openai_client
-        return provider.value, model, lambda: factory(profile)
+    if provider is AgentProvider.OPENCODE_GO:
+        secret = get_runtime_ai_config_value(opencode_go.API_KEY_SETTING)
+        if not secret:
+            raise ValueError(f"Set {opencode_go.API_KEY_SETTING} to run OpenCode Go document tasks.")
+        factory = opencode_go.new_client if fresh_client else opencode_go.cached_client
+        return provider.value, opencode_go.model_id(settings.agent_model_id), lambda: factory(secret)
     raise ValueError("Provider tool loop requires an explicit provider")
 
 
 def provider_loop_ready(settings: RuntimeSettings) -> bool:
+    if settings.agent_runtime_backend is not AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
+        return False
     try:
         _configuration(settings)
     except ValueError:
@@ -111,9 +155,20 @@ def provider_loop_ready(settings: RuntimeSettings) -> bool:
     return bool(settings.agent_customer_data_enabled)
 
 
+def provider_task_supported(meta: Mapping[str, Any], run_state: Mapping[str, Any]) -> bool:
+    if run_state:
+        return run_state.get("schema_version") == STATE_SCHEMA
+    return meta.get("runtime_kind") == TRANSPORT_KIND
+
+
 def build_provider_tool_loop_driver(
     settings: RuntimeSettings, *, model_id: str | None = None,
 ) -> ProviderToolLoopDriver:
+    if (
+        settings.agent_runtime_backend is not AgentRuntimeBackend.PROVIDER_TOOL_LOOP
+        or not settings.agent_customer_data_enabled
+    ):
+        raise ValueError("Provider Agent document processing is disabled")
     provider, configured_model, client_factory = _configuration(settings)
     if model_id and model_id != configured_model:
         # A task-specific selection must still be one of the configured models.
@@ -188,7 +243,36 @@ def _tool_response(value: Any) -> dict[str, Any]:
 
 
 def _provider_messages(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    return [dict(item) for item in messages]
+    assistant_turns = [index for index, item in enumerate(messages) if item["role"] == "assistant"]
+    keep_images_from = assistant_turns[-2] if len(assistant_turns) >= 2 else 0
+    projected = []
+    for index, item in enumerate(messages):
+        content = item["content"]
+        if index < keep_images_from and isinstance(content, list) and any(
+            part.get("type") == "image_url" for part in content
+        ):
+            content = [part for part in content if part.get("type") != "image_url"] + [{
+                "type": "text",
+                "text": "Earlier page images remain saved. Read the cited original page again if its pixels are needed.",
+            }]
+        projected.append({**item, "content": content})
+    return projected
+
+
+def _previous_model_transport_failed(root: Path, state: Mapping[str, Any]) -> bool:
+    if state.get("status") not in {"UNKNOWN", "INTERRUPTED"}:
+        return False
+    if state.get("reason_code") in _CONTEXT_RECOVERY_ERRORS:
+        return True
+    attempt = str(state.get("attempt_id", ""))
+    if len(attempt) != 32 or any(value not in "0123456789abcdef" for value in attempt):
+        return False
+    path = root / f"receipt-{attempt}.json"
+    if not path.is_file() or path.is_symlink():
+        return False
+    failures = json.loads(path.read_bytes()).get("model_request_failures", [])
+    return any(item.get("http_status") in _RETRYABLE_MODEL_HTTP_STATUS
+               or item.get("type") in {"APIConnectionError", "APITimeoutError"} for item in failures)
 
 
 @dataclass(slots=True)
@@ -203,13 +287,16 @@ class ProviderToolLoopDriver:
         skill_bundle_root: Path | None = None,
         capability_epoch: Mapping[str, Any] | None = None,
         timeout_seconds: float = 1200,
+        recover_from_artifacts: bool = False,
+        continue_from_saved_stage: bool = False,
         cancellation_requested: Callable[[], bool] | None = None,
+        checkpoint_requested: Callable[[], bool] | None = None,
         steer_requested: Callable[[], tuple[Any, str] | None] | None = None,
         steer_delivered: Callable[[Any], None] | None = None,
         steer_failed: Callable[[Any, str], None] | None = None,
         event_sink: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> NativeLoopResult:
-        if (self.provider not in {"azure", "aliyun"} or not self.model_id
+        if (self.provider not in {item.value for item in AgentProvider} or not self.model_id
             or not goal.strip() or not binding or not skill_paths or timeout_seconds <= 0):
             raise ValueError("Provider loop requires a provider, model, goal, skills and binding")
         specs = tuple(tool_host.specs())
@@ -220,7 +307,10 @@ class ProviderToolLoopDriver:
                 root=session_dir.resolve(), goal=goal, skill_paths=skill_paths,
                 tool_host=tool_host, binding=binding, specs=specs,
                 capability_epoch=capability_epoch, timeout_seconds=timeout_seconds,
+                recover_from_artifacts=recover_from_artifacts,
+                continue_from_saved_stage=continue_from_saved_stage,
                 cancellation_requested=cancellation_requested or (lambda: False),
+                checkpoint_requested=checkpoint_requested,
                 steer_requested=steer_requested, steer_delivered=steer_delivered,
                 steer_failed=steer_failed, event_sink=event_sink,
             )
@@ -229,7 +319,9 @@ class ProviderToolLoopDriver:
         self, *, root: Path, goal: str, skill_paths: Mapping[str, Path],
         tool_host: NativeLoopToolHost, binding: Mapping[str, Any],
         specs: Sequence[NativeLoopToolSpec], capability_epoch: Mapping[str, Any] | None,
-        timeout_seconds: float, cancellation_requested: Callable[[], bool],
+        timeout_seconds: float, recover_from_artifacts: bool, continue_from_saved_stage: bool,
+        cancellation_requested: Callable[[], bool],
+        checkpoint_requested: Callable[[], bool] | None,
         steer_requested: Callable[[], tuple[Any, str] | None] | None,
         steer_delivered: Callable[[Any], None] | None,
         steer_failed: Callable[[Any, str], None] | None,
@@ -244,7 +336,7 @@ class ProviderToolLoopDriver:
                 raise ValueError("Provider loop state cannot use symbolic links")
         skills = {name: path.resolve(strict=True).read_text(encoding="utf-8")
                   for name, path in skill_paths.items()}
-        tool_payloads = [spec.app_server_payload() for spec in specs]
+        tool_payloads = [spec.tool_identity() for spec in specs]
         identity = {
             "provider": self.provider, "model_id": self.model_id,
             "binding_sha256": _digest(binding), "tools_sha256": _digest(tool_payloads),
@@ -252,13 +344,42 @@ class ProviderToolLoopDriver:
             "capability_epoch_sha256": _digest(capability_epoch or {}),
         }
         state_path = root / "run-state.json"
+        state = None
+        previous_provider = None
+        previous_epoch_state = None
         if state_path.exists():
             state = json.loads(state_path.read_text(encoding="utf-8"))
-            if state.get("schema_version") != STATE_SCHEMA or state.get("identity") != identity:
+            if state.get("schema_version") != STATE_SCHEMA:
                 raise ValueError("Provider loop session identity drift")
             if state.get("messages_sha256") != _digest(state.get("messages")):
                 raise ValueError("Provider loop saved conversation changed")
-        else:
+            previous_identity = state.get("identity", {})
+            if previous_identity != identity:
+                can_switch = (
+                    recover_from_artifacts and self.provider == opencode_go.PROVIDER
+                    and previous_identity.get("provider") == "aliyun"
+                    and all(previous_identity.get(key) == identity[key] for key in
+                            ("binding_sha256", "tools_sha256", "skills_sha256", "capability_epoch_sha256"))
+                    and state.get("status") in {"UNKNOWN", "INTERRUPTED", "FAILED", "COMPLETED"}
+                    and not self._pending_calls(state["messages"])
+                )
+                can_upgrade = (
+                    capability_epoch
+                    and capability_epoch.get("previous_identity_sha256") == _digest(previous_identity)
+                    and all(previous_identity.get(key) == identity[key] for key in ("provider", "model_id", "binding_sha256"))
+                    and verified_provider_terminal_state(root, state)
+                )
+                if not can_switch and not can_upgrade:
+                    raise ValueError("Provider loop session identity drift")
+                archive = root / ("capability-history" if can_upgrade else "provider-history")
+                archive.mkdir(mode=0o700, exist_ok=True)
+                _write_json(archive / (_digest(state) + ".json"), state)
+                if can_upgrade:
+                    previous_epoch_state = state
+                else:
+                    previous_provider = "aliyun"
+                state = None
+        if state is None:
             state = {
                 "schema_version": STATE_SCHEMA, "identity": identity,
                 "thread_id": "provider-" + uuid4().hex,
@@ -268,6 +389,10 @@ class ProviderToolLoopDriver:
                                           if name != "pdf")}],
                 "status": "READY", "turn_count": 0,
             }
+            if previous_epoch_state is not None:
+                state.update(thread_id=previous_epoch_state["thread_id"], turn_count=previous_epoch_state["turn_count"])
+            if capability_epoch:
+                state["capability_epoch"] = dict(capability_epoch)
             state["messages_sha256"] = _digest(state["messages"])
             _write_json(state_path, state)
         attempt_id, started = uuid4().hex, time.monotonic()
@@ -277,7 +402,7 @@ class ProviderToolLoopDriver:
         final_message: str | None = None
         resumed = state.get("turn_count", 0) > 0
         event_path = root / "events.jsonl"
-        from reqpilotx_server.adapters.agents.codex_app_server.public_messages import PublicMessageStore
+        from reqpilotx_server.adapters.agents.public_messages import PublicMessageStore
         public_messages = PublicMessageStore(root / "messages.json")
 
         def save() -> None:
@@ -295,8 +420,22 @@ class ProviderToolLoopDriver:
                 event_sink(row)
 
         deferred_goal = None
-        if state.get("active_goal_sha256") != _digest(goal) or state.get("status") not in {"RUNNING", "UNKNOWN", "INTERRUPTED"}:
-            if self._pending_calls(state["messages"]):
+        new_goal = state.get("active_goal_sha256") != _digest(goal)
+        pending_calls = self._pending_calls(state["messages"])
+        recovered_context = ((recover_from_artifacts or continue_from_saved_stage)
+                             and not pending_calls and _previous_model_transport_failed(root, state))
+        saved_checkpoint = continue_from_saved_stage or (recover_from_artifacts and state.get("status") == "FAILED")
+        rotate_checkpoint = bool(saved_checkpoint and resumed
+                                 and (new_goal or state.get("status") in {"FAILED", "INTERRUPTED", "CHECKPOINT"}))
+        continued_context = rotate_checkpoint and not pending_calls
+        checkpoint_note = "\nRead the current saved stage and feedback through reqpilot_context. Earlier turns remain recorded by the host."
+        if recovered_context or continued_context:
+            state["provider_context_start"] = len(state["messages"])
+            state["messages"].append({"role": "user", "content": goal + checkpoint_note})
+            state["active_goal_sha256"] = _digest(goal)
+            state.pop("terminal_model_message", None)
+        elif rotate_checkpoint or new_goal or state.get("status") not in {"RUNNING", "UNKNOWN", "INTERRUPTED"}:
+            if pending_calls:
                 deferred_goal = goal
             else:
                 state["messages"].append({"role": "user", "content": goal})
@@ -304,17 +443,24 @@ class ProviderToolLoopDriver:
                 state.pop("terminal_model_message", None)
         state.update(status="RUNNING", turn_id=turn_id, attempt_id=attempt_id,
                      turn_count=state.get("turn_count", 0) + 1)
+        state.pop("reason_code", None)
         save()
         emit({"type": "turn/started", "thread_id": state["thread_id"], "turn_id": turn_id})
         receipt: dict[str, Any] = {
             "adapter_id": ADAPTER_ID, "attempt_id": attempt_id,
             "transport_kind": TRANSPORT_KIND,
+            "orchestration_engine": "langgraph",
             "identity": identity, "thread_id": state["thread_id"], "turn_id": turn_id,
             "resumed": resumed, "domain_validation_status": "HOST_OWNED",
             "is_human_accepted": False, "thread_retained": True,
             "steering_delivered_count": 0, "tools": receipts,
             "token_usage": {}, "capability_epoch_id": (capability_epoch or {}).get("epoch_id"),
+            "model_request_count": 0, "model_request_milliseconds": 0, "tool_execution_milliseconds": 0,
+            "provider_context_recovered": recovered_context,
+            "provider_context_from_saved_stage": continued_context,
         }
+        if previous_provider:
+            receipt["previous_provider"] = previous_provider
         tools = [{"type": "function", "function": {"name": spec.name,
                   "description": spec.description, "parameters": dict(spec.input_schema)}}
                  for spec in specs]
@@ -338,119 +484,178 @@ class ProviderToolLoopDriver:
             final_message = None
             return True
 
-        try:
-            client = None
-            for _ in range(_MAX_TOOL_STEPS):
-                # Controls also apply to a saved terminal response on resume.
+        model = None
+
+        def select_step(graph_state: ProviderGraphState) -> ProviderNextStep:
+            nonlocal status, final_message
+            # Controls also apply to a saved terminal response on resume.
+            if control_stopped():
+                return END
+            pending = self._pending_calls(state["messages"])
+            if not pending and not state.get("terminal_model_message") and checkpoint_requested and checkpoint_requested():
+                status = "CHECKPOINT"
+                return END
+            if graph_state["model_steps"] + graph_state["tool_steps"] >= _MAX_TOOL_STEPS:
+                status = "FAILED"
+                receipt["reason_code"] = "PROVIDER_LOOP_STEP_LIMIT"
+                return END
+            if state.get("terminal_model_message"):
+                final_message = state["terminal_model_message"]["text"]
+                status = "COMPLETED"
+                return END
+            return "tools" if pending else "model"
+
+        def run_tools() -> bool:
+            pending_images = list(state.get("pending_images") or [])
+            for call in self._pending_calls(state["messages"]):
                 if control_stopped():
-                    break
-                if state.get("terminal_model_message"):
-                    final_message = state["terminal_model_message"]["text"]
-                    status = "COMPLETED"
-                    break
-                pending = self._pending_calls(state["messages"])
-                if pending:
-                    pending_images = list(state.get("pending_images") or [])
-                    for call in pending:
-                        if control_stopped():
-                            break
-                        response = self._call_tool(
-                            root=root, thread_id=state["thread_id"],
-                            turn_id=state["call_turn_ids"][call["id"]], call=call,
-                            available=available, host=tool_host, emit=emit,
-                            receipt=receipts, control_stopped=control_stopped,
-                        )
-                        if response is None:
-                            break
-                        texts = [item["text"] for item in response["contentItems"] if item["type"] == "inputText"]
-                        images = [item["imageUrl"] for item in response["contentItems"] if item["type"] == "inputImage"]
-                        state["messages"].append({"role": "tool", "tool_call_id": call["id"],
-                                                  "content": json.dumps({"success": response["success"],
-                                                                         "text": texts}, ensure_ascii=False)})
-                        if images:
-                            pending_images.extend(images)
-                            state["pending_images"] = pending_images
-                        save()
-                        if control_stopped():
-                            break
-                    if status in {"INTERRUPTED", "FAILED"}:
-                        break
-                    continue
-                if state.get("pending_images"):
-                    images = state.pop("pending_images")
-                    state["messages"].append({"role": "user", "content": [
-                        {"type": "text", "text": "Source-bound images returned by ReqPilotX tools."},
-                        *({"type": "image_url", "image_url": {"url": url}} for url in images),
-                    ]})
-                    save()
-                if deferred_goal is not None:
-                    state["messages"].append({"role": "user", "content": deferred_goal})
-                    state["active_goal_sha256"] = _digest(deferred_goal)
-                    state.pop("terminal_model_message", None)
-                    deferred_goal = None
-                    save()
-                if steer_requested:
-                    command = steer_requested()
-                    if command:
-                        command_id, steer_text = command
-                        state["messages"].append({"role": "user", "content": str(steer_text)})
-                        save()
-                        if steer_delivered:
-                            steer_delivered(command_id)
-                            receipt["steering_delivered_count"] += 1
-                            emit({"type": "steering_delivered", "thread_id": state["thread_id"],
-                                  "turn_id": turn_id, "command_sha256": _digest(str(command_id))})
-                        elif steer_failed:
-                            steer_failed(command_id, "STEER_ACKNOWLEDGER_MISSING")
-                if client is None:
-                    # with_options retains the shared HTTP transport. Never close
-                    # this view or change the cached application's retry policy.
-                    # Fail closed if a client cannot expose this SDK contract.
-                    client = self.client_factory().with_options(max_retries=0)
-                if control_stopped():
-                    break
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    status = "FAILED"
-                    receipt["reason_code"] = "PROVIDER_LOOP_TIMEOUT"
-                    break
-                response = client.chat.completions.create(
-                    model=self.model_id, messages=_provider_messages(state["messages"]),
-                    tools=tools, tool_choice="auto", timeout=remaining,
-                )
-                message, finish = _response_message(response)
-                state["messages"].append(message)
-                if message.get("tool_calls"):
-                    state.setdefault("call_turn_ids", {}).update(
-                        {call["id"]: turn_id for call in message["tool_calls"]}
+                    return False
+                tool_start = time.monotonic()
+                try:
+                    response = self._call_tool(
+                        root=root, thread_id=state["thread_id"],
+                        turn_id=state["call_turn_ids"][call["id"]], call=call,
+                        available=available, host=tool_host, emit=emit,
+                        receipt=receipts, control_stopped=control_stopped,
                     )
-                if finish == "stop":
-                    state["terminal_model_message"] = {
-                        "text": message["content"], "message_sha256": _digest(message)
-                    }
-                save()  # Persist provider call IDs before any host mutation.
-                usage = getattr(response, "usage", None)
-                if usage is not None:
-                    usage = usage.model_dump(exclude_none=True) if hasattr(usage, "model_dump") else usage
-                    if isinstance(usage, Mapping):
-                        for name in ("prompt_tokens", "completion_tokens", "total_tokens"):
-                            if isinstance(usage.get(name), int):
-                                receipt["token_usage"][name] = receipt["token_usage"].get(name, 0) + usage[name]
-                # Keep the provider call IDs for safe resume, but do not run a
-                # host tool or accept a stop response after a control fires.
+                finally:
+                    receipt["tool_execution_milliseconds"] += round((time.monotonic() - tool_start) * 1000)
+                if response is None:
+                    return False
+                texts = [item["text"] for item in response["contentItems"] if item["type"] == "inputText"]
+                images = [item["imageUrl"] for item in response["contentItems"] if item["type"] == "inputImage"]
+                state["messages"].append({"role": "tool", "tool_call_id": call["id"],
+                                          "content": json.dumps({"success": response["success"],
+                                                                 "text": texts}, ensure_ascii=False)})
+                if images:
+                    pending_images.extend(images)
+                    state["pending_images"] = pending_images
+                save()
                 if control_stopped():
-                    break
-                if finish == "stop":
-                    final_message, status = message["content"], "COMPLETED"
-                    emit({"type": "agent_message", "thread_id": state["thread_id"],
-                          "turn_id": turn_id, "text": final_message,
-                          "phase": "final", "message_id": "final-" + attempt_id,
-                          "version": 0})
-                    break
-            else:
-                if not control_stopped():
-                    status = "FAILED"
-                    receipt["reason_code"] = "PROVIDER_LOOP_STEP_LIMIT"
+                    return False
+            return True
+
+        def request_model(request):
+            started_request = time.monotonic()
+            receipt["model_request_count"] += 1
+            try:
+                response = model.invoke(request)
+                if self.provider == opencode_go.PROVIDER:
+                    observed = response.get("model") if isinstance(response, Mapping) else getattr(response, "model", None)
+                    if observed != self.model_id:
+                        raise ValueError("OpenCode Go response model differs from the task model")
+                    receipt["provider_response_model"] = observed
+                return response
+            finally:
+                receipt["model_request_milliseconds"] += round((time.monotonic() - started_request) * 1000)
+
+        def run_model() -> bool:
+            nonlocal deferred_goal, model, status, final_message
+            if deferred_goal is not None and rotate_checkpoint:
+                # Finish persisted tool calls first. Then use the saved stage
+                # for the new request without replaying the old wire context.
+                state["provider_context_start"] = len(state["messages"])
+                state["messages"].append({"role": "user", "content": deferred_goal + checkpoint_note})
+                state["active_goal_sha256"] = _digest(deferred_goal)
+                state.pop("terminal_model_message", None)
+                receipt["provider_context_from_saved_stage"] = True
+                deferred_goal = None
+                save()
+            if state.get("pending_images"):
+                images = state.pop("pending_images")
+                state["messages"].append({"role": "user", "content": [
+                    {"type": "text", "text": "Source-bound images returned by ReqPilotX tools."},
+                    *({"type": "image_url", "image_url": {"url": url}} for url in images),
+                ]})
+                save()
+            if deferred_goal is not None:
+                state["messages"].append({"role": "user", "content": deferred_goal})
+                state["active_goal_sha256"] = _digest(deferred_goal)
+                state.pop("terminal_model_message", None)
+                deferred_goal = None
+                save()
+            if steer_requested:
+                command = steer_requested()
+                if command:
+                    command_id, steer_text = command
+                    state["messages"].append({"role": "user", "content": str(steer_text)})
+                    save()
+                    if steer_delivered:
+                        steer_delivered(command_id)
+                        receipt["steering_delivered_count"] += 1
+                        emit({"type": "steering_delivered", "thread_id": state["thread_id"],
+                              "turn_id": turn_id, "command_sha256": _digest(str(command_id))})
+                    elif steer_failed:
+                        steer_failed(command_id, "STEER_ACKNOWLEDGER_MISSING")
+            if model is None:
+                # Do not close this view or change the cached client's retry policy.
+                client = self.client_factory().with_options(max_retries=0)
+                if self.provider == opencode_go.PROVIDER:
+                    client = client.with_options(default_headers=opencode_go.session_headers(state["thread_id"]))
+                model = provider_chat_model(client, model_id=self.model_id, tools=tools)
+            if control_stopped():
+                return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                status = "FAILED"
+                receipt["reason_code"] = "PROVIDER_LOOP_TIMEOUT"
+                return False
+            context_start = state.get("provider_context_start", 1)
+            request = {"messages": _provider_messages([state["messages"][0], *state["messages"][context_start:]]),
+                       "timeout": min(remaining, _MAX_MODEL_REQUEST_SECONDS)}
+            try:
+                response = request_model(request)
+            except (APIConnectionError, APIStatusError) as exc:
+                status_code = exc.status_code if isinstance(exc, APIStatusError) else None
+                failure = {"type": type(exc).__name__, "http_status": status_code}
+                receipt.setdefault("model_request_failures", []).append(failure)
+                if not isinstance(exc, APIConnectionError) and status_code not in _RETRYABLE_MODEL_HTTP_STATUS:
+                    raise
+                # Only a model request is repeated. No assistant response or host call was accepted.
+                if control_stopped():
+                    return False
+                failure["retried"] = True
+                try:
+                    response = request_model({**request, "timeout": min(deadline - time.monotonic(), _MAX_MODEL_REQUEST_SECONDS)})
+                except (APIConnectionError, APIStatusError) as second:
+                    receipt["model_request_failures"].append({"type": type(second).__name__,
+                        "http_status": second.status_code if isinstance(second, APIStatusError) else None})
+                    raise
+            message, finish = _response_message(response)
+            state["messages"].append(message)
+            if message.get("tool_calls"):
+                state.setdefault("call_turn_ids", {}).update(
+                    {call["id"]: turn_id for call in message["tool_calls"]}
+                )
+            if finish == "stop":
+                state["terminal_model_message"] = {
+                    "text": message["content"], "message_sha256": _digest(message)
+                }
+            save()  # Persist provider call IDs before any host mutation.
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                usage = usage.model_dump(exclude_none=True) if hasattr(usage, "model_dump") else usage
+                if isinstance(usage, Mapping):
+                    for name in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                        if isinstance(usage.get(name), int):
+                            receipt["token_usage"][name] = receipt["token_usage"].get(name, 0) + usage[name]
+            # Retain the model output for resume without acting on it after a control fires.
+            if control_stopped():
+                return False
+            if finish != "stop":
+                return True
+            final_message, status = message["content"], "COMPLETED"
+            emit({"type": "agent_message", "thread_id": state["thread_id"],
+                  "turn_id": turn_id, "text": final_message,
+                  "phase": "final", "message_id": "final-" + attempt_id,
+                  "version": 0})
+            return False
+
+        try:
+            run_provider_graph(
+                select_step=select_step, run_model=run_model, run_tools=run_tools,
+                max_steps=_MAX_TOOL_STEPS,
+            )
             # Keep the final lease/cancel read in the redacted error boundary.
             # The independent PostgreSQL publication fence still protects any
             # cancellation racing with subsequent application finalization.
@@ -488,7 +693,7 @@ class ProviderToolLoopDriver:
                 raise error from None
         state["status"] = status
         state["final_message"] = final_message
-        emit({"type": "turn/completed", "thread_id": state["thread_id"],
+        emit({"type": "turn/checkpoint" if status == "CHECKPOINT" else "turn/completed", "thread_id": state["thread_id"],
               "turn_id": turn_id, "status": status})
         state_snapshot = {key: value for key, value in state.items() if key != "last_receipt"}
         state_reference = "turn-state-" + attempt_id + ".json"
@@ -541,8 +746,26 @@ class ProviderToolLoopDriver:
                 if row not in receipt:
                     receipt.append(row)
                 return old["response"]
+            recover = getattr(host, "recover_invoked", None)
+            if old.get("status") == "INVOKING" and callable(recover):
+                recovered = recover(name, args, identity)
+                if recovered is not None:
+                    response = _tool_response(recovered)
+                    response_sha256 = _digest(response)
+                    _write_json(path, {"identity": identity, "status": "RETURNED", "arguments": args,
+                                       "response": response, "response_sha256": response_sha256,
+                                       "recovered": True})
+                    row = {**identity, "success": response["success"], "response_sha256": response_sha256}
+                    receipt.append(row)
+                    emit({"type": "tool_completed", **row})
+                    return response
             raise _ToolOutcomeUnknown()
-        emit({"type": "tool_started", **identity})
+        from reqpilotx_server.application.agent_workflow.native_loop_progress import known_portable_operation
+
+        activity = {"type": "tool_started", **identity}
+        if name == "reqpilot_run" and (operation := known_portable_operation(args)):
+            activity["operation"] = operation
+        emit(activity)
         # A heartbeat/event callback can observe cancellation after the batch
         # check. Do not create an ambiguous INVOKING receipt for an uncalled tool.
         if control_stopped():

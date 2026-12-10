@@ -2,6 +2,7 @@ from reqpilotx_server.application.agent_workflow import source_item_delivery_bri
 from reqpilotx_server.application.agent_workflow import source_item_review_context as review_context
 from reqpilotx_server.application.agent_workflow import source_item_loop_jobs as loop
 from reqpilotx_server.application.agent_workflow import source_document_loop_jobs as source_loop
+from reqpilotx_server.application.agent_workflow import source_workflow_continuation as continuation
 from reqpilotx_server.application.agent_workflow import native_loop_capabilities as capabilities
 from reqpilotx_server.application.agent_workflow import source_item_manual_decision_api as engineer
 from reqpilotx_server.application.agent_workflow import native_loop_finalization as finalization
@@ -41,6 +42,7 @@ SPECS = (
     RouteSpec(f"{ROOT}/loop/{{task_id}}/capability", capabilities.upgrade_native_loop_capability, "POST"),
     RouteSpec(f"{ROOT}/loop/{{task_id}}/finalize", finalization.finalize_source_item_loop, "POST", status_code=202),
     RouteSpec(f"{ROOT}/extraction-loop", source_loop.start_source_document_loop, "POST", status_code=202),
+    RouteSpec(f"{ROOT}/continue-workflow", continuation.continue_source_workflow, "POST", status_code=202),
     RouteSpec(f"{ROOT}/extraction-loop/latest", source_loop.get_latest_source_document_loop, "GET"),
     RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}", source_loop.get_source_document_loop, "GET"),
     RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}/stages/{{stage}}", source_loop.get_source_document_stage, "GET"),

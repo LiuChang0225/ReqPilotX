@@ -30,7 +30,7 @@ def bind_map_edit(snapshot, request, source_path, base_dir=None, *, source_displ
     native navigation. Exact quotes/markers must resolve uniquely within it.
     """
     _fields(request, {'schema_version', 'nodes', 'logical_tables', 'source_dispositions',
-        'remove_node_ids', 'remove_table_ids'}, 'Map edit')
+        'remove_node_ids', 'remove_table_ids', 'reviewed_visual_pages'}, 'Map edit')
     if request.get('schema_version') != 'reqpilot-map-edit/v1':
         raise ValueError('Expected reqpilot-map-edit/v1')
     decisions = {'schema_version': 'reqpilot-map-decisions/v2', 'source_sha256': snapshot.source_sha256,
@@ -216,6 +216,8 @@ def bind_map_edit(snapshot, request, source_path, base_dir=None, *, source_displ
             _fields(entry, {'source_node_id', 'disposition', 'reason', 'start_offset', 'end_offset'}, 'disposition')
             entry['source_node_id'] = source(entry.get('source_node_id'), 'disposition').source_node_id
         decisions['source_dispositions'] = entries
+    if 'reviewed_visual_pages' in request:
+        decisions['reviewed_visual_pages'] = request['reviewed_visual_pages']
     return decisions, {'schema_version': 'reqpilot-map-edit-binding/v1', 'source_sha256': snapshot.source_sha256,
         'source_ir_sha256': core.canonical_json_sha256(snapshot.model_dump(mode='json')),
         'base_map_sha256': base_sha, 'bindings': bindings,

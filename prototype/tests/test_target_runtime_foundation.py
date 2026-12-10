@@ -159,61 +159,7 @@ class RuntimeSettingsTests(unittest.TestCase):
         self.assertEqual(settings.agent_runtime_backend, AgentRuntimeBackend.NONE)
         self.assertFalse(settings.agent_customer_data_enabled)
 
-    def test_codex_agent_runtime_requires_local_absolute_existing_paths(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            codex_bin = root / "codex"
-            codex_bin.touch()
-            codex_home = root / "codex-home"
-            codex_home.mkdir()
-            settings = RuntimeSettings.from_environment(
-                environment={
-                    "REQPILOT_AGENT_RUNTIME": "codex-app-server",
-                    "REQPILOT_CODEX_BIN": str(codex_bin),
-                    "REQPILOT_CODEX_HOME": str(codex_home),
-                    "REQPILOT_AGENT_CUSTOMER_DATA_ENABLED": "true",
-                },
-                prototype_dir=root,
-            )
-            self.assertEqual(
-                settings.agent_runtime_backend,
-                AgentRuntimeBackend.CODEX_APP_SERVER,
-            )
-            self.assertEqual(settings.codex_bin, codex_bin)
-            self.assertEqual(settings.codex_home, codex_home)
-            self.assertTrue(settings.agent_customer_data_enabled)
 
-            with self.assertRaisesRegex(
-                RuntimeConfigurationError,
-                "currently local-only",
-            ):
-                RuntimeSettings.from_environment(
-                    environment={
-                        "REQPILOT_ENV": "cloud",
-                        "REQPILOT_DATABASE_URL": "postgresql://db/reqpilotx",
-                        "REQPILOT_ALLOWED_HOSTS": "reqpilot.example.com",
-                        "REQPILOT_ALLOWED_ORIGINS": "https://reqpilot.example.com",
-                        "REQPILOT_OSS_REGION": "cn-hangzhou",
-                        "REQPILOT_OSS_BUCKET": "private-bucket",
-                        "REQPILOT_AGENT_RUNTIME": "codex-app-server",
-                        "REQPILOT_CODEX_BIN": str(codex_bin),
-                        "REQPILOT_CODEX_HOME": str(codex_home),
-                    },
-                    prototype_dir=root,
-                )
-
-    def test_codex_agent_runtime_rejects_missing_paths(self) -> None:
-        with self.assertRaisesRegex(
-            RuntimeConfigurationError,
-            "existing file",
-        ):
-            RuntimeSettings.from_environment(
-                environment={
-                    "REQPILOT_AGENT_RUNTIME": "codex-app-server",
-                    "REQPILOT_CODEX_BIN": "/missing/codex",
-                    "REQPILOT_CODEX_HOME": "/missing/codex-home",
-                }
-            )
 
     def test_agent_customer_data_flag_rejects_ambiguous_values(self) -> None:
         with self.assertRaisesRegex(
@@ -1423,6 +1369,12 @@ class PostgresCompatibilityTests(unittest.TestCase):
 
 
 class AppFactoryBoundaryTests(unittest.TestCase):
+    def test_parser_lab_is_not_exposed_in_cloud_mode(self) -> None:
+        from dataclasses import replace
+        settings = replace(application_runtime.RUNTIME_SETTINGS, deployment_mode=DeploymentMode.CLOUD)
+        app = create_app(settings=settings)
+        self.assertFalse(any(str(getattr(route, "path", "")).startswith("/api/parser-lab") for route in app.routes))
+
     def test_cloud_host_and_origin_are_explicit(self) -> None:
         static_dir = Path(__file__).resolve().parents[2] / "apps/web/dist"
         settings = RuntimeSettings(
@@ -1572,14 +1524,10 @@ class AppFactoryBoundaryTests(unittest.TestCase):
                 "agent.source-item.classify",
                 "agent.source-item.decompose",
                 "agent.source-item.analyze",
-                "agent.document-map",
                 "agent.native-baseline.accept",
-                "agent.parent-provision.recognize",
                 "agent.source-item.scope-revision",
                 "agent.source-item-text.baseline",
                 "agent.source-requirement.baseline",
-                "agent.structure.handoff",
-                "agent.structure.propose",
                 "document.extract",
                 "structure.optimize",
                 "document.restore",
@@ -1591,18 +1539,14 @@ class AppFactoryBoundaryTests(unittest.TestCase):
         self.assertEqual(
             {handler.__module__ for handler in handlers.values()},
             {
-                "reqpilotx_server.application.agent_workflow.document_map_jobs",
                 "reqpilotx_server.application.agent_workflow.source_document_loop_jobs",
                 "reqpilotx_server.application.agent_workflow.source_item_loop_jobs",
                 "reqpilotx_server.application.agent_workflow.source_item_direct_revision",
                 "reqpilotx_server.application.agent_workflow.source_item_image_jobs",
                 "reqpilotx_server.application.agent_workflow.source_item_classification_jobs",
                 "reqpilotx_server.application.agent_workflow.source_item_agent_jobs",
-                "reqpilotx_server.application.agent_workflow.native_parent_provision_jobs",
                 "reqpilotx_server.application.agent_workflow.native_structure_baseline_jobs",
-                "reqpilotx_server.application.agent_workflow.native_structure_handoff_jobs",
                 "reqpilotx_server.application.agent_workflow.source_requirement_jobs",
-                "reqpilotx_server.application.agent_workflow.structure_proposal_jobs",
                 "reqpilotx_server.application.assessment",
                 "reqpilotx_server.application.exports",
                 "reqpilotx_server.application.extraction.document_jobs",

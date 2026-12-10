@@ -298,24 +298,6 @@ def _agent_runtime():
     return RUNTIME_STATE.container.agent_runtime
 
 
-def _codex_semantic_provider():
-    if (
-        RUNTIME_STATE.container is None
-        or RUNTIME_STATE.container.semantic_provider is None
-    ):
-        raise RuntimeError("Codex semantic provider is not initialized.")
-    return RUNTIME_STATE.container.semantic_provider
-
-
-def _codex_requirement_atomization_provider():
-    if (
-        RUNTIME_STATE.container is None
-        or RUNTIME_STATE.container.requirement_atomization_provider is None
-    ):
-        raise RuntimeError("Codex atomization provider is not initialized.")
-    return RUNTIME_STATE.container.requirement_atomization_provider
-
-
 def _agent_customer_data_enabled() -> bool:
     if RUNTIME_STATE.container is None:
         return False

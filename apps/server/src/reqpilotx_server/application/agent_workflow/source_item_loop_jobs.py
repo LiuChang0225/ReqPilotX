@@ -6,24 +6,26 @@ from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from reqpilotx_server.adapters.agents.codex_app_server.native_loop_driver import (
-    LocalCodexAppServerNativeLoopDriver,
+from reqpilotx_server.adapters.agents.native_task_runtime import (
     _write_json,
+    native_loop_skill_paths,
 )
 from reqpilotx_server.adapters.agents.provider_tool_loop import (
     build_provider_tool_loop_driver,
     provider_loop_ready,
+    provider_task_supported,
+    TRANSPORT_KIND,
 )
-from reqpilotx_server.infrastructure.runtime_settings import AgentRuntimeBackend
-from reqpilotx_server.application.agent_workflow.document_map_jobs import _container
+from reqpilotx_server.application.agent_workflow.document_map_jobs import _container, remaining_document_map_scope_ids
 from reqpilotx_server.application.agent_workflow.native_loop_tools import NativeLoopToolHost
 from reqpilotx_server.application.agent_workflow.native_loop_workspace import (
     export_current_review_input,
@@ -45,11 +47,21 @@ from reqpilotx_server.application.agent_workflow.source_requirement_baseline imp
     DocumentMapArtifactV1,
     SourceRequirementBaselineArtifactV1,
     SourceRequirementBaselineValidationReceiptV1,
+    _record_scope_id,
     canonical_json_sha256,
 )
 from reqpilotx_server.application.agent_workflow.source_requirement_jobs import (
     publish_agent_source_item_revision,
     _load_product_baseline_artifact,
+)
+from reqpilotx_server.application.agent_workflow.source_pipeline import (
+    PHASE_BY_OPERATION,
+    reject_failed_agent_attempt,
+    source_pipeline_outcome,
+)
+from reqpilotx_server.application.agent_workflow.source_evidence_lookup import (
+    evidence_search_spec,
+    lookup_frozen_evidence,
 )
 from reqpilotx_server.application.errors import ApplicationError
 from reqpilotx_server.application.transport import ResponseSink
@@ -67,6 +79,8 @@ class LoopStartRequestV1(BaseModel):
     command_id: str = Field(min_length=1, max_length=160)
     expected_source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     expected_baseline_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    expected_document_map_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None)
+    full_workflow: bool = Field(default=False, exclude_if=lambda value: not value)
     goal: str = Field(min_length=1, max_length=12000)
     origin: Literal["USER_REQUEST", "AGENT_SELF_REVIEW"] = "USER_REQUEST"
     source_item_ids: tuple[str, ...] = Field(default=(), max_length=512)
@@ -149,6 +163,7 @@ def _portable(root, operation, **arguments):
                 flag = '--' + name.replace('_', '-')
                 command += [flag + '=' + str(item)] if name == 'query' else [flag, str(item)]
     child_environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    child_environment.pop("REQPILOT_OPENCODE_GO_API_KEY", None)
     if getattr(sys, "frozen", False):
         child_environment.update({
             "REQPILOT_FROZEN_PYTHON_CHILD": "1",
@@ -247,11 +262,17 @@ def _public(container, root, meta):
     )
     runtime_path = root / "runtime/run-state.json"
     runtime = _read(runtime_path) if runtime_path.exists() else {}
+    supported = provider_task_supported(meta, runtime)
     controls = _read(root / "controls.json")
     head = _read(root / "review/workspace-manifest.json")
     status = job.status.value if job else "PREPARING"
     active = status in ACTIVE
     non_cancellable = bool(job and job.progress.get("non_cancellable"))
+    workflow = None
+    if meta.get("request", {}).get("full_workflow"):
+        phase = root / "workflow-phase.json"
+        workflow = (job.result or {}).get("workflow") if status == "SUCCEEDED" else None
+        workflow = workflow or {"phase": _read(phase)["phase"] if phase.is_file() else "DECOMPOSITION", "complete": False}
     return {
         "schema_version": TASK_SCHEMA,
         "task_id": meta["task_id"],
@@ -266,6 +287,7 @@ def _public(container, root, meta):
         "initial_baseline_sha256": meta["initial_baseline_sha256"],
         "working_baseline_sha256": head["current"]["baseline_sha256"],
         "review_sha256": head["review_sha256"],
+        **({"workflow": workflow, "analysis_policy": meta["analysis_policy"], "task_mode": "WORKING_BASELINE"} if workflow else {}),
         "origin": meta["origin"],
         "progress": job.progress if job else {},
         "result": job.result if job and status == "SUCCEEDED" else None,
@@ -280,9 +302,9 @@ def _public(container, root, meta):
         "open_review_feedback_count": sum(
             item["status"] != "ADDRESSED" for item in head["feedback"]
         ),
-        "can_steer": not (active and non_cancellable),
+        "can_steer": supported and not (active and non_cancellable),
         "can_interrupt": active and not non_cancellable,
-        "can_resume": not active,
+        "can_resume": supported and not active,
         "is_human_accepted": False,
         "configured_plugin_bundle_sha256": meta.get("active_plugin_bundle_sha256")
         or meta.get("plugin_bundle_sha256"),
@@ -303,15 +325,7 @@ def start_source_item_loop(
 ):
     response.headers.update(_no_store_headers())
     container = _container()
-    provider_runtime = (
-        getattr(container.settings, "agent_runtime_backend", None)
-        is AgentRuntimeBackend.PROVIDER_TOOL_LOOP
-    )
-    if not container.settings.agent_customer_data_enabled or (
-        not provider_loop_ready(container.settings)
-        if provider_runtime
-        else not container.settings.codex_bin or not container.settings.codex_home
-    ):
+    if not provider_loop_ready(container.settings):
         raise ApplicationError(
             status_code=503, detail="当前自主 Agent 执行器尚未配置。"
         )
@@ -334,6 +348,8 @@ def start_source_item_loop(
     if (
         baseline.source_sha256 != payload.expected_source_sha256
         or baseline.artifact_sha256 != payload.expected_baseline_sha256
+        or (payload.expected_document_map_sha256 is not None
+            and bundle["document_map"].artifact_sha256 != payload.expected_document_map_sha256)
     ):
         raise ApplicationError(
             status_code=409, detail="原文工作版已改变，请刷新后提出修改。"
@@ -368,6 +384,7 @@ def start_source_item_loop(
             root / "import",
             expected_baseline_sha256=baseline.artifact_sha256,
             native_publication=bundle.get("native_publication"),
+            **({"full_workflow": True} if payload.full_workflow else {}),
         )
         _portable(
             root,
@@ -376,7 +393,7 @@ def start_source_item_loop(
             baseline_dir=root / "import",
             source=exported["source_path"],
         )
-        initial_feedback = [
+        initial_feedback = [] if payload.full_workflow else [
             {
                 "origin": "USER"
                 if payload.origin == "USER_REQUEST"
@@ -406,9 +423,11 @@ def start_source_item_loop(
                     + feedback["feedback_id"],
                 }
             )
-        _record_feedback(root, initial_feedback, payload.command_id)
+        if initial_feedback:
+            _record_feedback(root, initial_feedback, payload.command_id)
         meta = {
             "schema_version": TASK_SCHEMA,
+            "runtime_kind": TRANSPORT_KIND,
             "task_id": task_id,
             "project_id": project_id,
             "document_id": document_id,
@@ -424,6 +443,8 @@ def start_source_item_loop(
             "source_item_ids": list(payload.source_item_ids),
             "feedback_ids": list(payload.feedback_ids),
             "request": payload.model_dump(mode="json"),
+            **({"analysis_policy": exported["analysis_policy"], "knowledge_catalog_sha256": exported["knowledge_catalog_sha256"]}
+               if payload.full_workflow else {}),
             "latest_job_id": None,
         }
         _write_json(root / "controls.json", {"steering": [], "interrupt_commands": []})
@@ -435,6 +456,7 @@ def start_source_item_loop(
             command_id=payload.command_id,
             goal=payload.goal,
             expected_baseline_sha256=baseline.artifact_sha256,
+            **({"native_publication": bundle["native_publication"]} if bundle.get("native_publication") else {}),
         )
         return _public(container, root, meta)
 
@@ -610,6 +632,9 @@ def steer_source_item_loop(
             )
         )
     with _locked(root):
+        state_path = root / "runtime/run-state.json"
+        if not provider_task_supported(_read(root / "task.json"), _read(state_path) if state_path.is_file() else {}):
+            raise ApplicationError(status_code=409, detail="此任务的运行时已移除。请从原文发起新任务。")
         meta, controls = _read(root / "task.json"), _read(root / "controls.json")
         previous = next(
             (
@@ -651,6 +676,7 @@ def steer_source_item_loop(
                 "status": "PENDING",
                 "text": payload.feedback,
                 "origin": payload.origin,
+                "source_item_ids": list(payload.source_item_ids),
                 "feedback_ids": receipt["added_feedback_ids"],
                 "review_sha256": receipt["review_sha256"],
             }
@@ -709,6 +735,9 @@ def resume_source_item_loop(
             )
         )
     with _locked(root):
+        state_path = root / "runtime/run-state.json"
+        if not provider_task_supported(_read(root / "task.json"), _read(state_path) if state_path.is_file() else {}):
+            raise ApplicationError(status_code=409, detail="此任务的运行时已移除。请从原文发起新任务。")
         meta = _read(root / "task.json")
         latest = (
             container.jobs.get(meta["latest_job_id"])
@@ -749,20 +778,18 @@ def resume_source_item_loop(
                 status_code=409, detail="相同接续命令不能替换为不同内容。"
             )
         if payload.command_id not in command_log:
-            _record_feedback(
-                root,
-                [
-                    {
-                        "origin": "USER"
-                        if payload.origin == "USER_REQUEST"
-                        else "AGENT_SELF_REVIEW",
-                        "text": payload.goal,
-                        "source_item_ids": list(payload.source_item_ids),
-                    }
-                ],
-                payload.command_id,
-            )
+            if not meta.get("request", {}).get("full_workflow") or "goal" in payload.model_fields_set or payload.source_item_ids:
+                _record_feedback(
+                    root,
+                    [{
+                        "origin": "USER" if payload.origin == "USER_REQUEST" else "AGENT_SELF_REVIEW",
+                        "text": payload.goal, "source_item_ids": list(payload.source_item_ids),
+                    }],
+                    payload.command_id,
+                )
             command_log[payload.command_id] = request_sha
+            if meta.get("source_item_ids"):
+                meta["source_item_ids"] = sorted(set(meta["source_item_ids"]) | set(payload.source_item_ids))
             _write_json(root / "task.json", meta)
         _enqueue(
             container,
@@ -777,6 +804,239 @@ def resume_source_item_loop(
         return _public(container, root, meta)
 
 
+def _revision_scope_ids(previous, successor, diff):
+    affected = set(diff.get("affected_scope_ids", ()))
+    changed = set(diff.get("created_source_item_ids", ())) | set(diff.get("retired_source_item_ids", ())) | set(diff.get("restored_source_item_ids", ()))
+    changes = diff.get("changes", [])
+    if isinstance(changes, list):
+        changed.update(change["source_item_id"] for change in changes)
+    else:
+        changed.update(diff.get("source_rebinding", {}).get("rebound_source_item_ids", ()))
+    changed.update(change["source_item_id"] for change in diff.get("annotation_changes", ()))
+    for record in (*previous.records, *successor.records):
+        if record.source_record_id in changed:
+            affected.add(_record_scope_id(record))
+    if isinstance(changes, dict):
+        for node_id in changes.get("changed_node_ids", ()):
+            affected.add(f"text:{node_id}")
+    return tuple(sorted(affected))
+
+
+def _addressed_application_feedback(meta, head):
+    prefix = "Existing source-bound feedback "
+    known = set(meta.get("feedback_ids", []))
+    return tuple(sorted({
+        item["rationale"].removeprefix(prefix)
+        for item in head.get("feedback", [])
+        if item["status"] == "ADDRESSED" and item.get("rationale", "").startswith(prefix)
+        and item["rationale"].removeprefix(prefix) in known
+    }))
+
+
+class _FocusedReviewToolHost(NativeLoopToolHost):
+    def __init__(self, *, task_root, focus_ids, **kwargs):
+        super().__init__(**kwargs)
+        self.task_root = task_root
+        self.focus_ids = frozenset(focus_ids)
+        self.original = SourceRequirementBaselineArtifactV1.model_validate(
+            _read(task_root / "import/source-requirement-baseline.json")
+        )
+
+    def _selection(self):
+        head = _read(self.workspace / "workspace-manifest.json")
+        current_dir = self._path(head["current"]["version_path"])
+        baseline = SourceRequirementBaselineArtifactV1.model_validate(_read(current_dir / "source-requirement-baseline.json"))
+        steering = _read(self.task_root / "controls.json")["steering"]
+        focus = self.focus_ids | {sid for entry in steering for sid in entry.get("source_item_ids", ())}
+        records = {r.source_record_id: r for r in (*self.original.records, *baseline.records)}
+        scopes = {_record_scope_id(records[sid]) for sid in focus if sid in records}
+        nodes = {records[sid].node_id for sid in focus if sid in records}
+        mixed = [(r.logical_table_scope_id, f"text:{r.node_id}")
+                 for r in records.values() if r.logical_table_scope_id and r.text_bindings and not r.image_bindings]
+        scopes.update(text for table, text in mixed if table in scopes)
+        scopes.update(table for table, text in mixed if text in scopes)
+        active = {r.source_record_id for r in baseline.records if r.source_record_id in focus}
+        retired_scopes = {_record_scope_id(records[sid]) for sid in focus - active if sid in records}
+        active.update(r.source_record_id for r in baseline.records if _record_scope_id(r) in retired_scopes)
+        return baseline, active, scopes, nodes
+
+    def invoke(self, name, args):
+        if name != "reqpilot_run" or args.get("operation") not in {"review-packet", "review-revise", "review-close"}:
+            return super().invoke(name, args)
+        operation = args["operation"]
+        arguments = args.get("arguments", {})
+        try:
+            baseline, ids, scopes, nodes = self._selection()
+            if operation == "review-packet":
+                if not arguments.get("source_item_id") and ids:
+                    args = {**args, "arguments": {**arguments, "source_item_id": sorted(ids)}}
+            else:
+                value = _read(self._path(arguments["input"]))
+                if operation == "review-revise":
+                    changed_items = {item["source_record_id"] for item in value.get("decisions", [])}
+                    for field in ("visual_readings", "annotation_updates"):
+                        changed_items.update(item["source_item_id"] for item in value.get(field, []))
+                    affected = set((value.get("scope_revision") or {}).get("affected_scope_ids", ()))
+                    if changed_items - ids or affected - scopes:
+                        raise ValueError("本次反馈只授权修改所选条目及其关联原文范围。其它内容可读取供核对。")
+                else:
+                    directory = self._path(value["candidate_path"])
+                    diff = _read(directory / "revision-diff.json")
+                    successor = SourceRequirementBaselineArtifactV1.model_validate(_read(directory / "source-requirement-baseline.json"))
+                    affected = set(_revision_scope_ids(baseline, successor, diff))
+                    if affected - scopes - {f"text:{node_id}" for node_id in nodes}:
+                        raise ValueError("候选工作版超出反馈范围，请保持其它原文条目及结构。")
+        except (OSError, TypeError, KeyError, ValueError) as exc:
+            return {"success": False, "content_items": [{"type": "inputText", "text": str(exc)}]}
+        return super().invoke(name, args)
+
+
+class _SavedBaselineToolHost(NativeLoopToolHost):
+    _catalog = "versions/initial/knowledge-catalog.json"
+
+    def __init__(self, *, task_root, analysis_policy, **kwargs):
+        super().__init__(**kwargs)
+        self.task_root = task_root
+        self.analysis_policy = analysis_policy
+
+    def specs(self):
+        return [*super().specs(), evidence_search_spec()]
+
+    def invoke(self, name, args):
+        if name == "reqpilot_find_evidence":
+            if self.analysis_policy["status"] == "SKIPPED":
+                return self._text({"status": "SKIPPED", "reason": self.analysis_policy["reason"]})
+            try:
+                catalog = self._path(self._catalog)
+                self._trusted_input(catalog)
+                return self._text(lookup_frozen_evidence(catalog, args))
+            except (KeyError, OSError, TypeError, ValueError) as exc:
+                return {"success": False, "content_items": [{"type": "inputText", "text": str(exc)}]}
+        if name != "reqpilot_run":
+            return super().invoke(name, args)
+        operation = args.get("operation")
+        if PHASE_BY_OPERATION.get(operation) in {"PARSER", "STRUCTURE", "SOURCE_ITEMS"}:
+            return self._text({"status": "SAVED_BASELINE_ALREADY_AVAILABLE",
+                "next": "Read the existing review bundle and continue with decomposition and assessment."})
+        if operation in {"analysis-packet", "compile-assessments"} and self.analysis_policy["status"] == "SKIPPED":
+            return self._text({"status": "SKIPPED", "reason": self.analysis_policy["reason"],
+                "next": "Save the decomposition and deliver the draft without automatic compliance analysis."})
+        if operation == "analysis-packet":
+            arguments = args.get("arguments", {})
+            try:
+                if remaining := self._undecided_analysis_parents(arguments):
+                    return self._text({"status": "WAITING_FOR_DECOMPOSITION", "remaining_count": len(remaining),
+                        "source_item_ids": sorted(remaining)[:20],
+                        "next": "Save KEEP or SPLIT for the current requirements before analysis."})
+            except (KeyError, ValueError, OSError, TypeError) as exc:
+                return {"success": False, "content_items": [{"type": "inputText", "text": str(exc)}]}
+            args = {**args, "arguments": {**arguments, "knowledge_catalog": self._catalog}}
+        if phase := PHASE_BY_OPERATION.get(operation):
+            path = self.task_root / "workflow-phase.json"
+            if not path.is_file() or _read(path).get("phase") != phase:
+                _write_json(path, {"phase": phase})
+        return super().invoke(name, args)
+
+
+def _saved_baseline_for_reasoning(host):
+    head = _read(host.workspace / "workspace-manifest.json")
+    if (host._path(head["source"]["path"]).suffix.lower() != ".pdf"
+            or any(item["status"] in {"OPEN", "UNRESOLVED"} for item in head["feedback"])):
+        return None
+    directory = host._path(head["current"]["version_path"])
+    document_map = DocumentMapArtifactV1.model_validate(_read(directory / "document-map.json"))
+    baseline = SourceRequirementBaselineArtifactV1.model_validate(_read(directory / "source-requirement-baseline.json"))
+    if document_map.evidence_state != "SUFFICIENT" or remaining_document_map_scope_ids(
+            document_map, baseline, _read(directory / "table-previews.json")):
+        return None
+    return head, directory
+
+
+def _finish_saved_baseline(container, root, meta, job, context, host, driver, head, baseline_dir):
+    from reqpilotx_server.application.agent_workflow.source_document_reasoning import run_source_document_reasoning
+
+    workspace = host.workspace
+    source = host._path(head["source"]["path"])
+    catalog = baseline_dir / "knowledge-catalog.json"
+    binding = {"baseline_sha256": head["current"]["baseline_sha256"],
+               "catalog_sha256": meta["knowledge_catalog_sha256"]}
+    if _read(catalog)["catalog_sha256"] != binding["catalog_sha256"]:
+        raise ValueError("Frozen project catalog changed before saved-baseline reasoning")
+    checkpoint = root / "reasoning-checkpoint.json"
+    saved = _read(checkpoint) if checkpoint.is_file() else {}
+    if saved.get("binding") != binding:
+        saved = {"binding": binding, "stages": {}}
+    names = {"compile-decomposition": "source-item-decomposition.json",
+             "compile-assessments": "source-item-assessments.json"}
+
+    def pending_feedback():
+        controls = _read(root / "controls.json")
+        return any(item["status"] == "PENDING" for item in controls["steering"])
+
+    def saved_artifact(operation):
+        entry = saved["stages"].get(operation)
+        if entry:
+            path = host._path(entry["path"])
+            if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+                raise ValueError("Saved reasoning stage changed")
+            return path
+        path = baseline_dir / names[operation]
+        return path if path.is_file() else None
+
+    def run_tool(operation, **arguments):
+        if phase := PHASE_BY_OPERATION.get(operation):
+            _write_json(root / "workflow-phase.json", {"phase": phase})
+        return _portable(root, operation, **arguments)
+
+    def persist_stage(operation, arguments, identity):
+        with _locked(root):
+            if context.cancellation_requested() or pending_feedback():
+                return False
+            if _read(workspace / "workspace-manifest.json")["review_sha256"] != head["review_sha256"]:
+                raise ValueError("Review changed during saved-baseline reasoning")
+            path = arguments["output_dir"] / names[operation]
+            saved["stages"][operation] = {"path": str(path.relative_to(workspace)),
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "evidence": identity}
+            _write_json(checkpoint, saved)
+        return True
+
+    artifacts = run_source_document_reasoning(workspace=workspace, baseline_dir=baseline_dir,
+        source_path=source, catalog_path=catalog, policy=meta["analysis_policy"],
+        goal=job.payload["goal"], driver=driver, context=context, deadline=time.monotonic() + 1800,
+        feedback_pending=pending_feedback, run_tool=run_tool, stage_saved=persist_stage,
+        decomposition=saved_artifact("compile-decomposition"), assessments=saved_artifact("compile-assessments"))
+    with _locked(root):
+        if artifacts is None or context.cancellation_requested() or pending_feedback():
+            return {"schema_version": "source-item-loop-result/v1", "task_id": meta["task_id"],
+                    "status": "NEEDS_CONTINUATION", "application_saved": False}
+        if _read(workspace / "workspace-manifest.json")["review_sha256"] != head["review_sha256"]:
+            raise ValueError("Saved review is no longer current")
+        if head.get("delivery") and all((baseline_dir / path.name).is_file()
+                and (baseline_dir / path.name).read_bytes() == path.read_bytes() for path in artifacts.values()):
+            current, output = head, host._path(head["delivery"]["path"])
+        else:
+            revision_input = workspace / ("host-revision-" + uuid4().hex + ".json")
+            _write_json(revision_input, {"schema_version": "reqpilot-review-revision/v1",
+                "expected_review_sha256": head["review_sha256"], "expected_baseline_sha256": binding["baseline_sha256"]})
+            candidate = workspace / ("host-candidate-" + uuid4().hex)
+            _portable(root, "review-revise", review_dir=workspace, input=revision_input, output_dir=candidate,
+                      analysis_policy=baseline_dir / "analysis-policy.json", **artifacts)
+            output = workspace / "deliveries" / ("host-" + uuid4().hex)
+            run_tool("deliver", source=source, baseline_dir=candidate, output_dir=output)
+            close = workspace / ("host-close-" + uuid4().hex + ".json")
+            _write_json(close, {"expected_review_sha256": head["review_sha256"],
+                "candidate_path": str(candidate.relative_to(workspace)), "delivery_path": str(output.relative_to(workspace))})
+            current = _portable(root, "review-close", review_dir=workspace, input=close)
+        if context.cancellation_requested():
+            return {"schema_version": "source-item-loop-result/v1", "task_id": meta["task_id"],
+                    "status": "INTERRUPTED", "application_saved": False}
+        proof = {"transport_kind": "HOST_VERIFIED_WORKFLOW", "source_sha256": meta["source_sha256"],
+                 "baseline_sha256": binding["baseline_sha256"], "catalog_sha256": binding["catalog_sha256"],
+                 "review_sha256": current["review_sha256"], "stages": saved["stages"],
+                 "workbook_sha256": _read(output / "delivery-receipt.json")["xlsx_sha256"]}
+        return _publish_loop(container, root, meta, job, context, proof, {"review_sha256": current["review_sha256"]})
+
+
 def run_durable_source_item_loop(job, context):
     container, root, meta = _existing(
         job.payload["project_id"], job.aggregate_id, job.payload["task_id"]
@@ -788,6 +1048,12 @@ def run_durable_source_item_loop(job, context):
         raise NonRetryableJobError(
             error_code="native_loop_job_superseded",
             message="The native task delivery is no longer current.",
+        )
+    state_path = root / "runtime/run-state.json"
+    if not provider_task_supported(meta, _read(state_path) if state_path.is_file() else {}):
+        raise NonRetryableJobError(
+            error_code="agent_task_runtime_retired",
+            message="Start a new task with the configured provider. This task has no supported runtime binding.",
         )
     publish_path = root / ("publish-request-" + job.job_id + ".json")
     if job.payload.get("finalization"):
@@ -814,10 +1080,19 @@ def run_durable_source_item_loop(job, context):
     )
 
     plugin_root = native_loop_plugin_for_job(root, meta, job.payload)
-    host = NativeLoopToolHost(
+    full_workflow = meta.get("request", {}).get("full_workflow") is True
+    focus_ids = meta.get("source_item_ids", ()) or meta.get("request", {}).get("source_item_ids", ())
+    if full_workflow:
+        host_type, options = _SavedBaselineToolHost, {"task_root": root, "analysis_policy": meta["analysis_policy"]}
+    elif focus_ids:
+        host_type, options = _FocusedReviewToolHost, {"task_root": root, "focus_ids": focus_ids}
+    else:
+        host_type, options = NativeLoopToolHost, {}
+    host = host_type(
         workspace=root / "review",
         plugin_root=plugin_root,
         publish_request=publication_request,
+        **options,
     )
 
     def pending_steer():
@@ -868,25 +1143,24 @@ def run_durable_source_item_loop(job, context):
                 }
             )
 
-    if getattr(container.settings, "agent_runtime_backend", None) is AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
-        driver = build_provider_tool_loop_driver(container.settings)
-    else:
-        driver = LocalCodexAppServerNativeLoopDriver(
-            codex_bin=container.settings.codex_bin,
-            codex_home=container.settings.codex_home,
-            repository_root=container.settings.development_root or root,
-            model_id=container.settings.agent_model_id,
-        )
-    from reqpilotx_server.adapters.agents.codex_app_server.native_loop_pdf import native_loop_skill_paths
+    driver = build_provider_tool_loop_driver(container.settings)
+    if full_workflow and (saved := _saved_baseline_for_reasoning(host)):
+        return _finish_saved_baseline(container, root, meta, job, context, host, driver, *saved)
     from reqpilotx_server.application.agent_workflow.native_task_brief import render_task_goal, save_task_brief
     timeout_seconds = 1800
     host.set_task_context(goal=job.payload['goal'],origin=job.payload['origin'],mode='REVIEW',
         timeout_seconds=timeout_seconds,source={'sha256':meta['source_sha256']},
         initial_goal=meta.get('request',{}).get('goal'),
         project_id=meta['project_id'],document_id=meta['document_id'],
-        focus_ids=meta.get('request',{}).get('source_item_ids',[]))
+        focus_ids=focus_ids)
     brief = host.task_brief()
     goal = render_task_goal(job.payload['goal'],origin=job.payload['origin'],brief=brief,reading_v1=host.reading_v1)
+    if full_workflow:
+        goal += (
+            "\n\n使用当前 review 里已校验的原文结构与工作基线。保留原件、已存条目及人工判断。"
+            "完成 KEEP 或 SPLIT 处置，复用仍符合当前版本的处置。使用 reqpilot_find_evidence 按需求、版本和工况查证，"
+            "再根据本任务冻结的资料形成带引用或缺项的建议。没有依据则按已登记策略跳过。保留未决范围并生成同版草稿。"
+        )
     save_task_brief(root, brief, goal)
     result = driver.run(
         session_dir=root / "runtime",
@@ -909,6 +1183,7 @@ def run_durable_source_item_loop(job, context):
         steer_failed=lambda command, reason: acknowledge(command, reason),
         event_sink=activity,
     )
+    reject_failed_agent_attempt(result)
     if result.status != "COMPLETED":
         return {
             "schema_version": "source-item-loop-result/v1",
@@ -982,6 +1257,24 @@ def _publish_loop(
         raise ValueError(
             "The live application baseline changed while Agent was working"
         )
+    final_dir = review / head["current"]["version_path"]
+    workflow = None
+    if meta.get("request", {}).get("full_workflow"):
+        document_map = DocumentMapArtifactV1.model_validate(_read(final_dir / "document-map.json"))
+        if document_map.artifact_sha256 != meta["document_map_sha256"]:
+            raise ValueError("Completion from a saved baseline must retain its exact Document Map")
+        baseline = _read(final_dir / "source-requirement-baseline.json")
+        decomp_path = final_dir / "source-item-decomposition.json"
+        assessments_path = final_dir / "source-item-assessments.json"
+        assessments = _read(assessments_path) if assessments_path.is_file() else None
+        if assessments is not None and assessments.get("catalog_sha256") != meta["knowledge_catalog_sha256"]:
+            raise ValueError("Compliance assessment used a different project evidence catalog")
+        workflow = source_pipeline_outcome(
+            baseline=baseline, decomposition=_read(decomp_path) if decomp_path.is_file() else None,
+            assessments=assessments, analysis_policy=meta["analysis_policy"],
+            remaining_scopes=remaining_document_map_scope_ids(document_map,
+                SourceRequirementBaselineArtifactV1.model_validate(baseline), _read(final_dir / "table-previews.json")),
+        )
     heads, cursor, visited = [], head, set()
     while cursor["review_sha256"] not in visited:
         visited.add(cursor["review_sha256"])
@@ -1013,12 +1306,21 @@ def _publish_loop(
         )
     products = []
     final_result = None
+    host_verified = runtime_receipt.get("transport_kind") == "HOST_VERIFIED_WORKFLOW"
+    if host_verified:
+        if (workflow is None or not workflow["complete"] or chain
+                or runtime_receipt["source_sha256"] != meta["source_sha256"]
+                or runtime_receipt["baseline_sha256"] != previous.artifact_sha256
+                or runtime_receipt["catalog_sha256"] != meta["knowledge_catalog_sha256"]
+                or runtime_receipt["review_sha256"] != head["review_sha256"]
+                or runtime_receipt["workbook_sha256"] != head["delivery"]["xlsx_sha256"]):
+            raise ValueError("Host reasoning publication must bind completed review and workbook on the saved baseline")
     if not chain:
         from reqpilotx_server.application.agent_workflow.source_requirement_jobs import (
             SourceItemNativeLoopRunReceiptV1,
         )
 
-        provenance = SourceItemNativeLoopRunReceiptV1.model_validate(
+        provenance = None if host_verified else SourceItemNativeLoopRunReceiptV1.model_validate(
             {
                 "source_sha256": previous.source_sha256,
                 "document_map_artifact_id": previous.document_map_artifact_id,
@@ -1043,8 +1345,9 @@ def _publish_loop(
             "document_map_artifact_sha256": previous.document_map_artifact_sha256,
             "baseline_sha256": previous.artifact_sha256,
             "expected_live_baseline_sha256": previous.artifact_sha256,
-            "transport_kind": runtime_receipt.get("transport_kind", "CODEX_APP_SERVER_NATIVE_LOOP"),
-            "native_loop_provenance": provenance.model_dump(mode="json"),
+            "transport_kind": runtime_receipt["transport_kind"],
+            **({"native_loop_provenance": provenance.model_dump(mode="json")} if provenance else
+               {"host_workflow_provenance": runtime_receipt}),
             "is_human_accepted": False,
         }
         native_publication = previous_bundle.get("native_publication") or {}
@@ -1089,6 +1392,9 @@ def _publish_loop(
             else None
         )
         proof = _read(candidate / "revision-receipt.json")
+        affected_scopes = _revision_scope_ids(
+            previous_bundle["baseline"], baseline, _read(candidate / "revision-diff.json")
+        ) if (candidate / "revision-diff.json").is_file() else ()
         final_result = publish_agent_source_item_revision(
             project_id=meta["project_id"],
             document_id=meta["document_id"],
@@ -1097,7 +1403,7 @@ def _publish_loop(
             baseline=baseline,
             validation_receipt=validation,
             operation="NATIVE_LOOP_REVISION",
-            affected_scope_ids=tuple(sorted(baseline.covered_scope_ids)),
+            affected_scope_ids=affected_scopes or tuple(sorted(baseline.covered_scope_ids)),
             runtime_receipts=(),
             request_sha256=job.idempotency_key,
             candidate_sha256=baseline.artifact_sha256,
@@ -1111,9 +1417,7 @@ def _publish_loop(
             image_annotations=annotations,
             expected_live_baseline_sha256=job.payload["baseline_sha256"],
             native_provenance={
-                "transport_kind": runtime_receipt.get(
-                    "transport_kind", "CODEX_APP_SERVER_NATIVE_LOOP"
-                ),
+                "transport_kind": runtime_receipt["transport_kind"],
                 "model_id": runtime_receipt["identity"]["model_id"],
                 "runtime_thread_id": runtime_receipt["thread_id"],
                 "runtime_turn_id": runtime_receipt["turn_id"],
@@ -1136,7 +1440,6 @@ def _publish_loop(
             "product_run_receipts": product.product_run_receipts,
             "product_baseline_pointer": pointer,
         }
-    final_dir = review / head["current"]["version_path"]
     for filename, key, stage in (
         (
             "source-item-decomposition.json",
@@ -1176,18 +1479,21 @@ def _publish_loop(
         application_saved=True,
         runtime_receipt=dict(runtime_receipt),
         baseline_sha256=previous_bundle["baseline"].artifact_sha256,
+        baseline_revision=previous_bundle["baseline"].revision,
         baseline_chain_artifacts=products,
         review_sha256=head["review_sha256"],
         delivery_receipt=_read(
             review / head["delivery"]["path"] / "delivery-receipt.json"
         ),
     )
+    if workflow is not None:
+        final_result.update(workflow=workflow, status="REVIEW_COMPLETE" if workflow["complete"] else "REVIEW_PARTIAL")
     _carry_review_feedback(
         meta["project_id"],
         meta["document_id"],
         previous,
         previous_bundle["baseline"],
-        (),
+        _addressed_application_feedback(meta, head),
     )
     if manual_before is not None:
         attach_manual_publication_contexts(

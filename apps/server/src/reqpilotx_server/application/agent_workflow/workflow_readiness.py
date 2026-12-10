@@ -10,11 +10,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from reqpilotx_server.infrastructure.runtime_settings import AgentRuntimeBackend
+from reqpilotx_server.infrastructure.runtime_settings import AgentProvider, AgentRuntimeBackend
 
 
 AGENT_WORKFLOW_REQUIRED_JOB_KINDS = (
-    "agent.document-map",
     "agent.source-item.decompose",
     "agent.source-item.analyze",
     "agent.source-item.classify",
@@ -22,27 +21,13 @@ AGENT_WORKFLOW_REQUIRED_JOB_KINDS = (
     "agent.source-requirement.baseline",
     "agent.source-item-text.baseline",
     "agent.source-item.scope-revision",
-)
-PROVIDER_WORKFLOW_REQUIRED_JOB_KINDS = AGENT_WORKFLOW_REQUIRED_JOB_KINDS + (
     "agent.source-item.extract-loop",
     "agent.source-item.loop",
 )
 
-_CODEX_REASON_CODES = {
-    "reading_codex_auth_required": "CODEX_AUTH_REQUIRED",
-    "reading_codex_model_unavailable": "CODEX_MODEL_UNAVAILABLE",
-    "reading_codex_not_configured": "CODEX_RUNTIME_NOT_CONFIGURED",
-    "reading_codex_usage_limited": "CODEX_USAGE_LIMITED",
-    "reading_codex_unavailable": "CODEX_RUNTIME_UNAVAILABLE",
-}
-
-
 def build_agent_workflow_readiness(
     *,
     container: Any | None,
-    codex_auth_ready: bool,
-    codex_auth_reason: str | None,
-    protocol_reason: str | None,
     source_reader_ready: bool,
     source_revision: str = "",
     runtime_instance_id: str = "",
@@ -59,25 +44,12 @@ def build_agent_workflow_readiness(
             container,
             source_revision=source_revision,
             runtime_instance_id=runtime_instance_id,
-            required_job_kinds=(
-                PROVIDER_WORKFLOW_REQUIRED_JOB_KINDS
-                if backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP
-                else AGENT_WORKFLOW_REQUIRED_JOB_KINDS
-            ),
         ),
     }
     runtime_id = str(getattr(backend, "value", backend) or "none")
     provider_id = None
     model_name = str(getattr(settings, "agent_model_id", "") or "").strip() or None
-    scope = "authentication_and_core"
-    if backend is AgentRuntimeBackend.CODEX_APP_SERVER:
-        checks["codex_auth"] = _codex_auth_check(
-            ready=codex_auth_ready,
-            reason=codex_auth_reason,
-        )
-        checks["protocol_lock"] = _protocol_lock_check(protocol_reason)
-    elif backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
-        scope = "configuration_and_core"
+    if backend is AgentRuntimeBackend.PROVIDER_TOOL_LOOP:
         projection = runtime_readiness or {}
         provider_id = projection.get("provider_id")
         model_name = projection.get("model_name")
@@ -91,7 +63,7 @@ def build_agent_workflow_readiness(
         configured = (
             projection.get("configured") is True
             and projection.get("runtime_id") == runtime_id
-            and provider_id in ("azure", "aliyun")
+            and provider_id in {provider.value for provider in AgentProvider}
             and isinstance(model_name, str)
             and bool(model_name.strip())
             and projection.get("readiness_scope") == "configuration"
@@ -118,7 +90,6 @@ def build_agent_workflow_readiness(
             )
         )
     else:
-        scope = "configuration_and_core"
         missing = backend is None or backend is AgentRuntimeBackend.NONE
         checks["agent_runtime"] = _failed_check(
             "AGENT_RUNTIME_NOT_CONFIGURED" if missing else "AGENT_RUNTIME_UNSUPPORTED",
@@ -141,8 +112,8 @@ def build_agent_workflow_readiness(
         "runtime_id": runtime_id,
         "provider_id": provider_id,
         "model_name": model_name,
-        "readiness_scope": scope,
-        "authentication_verified": codex_auth_ready if backend is AgentRuntimeBackend.CODEX_APP_SERVER else False,
+        "readiness_scope": "configuration_and_core",
+        "authentication_verified": False,
         "checks": checks,
     }
 
@@ -272,31 +243,6 @@ def _durable_worker_check(
     return _ready_check("Durable Agent workflow workers are available.", **common)
 
 
-def _codex_auth_check(*, ready: bool, reason: str | None) -> dict[str, Any]:
-    if ready:
-        return _ready_check("Codex App Server account authentication is available.")
-    normalized = str(reason or "reading_codex_unavailable").strip()
-    reason_code = _CODEX_REASON_CODES.get(
-        normalized,
-        "CODEX_RUNTIME_UNAVAILABLE",
-    )
-    return _failed_check(
-        reason_code,
-        "Codex App Server account authentication is unavailable.",
-        runtime_reason_code=normalized,
-    )
-
-
-def _protocol_lock_check(reason: str | None) -> dict[str, Any]:
-    if reason is None:
-        return _ready_check("Codex binary and protocol lock match.")
-    reason_code = str(reason or "CODEX_PROTOCOL_LOCK_INVALID").strip()
-    return _failed_check(
-        reason_code,
-        "Codex binary or protocol lock does not match.",
-    )
-
-
 def _source_reader_check(ready: bool) -> dict[str, Any]:
     if ready:
         return _ready_check("Immutable source document reader is bound.")
@@ -308,6 +254,5 @@ def _source_reader_check(ready: bool) -> dict[str, Any]:
 
 __all__ = [
     "AGENT_WORKFLOW_REQUIRED_JOB_KINDS",
-    "PROVIDER_WORKFLOW_REQUIRED_JOB_KINDS",
     "build_agent_workflow_readiness",
 ]

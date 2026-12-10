@@ -18,7 +18,7 @@ import unittest
 from unittest.mock import patch
 
 from openpyxl import load_workbook
-from app.adapters.agents.codex_app_server.synthetic_pdf_fixture import build_synthetic_pdf
+from tests.synthetic_pdf_fixture import build_synthetic_pdf
 from app.adapters.storage.local_object_store import LocalObjectStore
 from app.application.agent_workflow import source_requirement_jobs as jobs
 from app.application.agent_workflow.source_item_delivery import build_delivery_snapshot, export_delivery_xlsx
@@ -28,7 +28,7 @@ from reqpilotx_server.adapters.agents.provider_window_executors import (
 )
 from .test_joint_mixed_source_jobs import fixture
 from .test_provider_window_executors import _Completions
-from .test_native_source_requirement_windowed_reference import _classification_candidate
+from .provider_window_fixtures import _classification_candidate
 from .test_source_requirement_jobs import _current, _job, _Context
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -109,7 +109,7 @@ class ProviderJointMixedSourceJobsTests(unittest.TestCase):
         return sdk, container, job, mapping, previews, previous, current
 
     def test_both_providers_publish_joint_sdk_result_and_same_version_excel(self):
-        for provider in ('azure', 'aliyun'):
+        for provider in ('azure', 'opencode-go'):
             with self.subTest(provider=provider):
                 sdk, container, job, mapping, previews, previous, _ = self.scenario(provider)
                 context = _Context(job)
@@ -135,7 +135,7 @@ class ProviderJointMixedSourceJobsTests(unittest.TestCase):
                 self.assertTrue(any(isinstance(message['content'],list) for call in sdk.calls for message in call['messages']))
 
     def test_both_providers_resume_text_without_recalling_completed_tables(self):
-        for provider in ('azure', 'aliyun'):
+        for provider in ('azure', 'opencode-go'):
             with self.subTest(provider=provider):
                 sdk, container, job, *_ = self.scenario(provider)
                 sdk.fail_text = True

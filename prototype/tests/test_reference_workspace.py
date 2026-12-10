@@ -19,7 +19,7 @@ import unittest
 
 import pymupdf
 
-from app.adapters.agents.codex_app_server.synthetic_pdf_fixture import (
+from tests.synthetic_pdf_fixture import (
     build_synthetic_pdf,
 )
 from app.adapters.agents.reference_workspace import (
@@ -174,12 +174,12 @@ class ReferenceWorkspaceTests(unittest.TestCase):
         )
         self.assertEqual(
             manifest["workspace_kind"],
-            "APP_SERVER_PRODUCT_READ_ONLY",
+            "PROVIDER_PRODUCT_READ_ONLY",
         )
         self.assertEqual(manifest["run"]["run_id"], "agent-run-" + "1" * 32)
         self.assertEqual(
             validation["workspace_kind"],
-            "APP_SERVER_PRODUCT_READ_ONLY",
+            "PROVIDER_PRODUCT_READ_ONLY",
         )
         self.assertTrue(manifest["provenance"]["is_product_read_only_workspace"])
         self.assertFalse(manifest["provenance"]["is_reference_discovery_workspace"])

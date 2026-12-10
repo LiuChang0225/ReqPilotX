@@ -26,7 +26,7 @@ export function ReqPilotXReadonlyPanel(props: ReqPilotXReadonlyPanelProps) {
   </section>;
 }
 
-function ReadonlyPanel({ selection: initial, host, documentName, theme = "light", active = true }: ReqPilotXReadonlyPanelProps) {
+function ReadonlyPanel({ selection: initial, host, documentName, active = true }: ReqPilotXReadonlyPanelProps) {
   const initialKey = JSON.stringify(initial);
   const [local, setLocal] = useState({ initialKey, selection: initial });
   const selection = local.initialKey === initialKey ? local.selection : initial;

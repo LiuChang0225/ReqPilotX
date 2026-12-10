@@ -932,28 +932,22 @@ def extract_requirement_document_with_provider(
             f"{MAX_LLM_DOCUMENT_CONCURRENT_CHUNKS}"
         )
     provider_binding = _provider_binding(provider)
-    is_codex_document_session = provider_binding[0].startswith("codex-app-server-")
-    if is_codex_document_session or getattr(
+    if getattr(
         provider, "document_session_requires_serial_order", False
     ):
         max_concurrent_chunks = 1
     include_all_scope_pages = bool(
-        is_codex_document_session
-        or getattr(provider, "requires_scope_page_images", False)
+        getattr(provider, "requires_scope_page_images", False)
     )
     units = _partition_document_scope(source_ir, tree, located_scope)
     atomic_groups = _document_atomic_unit_groups(tree, units)
-    candidate_groups = (
-        (atomic_groups,)
-        if is_codex_document_session
-        else _pack_document_unit_groups(
-            source_ir,
-            tree,
-            atomic_groups,
-            max_chunk_nodes=max_chunk_nodes,
-            max_image_pages=max_images_per_classification_request,
-            include_all_source_pages=include_all_scope_pages,
-        )
+    candidate_groups = _pack_document_unit_groups(
+        source_ir,
+        tree,
+        atomic_groups,
+        max_chunk_nodes=max_chunk_nodes,
+        max_image_pages=max_images_per_classification_request,
+        include_all_source_pages=include_all_scope_pages,
     )
     prepared: list[_PreparedDocumentChunk] = []
     for groups in candidate_groups:
@@ -999,8 +993,7 @@ def extract_requirement_document_with_provider(
         outcomes=outcomes,
     )
     if (
-        is_codex_document_session
-        and len(prepared) == 1
+        len(prepared) == 1
         and isinstance(provider, DocumentParentBoundaryProviderPort)
     ):
         _emit_document_progress(
@@ -1067,7 +1060,7 @@ def extract_requirement_document_with_provider(
             provider,
             provider_binding,
             target_progress=(
-                record_classified_targets if is_codex_document_session else None
+                record_classified_targets if classification_target_windows else None
             ),
         )
         for chunk_index, item in enumerate(prepared, start=1):
@@ -1715,8 +1708,7 @@ def _prepare_document_chunk_groups(
         tree,
         provision.scope_structure_node_ids,
         include_all_source_pages=bool(
-            str(getattr(provider, "provider_id", "")).startswith("codex-app-server-")
-            or getattr(provider, "requires_scope_page_images", False)
+            getattr(provider, "requires_scope_page_images", False)
         ),
     )
     images = image_loader(page_numbers)

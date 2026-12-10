@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../shared/api/client";
+import { api, ApiError, asRecord } from "../../shared/api/client";
 import type {
   AiProviderSetup,
   ExtractionStatus,
@@ -16,13 +16,9 @@ import type {
   WorkspacePayload,
 } from "../../shared/api/contracts";
 import { useInterval } from "../../shared/hooks/useInterval";
-import { EmptyState, ErrorBlock, LoadingBlock } from "../../shared/ui/Feedback";
+import { EmptyState, ErrorBlock, InlineNotice, LoadingBlock } from "../../shared/ui/Feedback";
 import { ProjectManagementPanel } from "../projects/ProjectManagementPanel";
-import { RequirementTreePanel } from "../extraction/RequirementTreePanel";
-import { RequirementMatrixWorkbench } from "../matrix/RequirementMatrixWorkbench";
 import { isAiAnalysisActiveStatus } from "../matrix/requirementMatrixModel";
-import { ExportsPanel } from "../exports/ExportsPanel";
-import { KnowledgeWorkspace } from "../knowledge/KnowledgeWorkspace";
 import {
   bindWorkspaceDataToScope,
   documentScopeKey,
@@ -34,11 +30,16 @@ import {
 } from "./WorkspaceContext";
 import { WorkspaceShell } from "./WorkspaceShell";
 import { DocumentWorkSurface } from "./DocumentWorkSurface";
-import { SourceItemWorkspace } from "./SourceItemWorkspace";
 import { useWorkspaceRoute } from "./route";
+import { isActiveJobStatus } from "./documentWorkSummary";
 
 type WorkspaceActionScope = "project" | "document" | "requirementSet";
 const ReadingWorkspacePage = lazy(async () => ({ default: (await import("../reading/ReadingWorkspacePage")).ReadingWorkspacePage }));
+const RequirementTreePanel = lazy(async () => ({ default: (await import("../extraction/RequirementTreePanel")).RequirementTreePanel }));
+const RequirementMatrixWorkbench = lazy(async () => ({ default: (await import("../matrix/RequirementMatrixWorkbench")).RequirementMatrixWorkbench }));
+const ExportsPanel = lazy(async () => ({ default: (await import("../exports/ExportsPanel")).ExportsPanel }));
+const KnowledgeWorkspace = lazy(async () => ({ default: (await import("../knowledge/KnowledgeWorkspace")).KnowledgeWorkspace }));
+const SourceItemWorkspace = lazy(async () => ({ default: (await import("./SourceItemWorkspace")).SourceItemWorkspace }));
 
 export function WorkspacePage() {
   const { route, update } = useWorkspaceRoute();
@@ -51,6 +52,7 @@ export function WorkspacePage() {
     useState<RequirementSetsPayload | null>(null);
   const [extraction, setExtraction] = useState<ExtractionStatus | null>(null);
   const [structure, setStructure] = useState<StructurePayload | null>(null);
+  const [structureRegenerationScope, setStructureRegenerationScope] = useState("");
   const [structureOptimization, setStructureOptimization] =
     useState<StructureOptimizationPayload | null>(null);
   const [aiStatus, setAiStatus] = useState<JsonRecord | null>(null);
@@ -470,10 +472,15 @@ export function WorkspacePage() {
     setExtraction(
       extractionResult.status === "fulfilled" ? extractionResult.value : null,
     );
+    const structureFailure = structureResult.status === "rejected" ? structureResult.reason : null;
+    const needsRegeneration = structureFailure instanceof ApiError
+      && structureFailure.status === 409
+      && asRecord(structureFailure.payload?.detail).code === "structure_agent_schema_incompatible";
+    setStructureRegenerationScope(needsRegeneration ? documentIdentity : "");
     if (structureResult.status === "fulfilled") {
       structureIdentityRef.current = documentIdentity;
       setStructure(structureResult.value);
-    } else if (structureIdentityRef.current !== documentIdentity) {
+    } else if (needsRegeneration || structureIdentityRef.current !== documentIdentity) {
       setStructure(null);
     }
     setStructureOptimization(
@@ -484,6 +491,7 @@ export function WorkspacePage() {
     const unexpected = results.find(
       (result) =>
         result.status === "rejected" &&
+        !(needsRegeneration && result === structureResult) &&
         (result.reason as { status?: number }).status !== 404,
     );
     if (unexpected?.status === "rejected") {
@@ -758,7 +766,7 @@ export function WorkspacePage() {
 
   const structureOptimizationPolling =
     route.task === "extraction" &&
-    ["PENDING", "RUNNING", "CANCEL_REQUESTED"].includes(
+    isActiveJobStatus(
       String(scopedStructureOptimization?.job?.status || "").toUpperCase(),
     );
   useInterval(
@@ -981,14 +989,24 @@ export function WorkspacePage() {
                 onRetry={() => void refreshDocument()}
               />
             )}
+            {scopedWorkspace?.document?.source_available === false && (
+              <InlineNotice tone="warning" title="当前文档的原件不可用">
+                已保存的成果仍可查看。恢复原件后同步当前文档，即可继续预览和处理。
+              </InlineNotice>
+            )}
+            {route.task === "extraction" && structureRegenerationScope === currentDocumentScope && currentDocumentScope && (
+              <InlineNotice tone="warning" title="旧版原文结构需要重新生成">
+                可继续阅读原件。重新提取后，会在当前工作台显示新版结构。
+              </InlineNotice>
+            )}
             {route.task === "projects" && <ProjectManagementPanel />}
             {route.task === "reading" && <Suspense fallback={<LoadingBlock label="正在打开原文阅读" />}><ReadingWorkspacePage embedded /></Suspense>}
-            {route.task === "extraction" && <RequirementTreePanel />}
+            {route.task === "extraction" && <Suspense fallback={<LoadingBlock label="正在打开原文结构" />}><RequirementTreePanel /></Suspense>}
             {route.task === "analysis" && (
-              <SourceItemWorkspace task="analysis" fallback={<RequirementMatrixWorkbench lens="analysis" />} />
+              <Suspense fallback={<LoadingBlock label="正在打开需求分析" />}><SourceItemWorkspace task="analysis" fallback={<RequirementMatrixWorkbench lens="analysis" />} /></Suspense>
             )}
-            {route.task === "knowledge" && <KnowledgeWorkspace />}
-            {route.task === "export" && <SourceItemWorkspace task="export" fallback={<ExportsPanel />} />}
+            {route.task === "knowledge" && <Suspense fallback={<LoadingBlock label="正在打开知识库" />}><KnowledgeWorkspace /></Suspense>}
+            {route.task === "export" && <Suspense fallback={<LoadingBlock label="正在打开交付" />}><SourceItemWorkspace task="export" fallback={<ExportsPanel />} /></Suspense>}
           </>
         )}
         </DocumentWorkSurface>}

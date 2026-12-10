@@ -16,6 +16,10 @@ ENGINE_DISTRIBUTION = "reqpilotx-engine"
 ENGINE_BASE_VERSION = "0.2.0"
 ENGINE_SOURCE_RELATIVE = Path("packages/engine/src")
 MODULE_ROOTS = (
+    "reqpilotx.adapters.documents.docling_source_ir_adapter",
+    "reqpilotx.adapters.documents.docling_worker",
+    "reqpilotx.adapters.documents.pdfplumber_source_ir_adapter",
+    "reqpilotx.adapters.documents.tesseract_source_ir_adapter",
     "reqpilotx.adapters.documents.tesseract_reading",
     "reqpilotx.adapters.documents.pdf_reading_views",
     "reqpilotx.adapters.documents.pdf_source_crop_renderer",
