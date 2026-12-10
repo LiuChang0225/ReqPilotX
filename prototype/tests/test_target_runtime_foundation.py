@@ -141,17 +141,18 @@ class RuntimeSettingsTests(unittest.TestCase):
         self.assertEqual(settings.local_worker_count, 1)
         self.assertIn("testserver", settings.allowed_hosts)
 
-    def test_local_mode_defaults_to_native_postgres_and_local_objects(self) -> None:
+    def test_local_mode_defaults_to_sqlite_and_local_objects(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             settings = RuntimeSettings.from_environment(
                 environment={"REQPILOT_STORAGE_DIR": temporary},
                 prototype_dir=Path(temporary),
             )
         self.assertEqual(settings.deployment_mode, DeploymentMode.LOCAL)
-        self.assertEqual(settings.database_backend, DatabaseBackend.POSTGRESQL)
-        self.assertEqual(settings.database_url, "postgresql://localhost/reqpilotx")
+        self.assertEqual(settings.database_backend, DatabaseBackend.SQLITE_LOCAL)
+        self.assertEqual(settings.database_url, "")
+        self.assertEqual(settings.sqlite_database_path, Path(temporary) / "app.db")
         self.assertEqual(settings.object_store_backend, ObjectStoreBackend.LOCAL)
-        self.assertEqual(settings.local_worker_count, 2)
+        self.assertEqual(settings.local_worker_count, 1)
         self.assertEqual(
             settings.object_root,
             Path(temporary).resolve() / "runtime-data" / "objects",
@@ -305,8 +306,13 @@ class LocalLauncherContractTests(unittest.TestCase):
 
         self.assertLess(dependency_check, migration)
         self.assertIn(".reqpilotx-requirements.sha256", start_source)
+        self.assertIn('for module in ("fastapi", "uvicorn")', start_source)
         self.assertIn(
-            "import alibabacloud_oss_v2, fastapi, psycopg, uvicorn",
+            'if settings.database_backend is DatabaseBackend.POSTGRESQL:\n    importlib.import_module("psycopg")',
+            start_source,
+        )
+        self.assertIn(
+            'if settings.object_store_backend is ObjectStoreBackend.OSS:\n    importlib.import_module("alibabacloud_oss_v2")',
             start_source,
         )
         self.assertIn(
@@ -323,7 +329,8 @@ class LocalLauncherContractTests(unittest.TestCase):
         stop_source = (root / "stop.sh").read_text(encoding="utf-8")
         status_source = (root / "status.sh").read_text(encoding="utf-8")
 
-        self.assertIn('WORKER_COUNT="${REQPILOT_LOCAL_WORKER_COUNT:-2}"', start_source)
+        self.assertIn('WORKER_COUNT="${REQPILOT_LOCAL_WORKER_COUNT:-$DEFAULT_WORKER_COUNT}"', start_source)
+        self.assertIn("DEFAULT_WORKER_COUNT=1", start_source)
         self.assertIn("worker_${PORT}_$1.pid", start_source)
         self.assertIn('start_stable_worker "$slot"', start_source)
         self.assertIn('REQPILOT_LOCAL_RUNTIME_PORT="$PORT"', start_source)

@@ -241,11 +241,9 @@ def main(argv: list[str] | None = None) -> int:
             print("[ReqPilotX Build] Preflight passed; build was not started.")
             return 0
 
-        if args.postgres_root is None:
-            raise PreflightError(
-                "A complete --postgres-root is required for a working desktop artifact."
-            )
-        postgres_root = validate_postgres_distribution(args.postgres_root)
+        postgres_root = (
+            validate_postgres_distribution(args.postgres_root) if args.postgres_root is not None else None
+        )
 
         pyinstaller = resolve_venv_pyinstaller(project_dir)
         command = build_pyinstaller_command(

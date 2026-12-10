@@ -151,7 +151,7 @@ def _release_candidates(
 ) -> int:
     deleted = 0
     for key in tuple(dict.fromkeys(storage_keys)):
-        if db.is_postgresql_runtime():
+        if db.is_durable_runtime():
             try:
                 with db.claim_unreferenced_source_asset_object_deletion(key) as claimed:
                     if not claimed:

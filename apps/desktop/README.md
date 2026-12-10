@@ -6,9 +6,9 @@ The former prototype entries only forward here.
 
 Build the Web artifact at the repository root with `npm ci && npm run build`.
 Prepare `apps/desktop/.venv` with `prototype/requirements.txt` and installed
-engine/server wheels, plus a complete PostgreSQL distribution whose `bin`,
-`lib`, and `share` trees match the target OS. Then run
-`.venv/bin/python build_desktop.py --postgres-root /absolute/postgresql` here. The
+engine/server wheels. Run `.venv/bin/python build_desktop.py` for the default
+SQLite artifact. Use `--postgres-root /absolute/postgresql` to bundle an
+optional PostgreSQL distribution for explicit PostgreSQL deployments. The
 builder requires committed source inputs and runs the artifact self-test.
 Frontend comes from `apps/web/dist`, frozen as `frontend/dist`; server resources
 and engine modules retain the existing collection policy. Writable storage is
@@ -24,29 +24,19 @@ This uses isolated test/SQLite/local object storage, no model or worker. It is
 separate from Pair's installed PostgreSQL check. macOS signing/notarization and
 Windows/Linux/fresh-machine distribution require their own verification.
 
-Normal desktop launch now owns one private PostgreSQL cluster under the selected
-storage directory. An explicit `REQPILOT_DESKTOP_POSTGRES_BIN` selects a local
-binary directory during development; a frozen build uses its bundled
-`postgres/bin`. The launcher obtains an exclusive desktop lease, starts the
-private database on an assigned loopback port, then starts the shared API and
-one or two registered durable workers. It opens the window only after the API
-and the worker fleet acknowledge readiness. Shutdown drains workers, closes the
-API, stops only the identified PostgreSQL cluster, and releases both leases.
-The database, object files and task records remain for restart. A crash leaves
-an ownership receipt; the next launch verifies the database PID, start time,
-recorded port and SQL data directory before stopping that orphan and recovering
-the same data. Unidentified live databases and unknown nonempty directories are
-refused. Worker children exit if their launcher heartbeat goes stale. While the
-window is open, an exited worker is restarted at most three times per minute;
-repeated failure closes the runtime rather than leaving a task queue that
-silently appears ready.
+Normal desktop launch opens the owned local SQLite storage root and runs the
+shared API with one durable worker. To use a managed PostgreSQL runtime, set
+`REQPILOT_DATABASE_BACKEND=postgresql` and, for an unfrozen installation,
+`REQPILOT_DESKTOP_POSTGRES_BIN`. Setting `REQPILOT_DATABASE_URL` selects an
+existing external PostgreSQL instance. The launcher acquires its application
+lease before startup and opens the window after the API and the worker have
+acknowledged readiness. On shutdown it stops its own worker and API. The
+local database, object files and task records remain for restart.
 
-On a Mac with local PostgreSQL installed, an empty temporary storage root can
-exercise the real database/API/worker launch without opening a GUI:
+Run a local SQLite database/API/worker smoke without opening a GUI:
 
 ```sh
 REQPILOT_STORAGE_DIR=/absolute/private/empty/storage \
-REQPILOT_DESKTOP_POSTGRES_BIN=/absolute/postgresql/bin \
 python apps/desktop/app_desktop.py --runtime-smoke-seconds 2
 ```
 

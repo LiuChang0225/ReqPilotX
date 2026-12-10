@@ -15,7 +15,9 @@ def build_target_runtime_readiness(
     startup_error: str,
     startup_checked_at: str,
 ) -> dict[str, Any]:
-    """Build a redacted readiness report for the PostgreSQL/object runtime."""
+    """Build a redacted readiness report for the database and object stores."""
+    settings = container.settings if container is not None else None
+    database = "sqlite" if settings is not None and settings.is_local_sqlite else "postgresql"
 
     checks: dict[str, dict[str, Any]] = {
         "startup": _startup_check(
@@ -23,7 +25,7 @@ def build_target_runtime_readiness(
             error=startup_error,
             checked_at=startup_checked_at,
         ),
-        "postgresql": _database_check(container),
+        database: _database_check(container, database),
         "object_store": _object_store_check(container),
     }
     profile_checks: dict[str, dict[str, Any]] = {}
@@ -42,10 +44,9 @@ def build_target_runtime_readiness(
     )
     runtime_ready = all(
         checks[name].get("status") == "ok"
-        for name in ("startup", "postgresql", "object_store")
+        for name in ("startup", database, "object_store")
     )
     ready = runtime_ready and default_profile_ready
-    settings = container.settings if container is not None else None
     return {
         "status": "ok" if ready else "not_ready",
         "ready": ready,
@@ -105,22 +106,23 @@ def _startup_check(
     }
 
 
-def _database_check(container: RuntimeContainer | None) -> dict[str, Any]:
+def _database_check(container: RuntimeContainer | None, database: str) -> dict[str, Any]:
+    label = "SQLite" if database == "sqlite" else "PostgreSQL"
     if container is None or container.database is None:
         return {
             "status": "error",
-            "detail": "PostgreSQL runtime is not initialized.",
+            "detail": f"{label} runtime is not initialized.",
         }
     try:
         container.database.healthcheck()
     except Exception as exc:
         return {
             "status": "error",
-            "detail": f"PostgreSQL healthcheck failed ({type(exc).__name__}).",
+            "detail": f"{label} healthcheck failed ({type(exc).__name__}).",
         }
     return {
         "status": "ok",
-        "detail": "PostgreSQL connection and schema initialization are available.",
+        "detail": f"{label} connection and schema initialization are available.",
     }
 
 

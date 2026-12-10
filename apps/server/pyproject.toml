@@ -53,4 +53,5 @@ namespaces = true
 [tool.setuptools.package-data]
 reqpilotx_server = [
   "resources/migrations/postgresql/*.sql",
+  "resources/migrations/sqlite/*.sql",
 ]

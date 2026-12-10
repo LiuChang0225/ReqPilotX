@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from reqpilotx_server.resource_paths import development_path
+from reqpilotx_server.runtime_paths import resolve_storage_dir
 
 import os
 import re
@@ -30,6 +31,7 @@ class ProcessRole(StrEnum):
 
 class DatabaseBackend(StrEnum):
     POSTGRESQL = "postgresql"
+    SQLITE_LOCAL = "sqlite-local"
     SQLITE_TEST = "sqlite-test"
 
 
@@ -75,6 +77,7 @@ class RuntimeSettings:
     object_root: Path
     allowed_hosts: tuple[str, ...]
     allowed_origins: tuple[str, ...]
+    sqlite_database_path: Path | None = None
     local_worker_count: int = 2
     scratch_root: Path = Path(tempfile.gettempdir()) / "reqpilotx"
     oss_region: str = ""
@@ -122,16 +125,37 @@ class RuntimeSettings:
             "REQPILOT_PROCESS_ROLE",
         )
 
+        database_url = str(source.get("REQPILOT_DATABASE_URL") or "").strip()
+        database_hint = str(source.get("REQPILOT_DATABASE_BACKEND") or "").strip().lower()
+        sqlite_database_path = None
         if deployment_mode is DeploymentMode.TEST:
             database_backend = DatabaseBackend.SQLITE_TEST
             database_url = ""
-        else:
+        elif deployment_mode is DeploymentMode.CLOUD:
+            if database_hint and database_hint != DatabaseBackend.POSTGRESQL.value:
+                raise RuntimeConfigurationError("Cloud mode requires PostgreSQL.")
             database_backend = DatabaseBackend.POSTGRESQL
-            database_url = str(
-                source.get("REQPILOT_DATABASE_URL")
-                or "postgresql://localhost/reqpilotx"
-            ).strip()
+            database_url = database_url or "postgresql://localhost/reqpilotx"
             _validate_postgresql_url(database_url)
+        else:
+            database_backend = _enum_value(
+                DatabaseBackend,
+                database_hint or (
+                    DatabaseBackend.POSTGRESQL.value if database_url else DatabaseBackend.SQLITE_LOCAL.value
+                ),
+                "REQPILOT_DATABASE_BACKEND",
+            )
+            if database_backend is DatabaseBackend.POSTGRESQL:
+                database_url = database_url or "postgresql://localhost/reqpilotx"
+                _validate_postgresql_url(database_url)
+            elif database_backend is DatabaseBackend.SQLITE_LOCAL:
+                if database_url:
+                    raise RuntimeConfigurationError(
+                        "REQPILOT_DATABASE_URL conflicts with REQPILOT_DATABASE_BACKEND=sqlite-local."
+                    )
+                sqlite_database_path = (resolve_storage_dir(root, environment=source) / "app.db").absolute()
+            else:
+                raise RuntimeConfigurationError("The sqlite-test backend requires REQPILOT_ENV=test.")
 
         default_store = (
             ObjectStoreBackend.OSS.value
@@ -182,7 +206,9 @@ class RuntimeSettings:
         _validate_allowed_origins(allowed_origins)
         local_worker_count = _bounded_integer(
             source.get("REQPILOT_LOCAL_WORKER_COUNT"),
-            default=2 if deployment_mode is DeploymentMode.LOCAL else 1,
+            default=2 if (
+                deployment_mode is DeploymentMode.LOCAL and database_backend is DatabaseBackend.POSTGRESQL
+            ) else 1,
             minimum=1,
             maximum=2,
             field_name="REQPILOT_LOCAL_WORKER_COUNT",
@@ -289,6 +315,7 @@ class RuntimeSettings:
             process_role=process_role,
             database_backend=database_backend,
             database_url=database_url,
+            sqlite_database_path=sqlite_database_path,
             object_store_backend=object_store_backend,
             object_root=object_root,
             scratch_root=scratch_root,
@@ -314,6 +341,14 @@ class RuntimeSettings:
     @property
     def is_test(self) -> bool:
         return self.deployment_mode is DeploymentMode.TEST
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_backend in {DatabaseBackend.SQLITE_LOCAL, DatabaseBackend.SQLITE_TEST}
+
+    @property
+    def is_local_sqlite(self) -> bool:
+        return self.database_backend is DatabaseBackend.SQLITE_LOCAL
 
 
 def _enum_value(enum_type, value: object, field_name: str):

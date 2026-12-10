@@ -3,7 +3,7 @@
 本目录保留开发启动脚本和旧 Python import/前端命令兼容入口。
 React/Vite Web 外壳位于 `apps/web`，共享业务 UI 位于 `packages/workbench-ui`，
 桌面启动与打包位于 `apps/desktop`。
-共享业务源码位于 `packages/engine/src/reqpilotx`，FastAPI、独立 worker、PostgreSQL、
+共享业务源码位于 `packages/engine/src/reqpilotx`，FastAPI、独立 worker、SQLite／PostgreSQL、
 对象存储和 Agent 宿主位于 `apps/server/src/reqpilotx_server`。
 它是目标态探索可复用的工程资产，不意味着新 Agent 的全文条目/分类/拆分已完整验收。
 当前开发顺序见[开发计划](../docs/需求提取/开发计划.md)。
@@ -17,10 +17,9 @@ PyInstaller 显式收集引擎动态兼容转发所需的 `reqpilotx` 子模块�
 
 ## 本地启动
 
-需要 Node.js >=22.12、Python 虚拟环境与本机 PostgreSQL。首次准备：
+需要 Node.js >=22.12 和 Python 虚拟环境。首次准备：
 
 ```bash
-createdb reqpilotx
 cd prototype
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
@@ -30,12 +29,9 @@ cd prototype
 ./start.sh
 ```
 
-已有数据库不要重复创建或迁移。当前开发机已完成 SQLite → PostgreSQL/LocalObjectStore 切换，
-禁止用旧 SQLite 覆盖当前数据；SQLite 只供隔离测试和历史迁移工具。
+默认本地服务是 [工作台](http://127.0.0.1:8000/workspace)，在应用数据目录保存 SQLite `app.db`，默认启动一个 worker。可用 `REQPILOT_LOCAL_WORKER_COUNT=2` 增加一个本机 worker。已有 PostgreSQL 数据应保留原路径，通过显式迁移复制到新 SQLite 目录；需要继续连接已有 PostgreSQL 时，设置 `REQPILOT_DATABASE_URL`。本地对象存储继续保存原件和输出文件。
 
-默认本地服务是 [工作台](http://127.0.0.1:8000/workspace)，数据库为本机 reqpilotx，
-不默认连接 RDS/OSS。真实配置通过 shell 或密钥管理工具注入；[.env.example](.env.example)
-只是模板，不自动加载，也不包含真实凭据。
+[.env.example](.env.example) 是配置模板。真实配置通过 shell 或密钥管理工具注入。
 
 ```bash
 ./status.sh

@@ -33,6 +33,7 @@ def _source_files(root: Path) -> list[Path]:
         (root.parent / "packages" / "engine" / "src", {".py"}),
         (root.parent / "apps" / "server" / "src", {".py", ".json", ".sql"}),
         (root / "migrations" / "postgresql", {".sql"}),
+        (root / "migrations" / "sqlite", {".sql"}),
         (
             root.parent / "packages/workbench-ui/src",
             {".css", ".js", ".jsx", ".json", ".scss", ".svg", ".ts", ".tsx"},

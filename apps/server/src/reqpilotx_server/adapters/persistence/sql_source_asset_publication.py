@@ -86,6 +86,8 @@ class SqlSourceAssetPublicationRepository:
         with db.get_conn() as connection:
             if db.is_postgresql_runtime():
                 db._source_asset_object_advisory_lock(connection, asset.storage_key)
+            elif db.is_durable_runtime():
+                connection.execute("BEGIN IMMEDIATE")
             self._require_open_identity(connection, identity)
             metadata_existed = (
                 connection.execute(

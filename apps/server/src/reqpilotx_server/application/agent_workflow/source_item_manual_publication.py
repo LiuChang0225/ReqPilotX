@@ -14,6 +14,15 @@ class _PinnedContext(dict):
 def _semantic_head(container, project_id, document_id, source_sha):
     from reqpilotx_server.adapters.persistence.postgres_jobs import source_item_semantic_head_job_id
 
+    from reqpilotx_server.infrastructure.runtime_settings import DatabaseBackend
+
+    if getattr(getattr(container, "settings", None), "database_backend", None) is DatabaseBackend.SQLITE_LOCAL:
+        from reqpilotx_server.adapters.persistence.sqlite_jobs import source_item_semantic_head_job_id_sqlite
+
+        with container.jobs.database.connection() as connection:
+            return source_item_semantic_head_job_id_sqlite(
+                connection, project_id, document_id, source_sha
+            )
     with container.jobs.database.connection() as connection:
         return source_item_semantic_head_job_id(
             connection, project_id, document_id, source_sha

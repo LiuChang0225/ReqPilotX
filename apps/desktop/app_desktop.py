@@ -99,6 +99,7 @@ from reqpilotx_server.infrastructure.storage_lock import (
     acquire_file_lease,
 )
 from local_workers import LocalWorkerError, LocalWorkerPool
+from reqpilotx_server.infrastructure.runtime_settings import DatabaseBackend, RuntimeSettings
 
 ARTIFACT_SMOKE_SERVER_FLAG = "--artifact-smoke-server"
 ARTIFACT_SMOKE_HANDSHAKE_FLAG = "--artifact-smoke-handshake"
@@ -509,15 +510,17 @@ def main() -> int:
         desktop_lease = acquire_file_lease(
             storage_dir.parent / f".{storage_dir.name}.desktop.lock", blocking=False,
         )
-        managed_postgres = ManagedPostgres(
-            storage_dir,
-            resolve_postgres_bin(
-                packaged_root=Path(sys._MEIPASS)
-                if getattr(sys, "frozen", False) else None,
-            ),
-        )
-        os.environ["REQPILOT_DATABASE_URL"] = managed_postgres.start()
         os.environ["REQPILOT_ENV"] = "local"
+        settings = RuntimeSettings.from_environment()
+        if settings.database_backend is DatabaseBackend.POSTGRESQL and not os.environ.get("REQPILOT_DATABASE_URL"):
+            managed_postgres = ManagedPostgres(
+                storage_dir,
+                resolve_postgres_bin(
+                    packaged_root=Path(sys._MEIPASS)
+                    if getattr(sys, "frozen", False) else None,
+                ),
+            )
+            os.environ["REQPILOT_DATABASE_URL"] = managed_postgres.start()
         os.environ["REQPILOT_PROCESS_ROLE"] = "api"
         os.environ["REQPILOT_LOCAL_RUNTIME_INSTANCE_ID"] = uuid.uuid4().hex
         os.environ.setdefault("REQPILOT_RUNTIME_SOURCE_REVISION", "desktop-local")
@@ -553,7 +556,7 @@ def main() -> int:
         return 1
 
     try:
-        worker_count = int(os.environ.get("REQPILOT_LOCAL_WORKER_COUNT", "2"))
+        worker_count = settings.local_worker_count
         worker_pool = LocalWorkerPool(
             storage_root=storage_dir,
             api_port=port,
@@ -573,11 +576,12 @@ def main() -> int:
                 raise ValueError("Runtime smoke duration must be between 0 and 60 seconds.")
             deadline = time.monotonic() + duration
             while time.monotonic() < deadline:
-                if not managed_postgres.alive() or not worker_pool.check() or not t.is_alive():
+                if ((managed_postgres is not None and not managed_postgres.alive())
+                        or not worker_pool.check() or not t.is_alive()):
                     print("[ReqPilotX] Runtime smoke failed: owned service exited.")
                     return 1
                 time.sleep(0.2)
-            print("[ReqPilotX] Runtime smoke passed: PostgreSQL, API and workers stayed live.")
+            print("[ReqPilotX] Runtime smoke passed: database, API and workers stayed live.")
             return 0
         finally:
             shutdown_owned_runtime(t)
@@ -635,7 +639,7 @@ def main() -> int:
     def monitor_owned_services() -> None:
         while not monitor_stop.wait(2.0):
             try:
-                if not managed_postgres.alive() or not t.is_alive():
+                if (managed_postgres is not None and not managed_postgres.alive()) or not t.is_alive():
                     raise RuntimeError("An owned runtime service stopped.")
                 restarted = worker_pool.restart_exited()
                 if restarted:

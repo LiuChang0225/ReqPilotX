@@ -16,6 +16,7 @@ if str(PROTOTYPE_DIR) not in sys.path:
 from app.infrastructure.postgres import PostgresUnavailableError
 from app.infrastructure.runtime_container import build_runtime_container
 from app.infrastructure.runtime_settings import RuntimeConfigurationError, RuntimeSettings
+from reqpilotx_server.infrastructure.sqlite_migrations import init_local_sqlite
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -24,7 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("doctor", help="Check local/cloud configuration without writing.")
-    subcommands.add_parser("migrate", help="Apply versioned PostgreSQL migrations.")
+    subcommands.add_parser("migrate", help="Apply migrations for the selected database.")
     recover = subcommands.add_parser(
         "recover-historical-publication",
         help=(
@@ -60,7 +61,7 @@ def main() -> int:
             "deployment_mode": settings.deployment_mode.value,
             "process_role": settings.process_role.value,
             "database_backend": settings.database_backend.value,
-            "database_configured": bool(settings.database_url),
+            "database_configured": bool(settings.database_url or settings.sqlite_database_path),
             "psql_available": shutil.which("psql") is not None,
             "object_store_backend": settings.object_store_backend.value,
             "object_root": (
@@ -75,6 +76,18 @@ def main() -> int:
             "docker_required": False,
         }
         print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+        return 0
+
+    if settings.is_local_sqlite:
+        if args.command != "migrate":
+            parser = build_parser()
+            parser.error("Historical publication recovery requires a PostgreSQL runtime.")
+        try:
+            init_local_sqlite(settings.sqlite_database_path)
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            return 3
+        print(json.dumps({"ok": True, "database_backend": "sqlite-local", "migrations": "applied"}))
         return 0
 
     if args.command == "recover-historical-publication":

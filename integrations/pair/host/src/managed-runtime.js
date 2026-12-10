@@ -118,11 +118,46 @@ export class ManagedRuntime {
     await this.claim();
     this.python = await this.subprocess.resolveExecutable(this.python);
     const installation = JSON.parse(await this.command([this.python, '-I', this.wrapper, 'probe']));
-    const initdb = this.binDir ? join(this.binDir, 'initdb') : await this.subprocess.resolveExecutable('initdb');
+    const pg = this.binDir ? await this.startPostgres() : null;
+    const databaseBackend = pg ? 'postgresql' : 'sqlite-local';
+    const env = {
+      REQPILOT_ENV: 'local', REQPILOT_PROCESS_ROLE: 'api', REQPILOT_AGENT_RUNTIME: 'none',
+      REQPILOT_DATABASE_BACKEND: databaseBackend, REQPILOT_DATABASE_URL: pg?.url || '',
+      REQPILOT_STORAGE_DIR: join(this.dataRoot, 'storage'), REQPILOT_FRONTEND_DIR: this.frontendRoot,
+      REQPILOT_OBJECT_ROOT: join(this.dataRoot, 'storage'), REQPILOT_SCRATCH_ROOT: join(this.dataRoot, 'scratch'),
+      REQPILOT_ALLOWED_HOSTS: '127.0.0.1,localhost', REQPILOT_MANAGED_INSTANCE: this.token,
+      REQPILOT_MANAGED_OWNER: this.ownerId, REQPILOT_MANAGED_PROOF_KEY: this.endpointProofKey,
+    };
+    this.stage('migrations', '正在恢复项目与文档存储');
+    await this.command([this.python, '-I', this.wrapper, 'migrate'], env);
+    this.stage('api', '正在启动 ReqPilotX');
+    const descriptor = join(this.dataRoot, 'api-instance.json');
+    try { await unlink(descriptor); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const api = this.spawn([this.python, '-I', this.wrapper, 'serve', descriptor], env, false);
+    let apiExit; api.done.then(result => { apiExit = result; }, error => { apiExit = { error: error.message }; });
+    let info;
+    for (let i = 0; i < 200; i++) {
+      this.cancel.signal.throwIfAborted();
+      if (apiExit) throw Error('Managed API stopped before readiness: ' + (api.collected.stderr?.readFrom(0).text || '').slice(-1200));
+      try {
+        info = JSON.parse(await readFile(descriptor, 'utf8'));
+        if (info.instanceId !== this.token) throw Error('Managed API identity mismatch.');
+        const response = await fetch(info.origin + '/api/runtime-readiness', { signal: AbortSignal.timeout(1500), redirect: 'error' });
+        const readiness = await response.json(); if (response.ok && readiness.runtime_ready === true) break;
+      } catch { info = null; }
+      info = null; await delay(150);
+    }
+    if (!info) throw Error('Managed API did not become ready.');
+    this.snapshot = { mode: 'managed', status: 'READY', stage: 'ready', message: 'ReqPilotX 已就绪', owned: true, serviceOrigin: info.origin, instanceId: this.token };
+    await this.privateWrite('runtime-receipt.json', { ownerId: this.ownerId, ownerPid: process.pid, instanceId: this.token, apiPid: info.pid, apiOrigin: info.origin, databaseBackend, ...(pg ? { postgresPid: pg.pid, postgresPort: pg.port } : {}), installation, frontendRoot: this.frontendRoot, workerStarted: false });
+    const exited = () => { if (!this.stopping && this.snapshot.status === 'READY') { this.snapshot = { mode: 'managed', status: 'ERROR', stage: 'runtime', message: 'ReqPilotX 服务已停止，请重新启用插件恢复。', owned: true }; void this.cleanup().catch(() => { this.snapshot = { ...this.snapshot, message: '自有进程尚未完全停止，已保留所有权记录。' }; }); } };
+    api.done.then(exited, exited); pg?.handle.done.then(exited, exited);
+  }
+  async startPostgres() {
+    const initdb = await this.subprocess.resolveExecutable(join(this.binDir, 'initdb'));
     this.binDir = dirname(await realpath(initdb));
     for (const name of ['postgres', 'psql', 'createdb', 'pg_isready']) await this.subprocess.resolveExecutable(join(this.binDir, name));
     const pgData = join(this.dataRoot, 'postgres');
-    await mkdir(join(this.dataRoot, 'storage'), { recursive: true, mode: 0o700 });
     try { this.secret = (await readFile(join(this.dataRoot, 'database-password'), 'utf8')).trim(); }
     catch (e) { if (e.code !== 'ENOENT') throw e; this.secret = randomBytes(32).toString('hex'); await writeFile(join(this.dataRoot, 'database-password'), this.secret + '\n', { mode: 0o600 }); }
     if (!/^[a-f0-9]{64}$/.test(this.secret)) throw Error('Invalid private database credential file.');
@@ -150,32 +185,9 @@ export class ManagedRuntime {
     if (!ready) throw Error('Managed database did not become ready.');
     const exists = await this.command([join(this.binDir, 'psql'), '-Atqc', "SELECT 1 FROM pg_database WHERE datname='reqpilotx'"], dbEnv);
     if (exists.trim() !== '1') await this.command([join(this.binDir, 'createdb'), 'reqpilotx'], dbEnv);
-    const env = { REQPILOT_ENV: 'local', REQPILOT_PROCESS_ROLE: 'api', REQPILOT_AGENT_RUNTIME: 'none', REQPILOT_DATABASE_URL: 'postgresql://reqpilotx:' + this.secret + '@127.0.0.1:' + pgPort + '/reqpilotx', REQPILOT_STORAGE_DIR: join(this.dataRoot, 'storage'), REQPILOT_FRONTEND_DIR: this.frontendRoot, REQPILOT_OBJECT_ROOT: join(this.dataRoot, 'storage'), REQPILOT_SCRATCH_ROOT: join(this.dataRoot, 'scratch'), REQPILOT_ALLOWED_HOSTS: '127.0.0.1,localhost', REQPILOT_MANAGED_INSTANCE: this.token, REQPILOT_MANAGED_OWNER: this.ownerId, REQPILOT_MANAGED_PROOF_KEY: this.endpointProofKey };
-    this.stage('migrations', '正在恢复项目与文档存储');
-    await this.command([this.python, '-I', this.wrapper, 'migrate'], env);
-    this.stage('api', '正在启动 ReqPilotX');
-    const descriptor = join(this.dataRoot, 'api-instance.json');
-    try { await unlink(descriptor); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const api = this.spawn([this.python, '-I', this.wrapper, 'serve', descriptor], env, false);
-    let apiExit; api.done.then(result => { apiExit = result; }, error => { apiExit = { error: error.message }; });
-    let info;
-    for (let i = 0; i < 200; i++) {
-      this.cancel.signal.throwIfAborted();
-      if (apiExit) throw Error('Managed API stopped before readiness: ' + (api.collected.stderr?.readFrom(0).text || '').slice(-1200));
-      try {
-        info = JSON.parse(await readFile(descriptor, 'utf8'));
-        if (info.instanceId !== this.token) throw Error('Managed API identity mismatch.');
-        const response = await fetch(info.origin + '/api/runtime-readiness', { signal: AbortSignal.timeout(1500), redirect: 'error' });
-        const readiness = await response.json(); if (response.ok && readiness.runtime_ready === true) break;
-      } catch { info = null; }
-      info = null; await delay(150);
-    }
-    if (!info) throw Error('Managed API did not become ready.');
     const pgPid = Number((await readFile(join(pgData, 'postmaster.pid'), 'utf8')).split('\n')[0]);
-    this.snapshot = { mode: 'managed', status: 'READY', stage: 'ready', message: 'ReqPilotX 已就绪', owned: true, serviceOrigin: info.origin, instanceId: this.token };
-    await this.privateWrite('runtime-receipt.json', { ownerId: this.ownerId, ownerPid: process.pid, instanceId: this.token, apiPid: info.pid, apiOrigin: info.origin, postgresPid: pgPid, postgresPort: pgPort, installation, frontendRoot: this.frontendRoot, workerStarted: false });
-    const exited = () => { if (!this.stopping && this.snapshot.status === 'READY') { this.snapshot = { mode: 'managed', status: 'ERROR', stage: 'runtime', message: 'ReqPilotX 服务已停止，请重新启用插件恢复。', owned: true }; void this.cleanup().catch(() => { this.snapshot = { ...this.snapshot, message: '自有进程尚未完全停止，已保留所有权记录。' }; }); } };
-    api.done.then(exited, exited); pg.done.then(exited, exited);
+    const url = 'postgresql://reqpilotx:' + this.secret + '@127.0.0.1:' + pgPort + '/reqpilotx';
+    return { handle: pg, pid: pgPid, port: pgPort, url };
   }
   async cleanup() {
     // Sequential termination lets the API close its pool before PostgreSQL checkpoints and stops.

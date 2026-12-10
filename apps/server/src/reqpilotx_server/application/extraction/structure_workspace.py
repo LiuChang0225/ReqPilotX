@@ -977,10 +977,10 @@ def _persist_structure_mutation_result(
     )
 
     if str(job.get("job_id") or ""):
-        if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+        if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
             expected_result = job.get(_DURABLE_RESULT_CAS_TOKEN_KEY)
             if isinstance(expected_result, dict):
-                durable_artifact_lifecycle = db.is_postgresql_runtime()
+                durable_artifact_lifecycle = db.is_durable_runtime()
                 artifact_operation_id = (
                     f"artifact-cas-{uuid.uuid4().hex}"
                     if durable_artifact_lifecycle
@@ -1184,7 +1184,7 @@ def _queue_structure_derivation_rerun(
             )
         )
         refreshed_visual_strategy = processing_plan_visual_strategy(processing_plan)
-        if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+        if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
             queued = _enqueue_durable_llm_document_extraction(
                 project_id=project_id,
                 document=document,

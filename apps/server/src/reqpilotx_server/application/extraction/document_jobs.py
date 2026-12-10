@@ -228,7 +228,7 @@ def _document_extraction_worker_fleet_status(
     worker_fleet_status = getattr(durable_jobs, "worker_fleet_status", None)
     if not callable(worker_fleet_status):
         in_process_runtime = (
-            RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL
+            RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}
         )
         return {
             "schema_version": "runtime-worker-fleet-status/v1",
@@ -1600,7 +1600,7 @@ def _previous_document_extraction_artifact_summary(
 
     if (
         current_job is None
-        or RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL
+        or RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}
     ):
         return None
     status = str(current_job.get("status") or "").upper()
@@ -2320,7 +2320,7 @@ def _get_llm_extraction_job(
 ) -> dict[str, Any] | None:
     from reqpilotx_server.application.runtime import RUNTIME_SETTINGS, _durable_jobs
 
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         durable = _durable_jobs().get_latest(
             kind="document.extract",
             aggregate_type="sor-document",
@@ -2363,7 +2363,7 @@ def _get_latest_successful_llm_extraction_job(
 
     from reqpilotx_server.application.runtime import RUNTIME_SETTINGS, _durable_jobs
 
-    if RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         return None
     queue = _durable_jobs()
     get_latest_succeeded = getattr(queue, "get_latest_succeeded", None)
@@ -2421,7 +2421,7 @@ def _document_extraction_result_artifact_receipt_identity(
 
     from reqpilotx_server.application.runtime import RUNTIME_SETTINGS, _durable_jobs
 
-    if RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         return {}
     queue = _durable_jobs()
     durable = queue.get_latest(
@@ -5458,7 +5458,7 @@ def start_document_extraction(
         document_id,
         source_sha256=source_sha256,
     )
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         current = _supersede_stale_pending_document_extraction(
             current,
             replacement_plan=processing_plan,
@@ -5516,7 +5516,7 @@ def start_document_extraction(
         document=document,
         visual_strategy=visual_strategy,
     )
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         _require_document_extraction_worker_fleet(processing_plan)
         if processing_plan.llm_provider != "none":
             _build_llm_shadow_semantic_provider(processing_plan)
@@ -5575,7 +5575,7 @@ def repair_document_extraction_visual_pages(
     )
 
     response.headers.update(_ASSET_RESPONSE_HEADERS)
-    if RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         raise ApplicationError(
             status_code=409,
             detail={
@@ -5848,7 +5848,7 @@ def cancel_document_extraction(
             headers=_ASSET_RESPONSE_HEADERS,
         )
 
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         from reqpilotx_server.application.runtime import _durable_jobs
 
         queue = _durable_jobs()

@@ -1,36 +1,39 @@
-# 本地运行：原生 PostgreSQL、无 Docker
+# 本地运行：SQLite、可选 PostgreSQL
 
-ReqPilotX 本地模式不会访问阿里云 RDS 或 OSS。数据库使用本机 PostgreSQL，对象存储使用私有本地目录；只有显式设置 `REQPILOT_ENV=cloud` 才会启用 OSS。
-
-下列一次性准备用于新机器或本机重建。使用受支持的 PostgreSQL 安装；没有
-PostgreSQL 时，应用会明确启动失败，绝不会连接阿里云或回退到 SQLite。
+ReqPilotX 单机版默认用 SQLite 和本地对象存储。共享部署使用 PostgreSQL。
 
 ## 一次性准备
 
 1. 安装 Node.js `>=22.12`。
-2. 安装并启动 Postgres.app、Homebrew PostgreSQL 或 PostgreSQL 官方发行版。
-3. 创建数据库：
-
-   ```bash
-   createdb reqpilotx
-   ```
-
-4. 在 `prototype/` 下创建虚拟环境并安装依赖：
+2. 在 `prototype/` 下创建虚拟环境并安装依赖：
 
    ```bash
    python3 -m venv .venv
    .venv/bin/pip install -r requirements.txt
    ```
 
-5. 按需从 `.env.example` 复制配置到你自己的 shell 或密钥管理工具。不要提交真实密钥。
+3. 运行 `./start.sh`。启动程序校验并应用 SQLite 迁移，数据库位于 `${REQPILOT_STORAGE_DIR}/app.db`，开发默认目录为 `prototype/storage`。单机默认一个 worker，文档内仍可并行执行两个条目批次。
 
-默认连接为 `postgresql://localhost/reqpilotx`。需要自定义时设置：
+如果已有 PostgreSQL 项目，先保留原数据库与对象目录。要继续使用它，设置有效的 `REQPILOT_DATABASE_URL`；迁移 SQLite 时使用新应用目录，并在核对原件、任务状态及已交付 Excel 后切换入口。
 
 ```bash
 export REQPILOT_DATABASE_URL='postgresql://127.0.0.1/reqpilotx'
 export REQPILOT_OBJECT_ROOT='/absolute/private/path/reqpilotx-runtime'
 export REQPILOT_SCRATCH_ROOT='/absolute/private/path/reqpilotx-runtime'
 ```
+
+## 复制已有 PostgreSQL 本地工作台
+
+先暂停或完成后台任务，停止源工作台的 API 和 worker，保留 PostgreSQL 服务供只读复制。命令接收现有配置中的数据库地址，并把记录和文件写到全新的目录。
+
+```bash
+python -m reqpilotx_server.tools.sqlite_local_copy \
+  --source-url-env REQPILOT_DATABASE_URL \
+  --source-root /absolute/current/storage \
+  --destination-root /absolute/new/sqlite-storage
+```
+
+复制校验原件摘要、数据库关系和任务状态。遇到活动任务、缺失文件或 SQLite 无法保存的字段时，目标目录不会发布。核对工作台能打开原件、保存的阶段成果和同版 Excel 后，将 `REQPILOT_STORAGE_DIR` 与 `REQPILOT_OBJECT_ROOT` 都指向新目录，使用 `REQPILOT_DATABASE_BACKEND=sqlite-local` 启动。旧 PostgreSQL 数据与源对象目录可用于回退。
 
 ## 启动
 
@@ -135,7 +138,7 @@ sqlite3 '/absolute/path/to/legacy-storage/app.db' \
 迁移是单向硬切，不做双写。新库开始写入后，不得再启动旧 SQLite 路径。
 
 当前正式入口是 `http://127.0.0.1:8000`。`/api/runtime-readiness` 只以
-PostgreSQL、LocalObjectStore 和应用启动状态判断基础运行是否可用；未配置的
+已选数据库、LocalObjectStore 和应用启动状态判断基础运行是否可用；未配置的
 可选 AI/Qdrant profile 会显示能力受限，但不会阻断本地项目、工作台、审阅
 和导出。
 

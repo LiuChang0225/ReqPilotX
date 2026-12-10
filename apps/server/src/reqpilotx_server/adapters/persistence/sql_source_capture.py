@@ -79,6 +79,8 @@ class SqlSourceCaptureRepository(SqlSourceFactsReader):
         facts_sha256 = _sha256(facts_json)
         created_at = _utc_iso(record.created_at_utc)
         with db.get_conn() as connection:
+            if db.is_durable_runtime() and not db.is_postgresql_runtime():
+                connection.execute("BEGIN IMMEDIATE")
             if asset_publication_id:
                 _require_asset_publication(
                     connection,

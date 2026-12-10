@@ -68,12 +68,28 @@ def resolve_source_record_path(record: dict[str, Any] | None) -> Path:
         return _BINDING.files.resolve_record(record)
 
     settings = _BINDING.settings or _settings_from_environment()
+    if settings.is_local_sqlite:
+        return local_sqlite_record_path(record, settings)
     if settings.database_backend is not DatabaseBackend.SQLITE_TEST:
         raise RuntimeError("Production source records must use a storage_key.")
     file_path = str(record.get("file_path") or "").strip()
     if not file_path:
         raise ValueError("Test source record has no file path.")
     return Path(file_path)
+
+
+def local_sqlite_record_path(record: dict[str, Any], settings: RuntimeSettings) -> Path:
+    """Read direct local files only inside this application's storage root."""
+    database_path = settings.sqlite_database_path
+    file_path = str(record.get("file_path") or "").strip()
+    if database_path is None or not file_path:
+        raise ValueError("Local SQLite record has no file path.")
+    path = Path(file_path).expanduser()
+    root = database_path.parent.resolve(strict=False)
+    if (not path.is_absolute() or path.is_symlink()
+            or not path.resolve(strict=False).is_relative_to(root)):
+        raise ValueError("Local SQLite record must be an absolute file within the application storage root.")
+    return path
 
 
 def get_source_object_store() -> ObjectStore:

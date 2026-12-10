@@ -96,7 +96,13 @@ if [[ "$HOST" != "127.0.0.1" ]]; then
   exit 2
 fi
 
-WORKER_COUNT="${REQPILOT_LOCAL_WORKER_COUNT:-2}"
+DEFAULT_WORKER_COUNT=2
+if [[ "${REQPILOT_ENV:-local}" == "local" &&
+      "${REQPILOT_DATABASE_BACKEND:-}" != "postgresql" &&
+      -z "${REQPILOT_DATABASE_URL:-}" ]]; then
+  DEFAULT_WORKER_COUNT=1
+fi
+WORKER_COUNT="${REQPILOT_LOCAL_WORKER_COUNT:-$DEFAULT_WORKER_COUNT}"
 if [[ ! "$WORKER_COUNT" =~ ^[12]$ ]]; then
   echo "[ERROR] REQPILOT_LOCAL_WORKER_COUNT 只允许 1 或 2。"
   exit 2
@@ -347,9 +353,20 @@ REQUIREMENTS_HASH="$(
 )"
 INSTALLED_REQUIREMENTS_HASH="$(cat "$REQUIREMENTS_STAMP" 2>/dev/null || true)"
 RUNTIME_IMPORTS_READY="true"
-if ! .venv/bin/python -c \
-  'import alibabacloud_oss_v2, fastapi, psycopg, uvicorn' \
-  >/dev/null 2>&1; then
+if ! .venv/bin/python - >/dev/null 2>&1 <<'PYTHON'
+import importlib
+
+from reqpilotx_server.infrastructure.runtime_settings import DatabaseBackend, ObjectStoreBackend, RuntimeSettings
+
+settings = RuntimeSettings.from_environment()
+for module in ("fastapi", "uvicorn"):
+    importlib.import_module(module)
+if settings.database_backend is DatabaseBackend.POSTGRESQL:
+    importlib.import_module("psycopg")
+if settings.object_store_backend is ObjectStoreBackend.OSS:
+    importlib.import_module("alibabacloud_oss_v2")
+PYTHON
+then
   RUNTIME_IMPORTS_READY="false"
 fi
 
@@ -385,12 +402,9 @@ for slot in $(seq 1 "$WORKER_COUNT"); do
 done
 rm -f "$LOG_DIR/worker_${PORT}.pid" "$LOG_DIR/worker_${PORT}.screen"
 
-echo "[INFO] 校验原生 PostgreSQL 并应用版本化迁移..."
+echo "[INFO] 校验本地数据库并应用版本化迁移..."
 if ! REQPILOT_PROCESS_ROLE=api .venv/bin/python scripts/runtime_admin.py migrate; then
-  echo "[ERROR] ReqPilotX 目标运行时需要本机 PostgreSQL，且不会回退到 SQLite。"
-  echo "[TIP] 请安装并启动 Postgres.app、Homebrew PostgreSQL 或 PostgreSQL 官方版本，"
-  echo "      创建数据库 reqpilotx；也可通过 REQPILOT_DATABASE_URL 指向其他本机数据库。"
-  echo "[TIP] 本地不需要 Docker，也不会连接 RDS/OSS，除非显式设置 REQPILOT_ENV=cloud。"
+  echo "[ERROR] 本地数据库初始化失败，请检查上面的具体原因。"
   exit 3
 fi
 

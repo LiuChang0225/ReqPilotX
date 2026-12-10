@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import hashlib
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -181,7 +183,8 @@ def require_current_source_document(
                 "current_source_sha256": source_sha256,
             },
         )
-    locator_key = "storage_key" if db.is_postgresql_runtime() else "file_path"
+    locator_key = ("storage_key" if db.is_durable_runtime() and not Path(document.source_locator).is_absolute()
+                   else "file_path")
     return {
         "id": document.id,
         "project_id": document.project_id,

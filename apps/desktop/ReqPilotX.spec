@@ -36,11 +36,10 @@ _runtime_hiddenimports = [
     *collect_submodules("reqpilotx_server.worker"),
     "local_worker_entry",
 ]
-if not _options.postgres_root:
-    raise SystemExit("A validated --postgres-root is required for a desktop build")
-_postgres_root = validate_postgres_distribution(Path(_options.postgres_root))
-for _part in ("bin", "lib", "share"):
-    _runtime_datas.append((str(_postgres_root / _part), f"postgres/{_part}"))
+if _options.postgres_root:
+    _postgres_root = validate_postgres_distribution(Path(_options.postgres_root))
+    for _part in ("bin", "lib", "share"):
+        _runtime_datas.append((str(_postgres_root / _part), f"postgres/{_part}"))
 if _options.with_qdrant:
     _manifest = (
         Path(_options.qdrant_manifest).expanduser().resolve()

@@ -7,7 +7,7 @@ exposes native projects/document import and saved results. Task preparation, per
 ## Current capabilities
 
 - Installable Cordis bundle with separate Host and Client leaves. The R4 adapter is independently tested; no external Pair profile is modified by its verification.
-- On activation, the Host checks existing Python/PostgreSQL dependencies, acquires its own data-directory lease, initializes a private password-protected PostgreSQL cluster when needed, applies the shared migrations and starts the shared Python API on an OS-assigned loopback port. No worker or model process is launched.
+- On activation, the Host checks the installed Python application, acquires its data-directory lease, applies the SQLite migrations and starts the API on an assigned loopback port. Set `REQPILOT_PAIR_POSTGRES_BIN` to select an explicitly managed PostgreSQL cluster instead. The Pair-managed API leaves Agent execution to the Pair host.
 - Native Pair project creation, project selection, PDF upload and original-page viewing. Reads/creates use the existing ReqPilotX API and storage; no second project/document ledger.
 - Existing saved works are listed under the selected document and open the same shared workbench. Managed Pair enables source-bound feedback, Map confirmation, engineer opinions and immutable delivery saves through the application's persisted plugin-workbench API; connect mode remains readonly. Pair automatically provides internal addresses and scope. A bound task may stop its live Pair turn or submit an explicit continuation to the same Session. Business completion, endpoint reconnection and push Agent events remain pending.
 - Disable/stop terminates only owned DSH subprocess handles; the API closes before the database. Data remains. Restart reuses the same cluster and project/document identities. Unknown nonempty directories and competing live owners are rejected, not adopted.
@@ -57,7 +57,8 @@ uv venv /absolute/private/reqpilotx-venv
 uv pip install --python /absolute/private/reqpilotx-venv/bin/python /release/reqpilotx_engine-VERSION-py3-none-any.whl /release/reqpilotx_server-0.1.0-py3-none-any.whl
 export REQPILOT_PAIR_PYTHON=/absolute/private/reqpilotx-venv/bin/python
 export REQPILOT_PAIR_FRONTEND_ROOT=/release/web/dist
-export REQPILOT_PAIR_POSTGRES_BIN=/absolute/postgresql/bin
+# Optional, for a PostgreSQL-managed Pair instance:
+# export REQPILOT_PAIR_POSTGRES_BIN=/absolute/postgresql/bin
 export REQPILOT_PAIR_DATA_ROOT=/absolute/private/reqpilotx-pair-data
 ```
 

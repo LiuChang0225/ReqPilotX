@@ -302,7 +302,7 @@ def _safe_upload_storage_name(file_name: str) -> str:
 def _upload_staging_dir(kind: str) -> Path:
     from reqpilotx_server.application.runtime import KNOWLEDGE_DIR, RUNTIME_SETTINGS, UPLOADS_DIR
 
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.SQLITE_TEST:
+    if RUNTIME_SETTINGS.is_sqlite:
         return UPLOADS_DIR if kind == "sor" else KNOWLEDGE_DIR
     return RUNTIME_SETTINGS.scratch_root / "ingest" / kind
 
@@ -337,7 +337,7 @@ def _delete_runtime_object_if_unreferenced(record: dict[str, Any] | None) -> boo
 
     if (
         not record
-        or RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL
+        or RUNTIME_SETTINGS.database_backend is DatabaseBackend.SQLITE_TEST
         or RUNTIME_STATE.container is None
     ):
         return False
@@ -348,7 +348,7 @@ def _delete_runtime_object_key_if_unreferenced(storage_key: str) -> bool:
     from reqpilotx_server.application.runtime import RUNTIME_SETTINGS
 
     if (
-        RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL
+        RUNTIME_SETTINGS.database_backend is DatabaseBackend.SQLITE_TEST
         or RUNTIME_STATE.container is None
     ):
         return False
@@ -461,7 +461,7 @@ async def upload_sor_document(project_id: str, file: UploadInput = upload_requir
     target = _upload_staging_dir("sor") / (
         f"{uuid.uuid4().hex}_{_safe_upload_storage_name(file_name)}"
     )
-    runtime_object = RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL
+    runtime_object = RUNTIME_SETTINGS.database_backend is not DatabaseBackend.SQLITE_TEST
     media_type = (
         str(file.content_type or "").strip()
         or mimetypes.guess_type(file_name)[0]
@@ -506,6 +506,7 @@ async def upload_sor_document(project_id: str, file: UploadInput = upload_requir
             preflight_schema_version=report.schema_version,
             media_type=media_type,
             command_id=command_id,
+            **({"storage_key": storage_identity} if RUNTIME_SETTINGS.is_local_sqlite and runtime_object else {}),
         )
         if not runtime_object and document["file_path"] != str(target):
             target.unlink(missing_ok=True)  # Concurrent replay used the winning source.

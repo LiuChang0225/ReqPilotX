@@ -173,10 +173,10 @@ def source_asset_publication_attempt(
     container = RUNTIME_STATE.container
     if (
         container is None
-        or RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL
+        or RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}
     ):
         raise RuntimeError(
-            "Durable source asset publication requires PostgreSQL object storage."
+            "Durable source asset publication requires a configured application database."
         )
     recover_stale_source_asset_publications()
     identity = SourceAssetPublicationIdentity(
@@ -215,7 +215,7 @@ def recover_stale_source_asset_publications() -> int:
     container = RUNTIME_STATE.container
     if (
         container is None
-        or RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL
+        or RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}
     ):
         return 0
     candidates = set(db.reap_stale_source_asset_staging_references())
@@ -273,7 +273,7 @@ def release_source_asset_objects_after_document_delete(
     container = RUNTIME_STATE.container
     if (
         container is None
-        or RUNTIME_SETTINGS.database_backend is not DatabaseBackend.POSTGRESQL
+        or RUNTIME_SETTINGS.database_backend not in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}
     ):
         return 0
     return _delete_unreferenced_source_asset_objects(
@@ -363,7 +363,7 @@ def runtime_source_asset_publisher() -> SourceAssetPublisher | None:
     container = RUNTIME_STATE.container
     if container is None:
         return None
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         identity = _CURRENT_SOURCE_ASSET_PUBLICATION.get()
         if identity is None:
             # Ad-hoc previews may create an in-memory SourceIR, but production

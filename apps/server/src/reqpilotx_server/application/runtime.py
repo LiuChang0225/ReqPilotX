@@ -26,7 +26,11 @@ from reqpilotx_server.application.reading_visual_configuration import (
     validate_reading_visual_setup_payload,
 )
 from reqpilotx_server.application.storage.runtime_files import RuntimeObjectFiles
-from reqpilotx_server.application.source_runtime import bind_source_runtime, clear_source_runtime
+from reqpilotx_server.application.source_runtime import (
+    bind_source_runtime,
+    clear_source_runtime,
+    local_sqlite_record_path,
+)
 from reqpilotx_server.resource_paths import (
     configured_development_root,
     configured_frontend_dir,
@@ -211,6 +215,8 @@ def _runtime_record_path(record: dict[str, Any] | None) -> Path:
         if RUNTIME_STATE.files is None:
             raise RuntimeError("Runtime object materialization is not initialized.")
         return RUNTIME_STATE.files.resolve_record(record)
+    if RUNTIME_SETTINGS.is_local_sqlite:
+        return local_sqlite_record_path(record, RUNTIME_SETTINGS)
     if RUNTIME_SETTINGS.database_backend is not DatabaseBackend.SQLITE_TEST:
         raise RuntimeError("Production records must use a storage_key.")
     file_path = str(record.get("file_path") or "").strip()
@@ -223,11 +229,13 @@ def configure_worker_runtime(container: RuntimeContainer) -> None:
     """Bind the shared application use cases to a worker-owned container."""
 
     if container.database is None or container.jobs is None:
-        raise RuntimeError("Worker runtime requires PostgreSQL durable jobs.")
+        raise RuntimeError("Worker runtime requires a durable job store.")
     RUNTIME_STATE.container = container
     db.configure_runtime(
         container.settings,
-        postgres_database=container.database,
+        postgres_database=(container.database
+                           if container.settings.database_backend is DatabaseBackend.POSTGRESQL
+                           else None),
     )
     RUNTIME_STATE.files = RuntimeObjectFiles(
         container.object_store,
@@ -319,7 +327,7 @@ def _build_health_response(*, runtime_only: bool = False) -> JsonArtifact:
     startup_initialized = bool(_APP_STARTUP_STATE.get("initialized"))
     startup_error = str(_APP_STARTUP_STATE.get("error") or "")
     startup_checked_at = str(_APP_STARTUP_STATE.get("checked_at") or "")
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if not RUNTIME_SETTINGS.is_test:
         payload = build_target_runtime_readiness(
             container=RUNTIME_STATE.container,
             ai_profiles=ai_profiles,
@@ -368,9 +376,10 @@ def _artifact_smoke_identity(request: RequestContext) -> dict[str, Any]:
 def startup() -> None:
     ai_config = load_ai_copilot_config()
     try:
-        if RUNTIME_SETTINGS.database_backend is DatabaseBackend.SQLITE_TEST:
+        if RUNTIME_SETTINGS.is_sqlite:
             acquire_runtime_storage_lease()
-            ensure_runtime_directories(_runtime_directories(ai_config))
+            if RUNTIME_SETTINGS.is_test:
+                ensure_runtime_directories(_runtime_directories(ai_config))
         RUNTIME_STATE.container = build_runtime_container(
             RUNTIME_SETTINGS,
             apply_migrations=True,
@@ -378,10 +387,14 @@ def startup() -> None:
         )
         db.configure_runtime(
             RUNTIME_SETTINGS,
-            postgres_database=RUNTIME_STATE.container.database,
+            postgres_database=(RUNTIME_STATE.container.database
+                               if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL
+                               else None),
         )
         if RUNTIME_SETTINGS.database_backend is DatabaseBackend.SQLITE_TEST:
             db.init_db()
+        elif RUNTIME_SETTINGS.is_local_sqlite:
+            ensure_runtime_directories(_runtime_directories(ai_config))
         RUNTIME_STATE.files = RuntimeObjectFiles(
             RUNTIME_STATE.container.object_store,
             RUNTIME_SETTINGS.scratch_root / "materialized",

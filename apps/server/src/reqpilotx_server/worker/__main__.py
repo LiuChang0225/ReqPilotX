@@ -98,7 +98,7 @@ def main() -> int:
         )
     container = build_runtime_container(settings)
     if container.jobs is None:
-        raise SystemExit("The durable worker requires PostgreSQL.")
+        raise SystemExit("The durable worker requires a configured application database.")
     handlers = build_job_handlers(container)
     if args.job_id:
         selected_job = container.jobs.get(args.job_id)

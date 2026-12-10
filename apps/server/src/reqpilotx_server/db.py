@@ -13,6 +13,8 @@ from typing import Any, Generator, Iterable
 
 from reqpilotx_server.infrastructure.postgres import PostgresDatabase
 from reqpilotx_server.infrastructure.postgres_compat import PostgresCompatConnection
+from reqpilotx_server.infrastructure.sqlite import SQLiteDatabase
+from reqpilotx_server.infrastructure.sqlite_migrations import init_local_sqlite
 from reqpilotx_server.infrastructure.runtime_settings import (
     DatabaseBackend,
     RuntimeSettings,
@@ -322,8 +324,13 @@ def get_conn() -> Generator[Any, None, None]:
         with database.connection() as connection:
             yield PostgresCompatConnection(connection)
         return
-    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    path = _RUNTIME_SETTINGS.sqlite_database_path or DB_PATH
+    if _RUNTIME_SETTINGS.is_local_sqlite:
+        with SQLiteDatabase(path).connection() as connection:
+            yield connection
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA synchronous = NORMAL;")
@@ -332,11 +339,10 @@ def get_conn() -> Generator[Any, None, None]:
     try:
         yield conn
         conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     finally:
-        try:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-        except sqlite3.DatabaseError:
-            pass
         conn.close()
 
 
@@ -376,6 +382,9 @@ def _postgres_database() -> PostgresDatabase:
 def init_db() -> None:
     if is_postgresql_runtime():
         _postgres_database().apply_migrations(postgres_migration_dir())
+        return
+    if _RUNTIME_SETTINGS.is_local_sqlite:
+        init_local_sqlite(_RUNTIME_SETTINGS.sqlite_database_path or DB_PATH)
         return
     with get_conn() as conn:
         conn.executescript(
@@ -1594,6 +1603,25 @@ def _register_stored_object_in_conn(
         raise ValueError("storage_key is already bound to different object bytes.")
 
 
+def is_durable_runtime() -> bool:
+    return _RUNTIME_SETTINGS.database_backend in {
+        DatabaseBackend.POSTGRESQL,
+        DatabaseBackend.SQLITE_LOCAL,
+    }
+
+
+@contextmanager
+def _extraction_connection() -> Generator[Any, None, None]:
+    with get_conn() as connection:
+        if is_postgresql_runtime():
+            yield connection
+        else:
+            from reqpilotx_server.adapters.persistence.sqlite_agent_repositories import SQLiteAgentConnection
+
+            connection.execute("BEGIN IMMEDIATE")
+            yield SQLiteAgentConnection(connection)
+
+
 def register_stored_object(
     *,
     storage_key: str,
@@ -1602,9 +1630,9 @@ def register_stored_object(
     media_type: str,
     object_kind: str,
 ) -> None:
-    if not is_postgresql_runtime():
-        raise RuntimeError("Stored object metadata requires PostgreSQL.")
-    with get_conn() as conn:
+    if not is_durable_runtime():
+        raise RuntimeError("Stored object metadata requires a durable runtime.")
+    with _extraction_connection() as conn:
         _register_stored_object_in_conn(
             conn,
             storage_key=storage_key,
@@ -1643,10 +1671,14 @@ def _validate_source_asset_attempt_in_conn(
     allowed_statuses = (
         ("RUNNING", "CANCEL_REQUESTED")
         if allow_cancel_requested
-        else ("RUNNING",)
+        else ("RUNNING", "RUNNING")
+    )
+    cancellation_closed = (
+        "COALESCE(job.progress->>'non_cancellable', 'false') = 'true'"
+        if is_postgresql_runtime() else "json_type(job.progress, '$.non_cancellable') = 'true'"
     )
     row = conn.execute(
-        """
+        f"""
         SELECT 1 AS present
         FROM runtime_jobs AS job
         INNER JOIN sor_documents AS document
@@ -1657,8 +1689,8 @@ def _validate_source_asset_attempt_in_conn(
           AND job.aggregate_id = ?
           AND job.generation = ?
           AND job.lease_expires_at >= now()
-          AND job.status = ANY(?::text[])
-          AND (? = FALSE OR COALESCE(job.progress->>'non_cancellable', 'false') = 'true')
+          AND job.status IN (?, ?)
+          AND (? = FALSE OR {cancellation_closed})
           AND document.project_id = ?
           AND document.source_sha256 = ?
         """,
@@ -1666,7 +1698,7 @@ def _validate_source_asset_attempt_in_conn(
             str(job_id or "").strip(),
             str(document_id or "").strip(),
             int(attempt_generation),
-            list(allowed_statuses),
+            *allowed_statuses,
             bool(require_cancellation_closed),
             str(project_id or "").strip(),
             normalized_sha256,
@@ -1691,10 +1723,10 @@ def register_source_asset_staging_reference(
 ) -> None:
     """Register metadata and one fenced attempt reference before object I/O."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Source asset references require PostgreSQL.")
+    if not is_durable_runtime():
+        raise RuntimeError("Source asset references require a durable runtime.")
     normalized_key = str(storage_key or "").strip()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         _source_asset_object_advisory_lock(conn, normalized_key)
         _validate_source_asset_attempt_in_conn(
             conn,
@@ -1779,10 +1811,10 @@ def confirm_source_asset_staging_reference(
 ) -> bool:
     """Confirm ownership after object I/O, repairing a recoverable GC record."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Source asset references require PostgreSQL.")
+    if not is_durable_runtime():
+        raise RuntimeError("Source asset references require a durable runtime.")
     normalized_key = str(storage_key or "").strip()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         _source_asset_object_advisory_lock(conn, normalized_key)
         staging = conn.execute(
             """
@@ -1860,9 +1892,9 @@ def seal_source_asset_publication_attempt(
 ) -> None:
     """Validate that one attempt is ready for queue-atomic publication."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         # Commit is a business publication boundary. Serialize it against the
         # next lease claim, then require the exact generation and current
         # Context-owned worker before replacing the document's committed set.
@@ -1883,19 +1915,25 @@ def seal_source_asset_publication_attempt(
             attempt_generation=attempt_generation,
             require_cancellation_closed=True,
         )
+        publication_generation = (
+            "progress || jsonb_build_object('source_asset_publication_generation', ?)"
+            if is_postgresql_runtime() else "json_set(progress, '$.source_asset_publication_generation', ?)"
+        )
+        cancellation_closed = (
+            "COALESCE(progress->>'non_cancellable', 'false') = 'true'"
+            if is_postgresql_runtime() else "json_type(progress, '$.non_cancellable') = 'true'"
+        )
         sealed = conn.execute(
-            """
+            f"""
             UPDATE runtime_jobs
-            SET progress = progress || jsonb_build_object(
-                    'source_asset_publication_generation', ?
-                ),
+            SET progress = {publication_generation},
                 updated_at = now()
             WHERE id = ?
               AND generation = ?
               AND lease_owner = ?
               AND status = 'RUNNING'
               AND lease_expires_at >= now()
-              AND COALESCE(progress->>'non_cancellable', 'false') = 'true'
+              AND {cancellation_closed}
             """,
             (
                 int(attempt_generation),
@@ -1915,9 +1953,9 @@ def abort_source_asset_publication_attempt(
 ) -> tuple[str, ...]:
     """Discard only the failed delivery's staging refs."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             DELETE FROM source_asset_staging_references
@@ -1932,21 +1970,23 @@ def abort_source_asset_publication_attempt(
 def reap_stale_source_asset_staging_references() -> tuple[str, ...]:
     """Release refs whose durable delivery can no longer publish."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             DELETE FROM source_asset_staging_references AS staging
-            USING runtime_jobs AS job
-            WHERE staging.job_id = job.id
-              AND (
-                  job.generation <> staging.attempt_generation
-                  OR job.status NOT IN ('RUNNING', 'CANCEL_REQUESTED')
-                  OR job.lease_expires_at IS NULL
-                  OR job.lease_expires_at < now()
-              )
-            RETURNING staging.storage_key
+            WHERE EXISTS (
+                SELECT 1 FROM runtime_jobs AS job
+                WHERE staging.job_id = job.id
+                  AND (
+                      job.generation <> staging.attempt_generation
+                      OR job.status NOT IN ('RUNNING', 'CANCEL_REQUESTED')
+                      OR job.lease_expires_at IS NULL
+                      OR job.lease_expires_at < now()
+                  )
+            )
+            RETURNING storage_key
             """
         ).fetchall()
     return tuple(sorted({str(row["storage_key"]) for row in rows}))
@@ -1974,8 +2014,8 @@ def stage_document_extraction_page_reference(
 ) -> None:
     """Own one staged read-only page before object-store I/O."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Extraction page staging requires PostgreSQL.")
+    if not is_durable_runtime():
+        raise RuntimeError("Extraction page staging requires a durable runtime.")
     normalized_key = str(storage_key or "").strip()
     normalized_artifact_sha256 = str(artifact_sha256 or "").strip().lower()
     normalized_plan_sha256 = str(processing_plan_sha256 or "").strip().lower()
@@ -1991,7 +2031,7 @@ def stage_document_extraction_page_reference(
         or not str(adapter_version or "").strip()
     ):
         raise ValueError("Extraction page staging metadata is invalid.")
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         job_row = conn.execute(
             "SELECT lease_owner, payload FROM runtime_jobs WHERE id = ? FOR UPDATE",
             (job_id,),
@@ -2127,9 +2167,9 @@ def confirm_document_extraction_page_reference(
 ) -> bool:
     """Confirm the object only while the exact generation still owns lease."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Extraction page staging requires PostgreSQL.")
-    with get_conn() as conn:
+    if not is_durable_runtime():
+        raise RuntimeError("Extraction page staging requires a durable runtime.")
+    with _extraction_connection() as conn:
         job_row = conn.execute(
             "SELECT lease_owner, payload FROM runtime_jobs WHERE id = ? FOR UPDATE",
             (job_id,),
@@ -2197,9 +2237,9 @@ def abort_document_extraction_page_reference(
     attempt_generation: int,
     page_number: int | None = None,
 ) -> tuple[str, ...]:
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         if page_number is None:
             rows = conn.execute(
                 """
@@ -2224,21 +2264,23 @@ def abort_document_extraction_page_reference(
 def reap_stale_document_extraction_page_references() -> tuple[str, ...]:
     """Hide and release pages from terminal, retried, or expired attempts."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             DELETE FROM document_extraction_page_staging_references AS staging
-            USING runtime_jobs AS job
-            WHERE staging.job_id = job.id
-              AND (
-                  job.generation <> staging.attempt_generation
-                  OR job.status <> 'RUNNING'
-                  OR job.lease_expires_at IS NULL
-                  OR job.lease_expires_at < now()
-              )
-            RETURNING staging.storage_key
+            WHERE EXISTS (
+                SELECT 1 FROM runtime_jobs AS job
+                WHERE staging.job_id = job.id
+                  AND (
+                      job.generation <> staging.attempt_generation
+                      OR job.status <> 'RUNNING'
+                      OR job.lease_expires_at IS NULL
+                      OR job.lease_expires_at < now()
+                  )
+            )
+            RETURNING storage_key
             """
         ).fetchall()
     return tuple(sorted({str(row["storage_key"]) for row in rows}))
@@ -2253,9 +2295,9 @@ def get_document_extraction_page_reference(
     attempt_generation: int,
     page_number: int,
 ) -> dict[str, Any] | None:
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return None
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         row = conn.execute(
             """
             SELECT staging.*
@@ -2294,9 +2336,9 @@ def get_document_extraction_page_staging_summary(
     source_sha256: str,
     job_id: str,
 ) -> dict[str, Any] | None:
-    if not is_postgresql_runtime() or not str(job_id or "").strip():
+    if not is_durable_runtime() or not str(job_id or "").strip():
         return None
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         active = conn.execute(
             """
             SELECT job.generation, job.payload, job.progress
@@ -2375,12 +2417,12 @@ def list_unreferenced_managed_source_asset_objects(
 ) -> tuple[str, ...]:
     """List bounded GC candidates; deletion performs a locked recheck."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
     bounded_limit = int(limit)
     if not 1 <= bounded_limit <= 10_000:
         raise ValueError("Source asset GC limit must be between 1 and 10000.")
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             SELECT managed.storage_key
@@ -2430,11 +2472,11 @@ def stage_extraction_result_artifact_reference(
 ) -> None:
     """Create managed inventory and bind one live delivery before object I/O."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Extraction result artifact refs require PostgreSQL.")
+    if not is_durable_runtime():
+        raise RuntimeError("Extraction result artifact refs require a durable runtime.")
     normalized_key = str(storage_key or "").strip()
     normalized_digest = str(artifact_sha256 or "").strip().lower()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         owner = conn.execute(
             "SELECT lease_owner FROM runtime_jobs WHERE id = ? FOR UPDATE",
             (job_id,),
@@ -2505,10 +2547,10 @@ def confirm_extraction_result_artifact_reference(
 ) -> bool:
     """Confirm post-put ownership or restore retryable zero-ref inventory."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Extraction result artifact refs require PostgreSQL.")
+    if not is_durable_runtime():
+        raise RuntimeError("Extraction result artifact refs require a durable runtime.")
     normalized_key = str(storage_key or "").strip()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         owner = conn.execute(
             "SELECT lease_owner FROM runtime_jobs WHERE id = ? FOR UPDATE",
             (job_id,),
@@ -2564,9 +2606,9 @@ def abort_extraction_result_artifact_reference(
     job_id: str,
     attempt_generation: int,
 ) -> tuple[str, ...]:
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             DELETE FROM extraction_result_artifact_staging_references
@@ -2579,21 +2621,23 @@ def abort_extraction_result_artifact_reference(
 
 
 def reap_stale_extraction_result_artifact_references() -> tuple[str, ...]:
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             DELETE FROM extraction_result_artifact_staging_references AS staging
-            USING runtime_jobs AS job
-            WHERE staging.job_id = job.id
-              AND (
-                  job.generation <> staging.attempt_generation
-                  OR job.status NOT IN ('RUNNING', 'CANCEL_REQUESTED')
-                  OR job.lease_expires_at IS NULL
-                  OR job.lease_expires_at < now()
-              )
-            RETURNING staging.storage_key
+            WHERE EXISTS (
+                SELECT 1 FROM runtime_jobs AS job
+                WHERE staging.job_id = job.id
+                  AND (
+                      job.generation <> staging.attempt_generation
+                      OR job.status NOT IN ('RUNNING', 'CANCEL_REQUESTED')
+                      OR job.lease_expires_at IS NULL
+                      OR job.lease_expires_at < now()
+                  )
+            )
+            RETURNING storage_key
             """
         ).fetchall()
     return tuple(sorted({str(row["storage_key"]) for row in rows}))
@@ -2614,8 +2658,8 @@ def stage_extraction_result_artifact_cas_operation(
 ) -> None:
     """Durably own a Structure-workspace artifact before its object-store put."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Extraction result artifact refs require PostgreSQL.")
+    if not is_durable_runtime():
+        raise RuntimeError("Extraction result artifact refs require a durable runtime.")
     normalized_operation_id = str(operation_id or "").strip()
     normalized_key = str(storage_key or "").strip()
     expected_key = str(expected_result.get("storage_key") or "").strip()
@@ -2627,7 +2671,7 @@ def stage_extraction_result_artifact_cas_operation(
         sort_keys=True,
         separators=(",", ":"),
     )
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         job = conn.execute(
             """
             SELECT payload
@@ -2689,10 +2733,10 @@ def confirm_extraction_result_artifact_cas_operation(
 ) -> bool:
     """Post-put fence for a CAS operation, with orphan inventory repair."""
 
-    if not is_postgresql_runtime():
-        raise RuntimeError("Extraction result artifact refs require PostgreSQL.")
+    if not is_durable_runtime():
+        raise RuntimeError("Extraction result artifact refs require a durable runtime.")
     normalized_key = str(storage_key or "").strip()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         _source_asset_object_advisory_lock(conn, normalized_key)
         _register_extraction_result_artifact_managed_in_conn(
             conn,
@@ -2722,9 +2766,9 @@ def confirm_extraction_result_artifact_cas_operation(
 def abort_extraction_result_artifact_cas_operation(
     *, operation_id: str
 ) -> tuple[str, ...]:
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             DELETE FROM extraction_result_artifact_cas_operations
@@ -2739,10 +2783,10 @@ def abort_extraction_result_artifact_cas_operation(
 def reap_stale_extraction_result_artifact_cas_operations() -> tuple[str, ...]:
     """Resolve expired CAS owners from the durable job result."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
     released: set[str] = set()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         operations = conn.execute(
             """
             SELECT *
@@ -2856,14 +2900,14 @@ def claim_unreferenced_extraction_result_artifact_deletion(
 ) -> Generator[bool, None, None]:
     """Fence zero-ref object deletion and retire inventory only on success."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         yield False
         return
     normalized_key = str(storage_key or "").strip()
     if not normalized_key:
         yield False
         return
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         _source_asset_object_advisory_lock(conn, normalized_key)
         managed = conn.execute(
             """
@@ -2920,9 +2964,9 @@ def list_unreferenced_extraction_result_artifacts(
     bounded_limit = int(limit)
     if not 1 <= bounded_limit <= 10_000:
         raise ValueError("Artifact GC limit must be between 1 and 10000.")
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return ()
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         rows = conn.execute(
             """
             SELECT managed.storage_key
@@ -2956,14 +3000,14 @@ def claim_unreferenced_source_asset_object_deletion(
 ) -> Generator[bool, None, None]:
     """Fence one global zero-ref check across object and metadata deletion."""
 
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         yield False
         return
     normalized_key = str(storage_key or "").strip()
     if not normalized_key:
         yield False
         return
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         _source_asset_object_advisory_lock(conn, normalized_key)
         managed = conn.execute(
             """
@@ -2995,7 +3039,7 @@ def claim_unreferenced_source_asset_object_deletion(
                 UNION ALL
                 SELECT storage_key FROM knowledge_documents
                 UNION ALL
-                SELECT storage_key FROM export_jobs
+                SELECT file_path AS storage_key FROM export_jobs
                 UNION ALL
                 SELECT payload_storage_key AS storage_key
                 FROM knowledge_document_syncs
@@ -3108,6 +3152,7 @@ def add_sor_document(
     preflight_schema_version: str = "",
     media_type: str = "application/octet-stream",
     command_id: str | None = None,
+    storage_key: str | None = None,
 ) -> dict[str, Any]:
     document_id = str(uuid.uuid4())
     created_at = _now_iso()
@@ -3118,10 +3163,11 @@ def add_sor_document(
                                    source_size=source_size, media_type=media_type))
         if replay is not None:
             return replay
-        if is_postgresql_runtime():
+        object_key = file_path if is_postgresql_runtime() else storage_key
+        if object_key:
             _register_stored_object_in_conn(
                 conn,
-                storage_key=file_path,
+                storage_key=object_key,
                 sha256=source_sha256,
                 size_bytes=source_size,
                 media_type=media_type,
@@ -3142,7 +3188,7 @@ def add_sor_document(
                 project_id,
                 file_name,
                 file_type,
-                file_path,
+                str(_RUNTIME_SETTINGS.object_root / object_key) if storage_key else file_path,
                 extracted_text,
                 str(source_sha256 or ""),
                 max(int(source_size or 0), 0),
@@ -3153,6 +3199,8 @@ def add_sor_document(
                 created_at,
             ),
         )
+        if storage_key and _RUNTIME_SETTINGS.is_local_sqlite:
+            conn.execute("UPDATE sor_documents SET storage_key = ? WHERE id = ?", (storage_key, document_id))
         row = conn.execute(
             "SELECT * FROM sor_documents WHERE id = ?", (document_id,)
         ).fetchone()
@@ -5545,7 +5593,7 @@ def add_knowledge_document(
     document_id = str(uuid.uuid4())
     created_at = _now_iso()
     with get_conn() as conn:
-        if is_postgresql_runtime():
+        if is_durable_runtime():
             _register_stored_object_in_conn(
                 conn,
                 storage_key=file_path,
@@ -5569,7 +5617,7 @@ def add_knowledge_document(
                 project_id,
                 file_name,
                 file_type,
-                file_path,
+                str(_RUNTIME_SETTINGS.object_root / file_path) if _RUNTIME_SETTINGS.is_local_sqlite else file_path,
                 extracted_text,
                 str(source_sha256 or ""),
                 max(int(source_size or 0), 0),
@@ -5587,6 +5635,8 @@ def add_knowledge_document(
                 created_at,
             ),
         )
+        if _RUNTIME_SETTINGS.is_local_sqlite:
+            conn.execute("UPDATE knowledge_documents SET storage_key = ? WHERE id = ?", (file_path, document_id))
         row = conn.execute(
             "SELECT * FROM knowledge_documents WHERE id = ?", (document_id,)
         ).fetchone()
@@ -5719,7 +5769,7 @@ def delete_sor_document(document_id: str) -> dict[str, Any] | None:
                 }
             )
         )
-        if is_postgresql_runtime():
+        if is_durable_runtime():
             released_source_asset_keys = tuple(
                 sorted(
                     set(released_source_asset_keys)
@@ -5861,24 +5911,28 @@ def delete_sor_document(document_id: str) -> dict[str, Any] | None:
 
 
 def release_stored_object_if_unreferenced(storage_key: str) -> bool:
-    if not is_postgresql_runtime():
+    if not is_durable_runtime():
         return False
     normalized = str(storage_key or "").strip()
     if not normalized:
         return False
-    with get_conn() as conn:
+    with _extraction_connection() as conn:
         for table in ("sor_documents", "knowledge_documents", "export_jobs"):
+            key_column = (
+                "storage_key" if _RUNTIME_SETTINGS.is_local_sqlite and table != "export_jobs" else "file_path"
+            )
             row = conn.execute(
-                f"SELECT 1 AS present FROM {table} WHERE file_path = ? LIMIT 1",
+                f"SELECT 1 AS present FROM {table} WHERE {key_column} = ? LIMIT 1",
                 (normalized,),
             ).fetchone()
             if row is not None:
                 return False
+        payload_column = "payload_storage_key" if _RUNTIME_SETTINGS.is_local_sqlite else "payload_path"
         sync_row = conn.execute(
-            """
+            f"""
             SELECT 1 AS present
             FROM knowledge_document_syncs
-            WHERE payload_path = ?
+            WHERE {payload_column} = ?
             LIMIT 1
             """,
             (normalized,),
@@ -5933,7 +5987,11 @@ def upsert_knowledge_document_sync(
     payload_identity: str | None = str(payload_path or "").strip() or None
     if not is_postgresql_runtime():
         payload_identity = payload_identity or ""
-    with get_conn() as conn:
+    local_key = str(payload_identity or "") if _RUNTIME_SETTINGS.is_local_sqlite else ""
+    if local_key:
+        payload_identity = str(_RUNTIME_SETTINGS.object_root / local_key)
+    connection = _extraction_connection if _RUNTIME_SETTINGS.is_local_sqlite else get_conn
+    with connection() as conn:
         existing = conn.execute(
             """
             SELECT id
@@ -5984,6 +6042,11 @@ def upsert_knowledge_document_sync(
                     payload_identity,
                     updated_at,
                 ),
+            )
+        if _RUNTIME_SETTINGS.is_local_sqlite:
+            conn.execute(
+                "UPDATE knowledge_document_syncs SET payload_storage_key = ? WHERE knowledge_document_id = ? AND profile_id = ?",
+                (local_key, knowledge_document_id, profile_id),
             )
         row = conn.execute(
             """

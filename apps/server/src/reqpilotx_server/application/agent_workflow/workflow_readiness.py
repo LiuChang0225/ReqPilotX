@@ -37,8 +37,11 @@ def build_agent_workflow_readiness(
 
     settings = None if container is None else getattr(container, "settings", None)
     backend = getattr(settings, "agent_runtime_backend", None)
+    settings = None if container is None else getattr(container, "settings", None)
+    sqlite = settings is not None and getattr(settings, "is_local_sqlite", False) is True
+    database_name = "sqlite" if sqlite else "postgresql"
     checks = {
-        "postgresql": _postgresql_check(container),
+        database_name: _database_check(container, database_name),
         "object_store": _object_store_check(container),
         "durable_worker": _durable_worker_check(
             container,
@@ -138,21 +141,23 @@ def _failed_check(reason_code: str, detail: str, **extra: Any) -> dict[str, Any]
     }
 
 
-def _postgresql_check(container: Any | None) -> dict[str, Any]:
+def _database_check(container: Any | None, backend: str) -> dict[str, Any]:
+    label = "SQLite" if backend == "sqlite" else "PostgreSQL"
+    reason = f"{backend.upper()}_UNAVAILABLE"
     database = None if container is None else getattr(container, "database", None)
     if database is None:
         return _failed_check(
-            "POSTGRESQL_UNAVAILABLE",
-            "PostgreSQL runtime is not initialized.",
+            reason,
+            f"{label} runtime is not initialized.",
         )
     try:
         database.healthcheck()
     except Exception:
         return _failed_check(
-            "POSTGRESQL_UNAVAILABLE",
-            "PostgreSQL healthcheck failed.",
+            reason,
+            f"{label} healthcheck failed.",
         )
-    return _ready_check("PostgreSQL is reachable.")
+    return _ready_check(f"{label} is reachable.")
 
 
 def _object_store_check(container: Any | None) -> dict[str, Any]:

@@ -28,8 +28,14 @@ def _execute(conn, sql, params=()):
     return conn.execute(sql, params)
 
 
+def _is_sqlite(conn):
+    from .sqlite_agent_repositories import SQLiteAgentConnection
+
+    return isinstance(conn, (sqlite3.Connection, SQLiteAgentConnection))
+
+
 def ensure_manual_schema(conn):
-    if not isinstance(conn, sqlite3.Connection):
+    if not _is_sqlite(conn):
         return  # Production DDL is exclusively migration 0036.
     conn.execute(f'''CREATE TABLE IF NOT EXISTS {TABLE} (
         project_id TEXT NOT NULL, sor_document_id TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -39,7 +45,7 @@ def ensure_manual_schema(conn):
 
 
 def manual_storage_available(conn):
-    if isinstance(conn, sqlite3.Connection):
+    if _is_sqlite(conn):
         ensure_manual_schema(conn)
         return True
     row = _execute(conn, "SELECT to_regclass('source_item_manual_decision_versions') AS name").fetchone()
@@ -47,7 +53,7 @@ def manual_storage_available(conn):
 
 
 def lock_manual_document(conn, project_id, document_id, source_sha256):
-    if not isinstance(conn, sqlite3.Connection):
+    if not _is_sqlite(conn):
         _execute(conn, 'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))',
             ('\x1f'.join(('agent-structure-loop/v1', project_id, document_id, source_sha256)),))
         row = _execute(conn, 'SELECT source_sha256 FROM sor_documents WHERE id = ? AND project_id = ? FOR UPDATE',

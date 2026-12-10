@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ManagedRuntime } from '../host/src/managed-runtime.js';
@@ -11,6 +11,34 @@ test('installed runtime configuration rejects checkout fallback and absent paths
     await runtime.start();assert.equal(runtime.snapshot.status,'ERROR');assert.equal(runtime.handles.length,0);
   }
 });
+test('managed local runtime initializes SQLite without resolving PostgreSQL binaries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'reqpilot-runtime-sqlite-'));
+  const frontendRoot = join(root, 'frontend');
+  await mkdir(join(frontendRoot, '.vite'), { recursive: true });
+  await writeFile(join(frontendRoot, 'index.html'), '<main></main>');
+  await writeFile(join(frontendRoot, '.vite', 'manifest.json'), '{}');
+  const resolved = [];
+  const runtime = new ManagedRuntime({ async resolveExecutable(path) { resolved.push(path); return path; } },
+    { dataRoot: join(root, 'data'), python: '/installed/python', frontendRoot });
+  const commands = [];
+  runtime.command = async (args, env) => {
+    commands.push(args.at(-1));
+    if (args.at(-1) === 'probe') return '{}';
+    assert.equal(env.REQPILOT_DATABASE_BACKEND, 'sqlite-local');
+    assert.equal(env.REQPILOT_DATABASE_URL, '');
+    throw Error('Stop after observing SQLite configuration');
+  };
+  try {
+    await runtime.start();
+    assert.deepEqual(resolved, ['/installed/python']);
+    assert.deepEqual(commands, ['probe', 'migrate']);
+    assert.match(runtime.snapshot.message, /Stop after observing SQLite configuration/);
+    assert.equal(runtime.claimed, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('relative data roots and symlink data roots are rejected without claiming them', async () => {
   await assert.rejects(new ManagedRuntime({}, {dataRoot:'relative'}).claim(), /absolute/);
   const root=await mkdtemp(join(tmpdir(),'reqpilot-invalid-root-'));

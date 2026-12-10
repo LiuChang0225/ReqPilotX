@@ -17,7 +17,7 @@ ReqPilotX 是面向汽车 SOR 的需求工程工作台，把复杂文档转成�
 
 ## 本地运行
 
-应用使用 React/Vite/TypeScript、FastAPI、worker、PostgreSQL 与本地对象存储。按照[运行说明](prototype/README.md)准备依赖和数据库后：
+应用使用 React/Vite/TypeScript、FastAPI、worker、SQLite 与本地对象存储。按照[运行说明](prototype/README.md)准备依赖后启动。共享部署或显式配置的环境继续使用 PostgreSQL。
 
 ```bash
 cd prototype

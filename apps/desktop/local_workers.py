@@ -1,4 +1,4 @@
-"""Launcher-owned durable worker processes for a local PostgreSQL runtime."""
+"""Launcher-owned durable worker processes for the local runtime."""
 
 from __future__ import annotations
 

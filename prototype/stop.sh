@@ -44,7 +44,7 @@ if [[ "$MODE" == "drain" ]]; then
   date -u +%Y-%m-%dT%H:%M:%SZ > "$WORKER_DRAIN_FILE"
   python3 "$WORKER_GUARD" drain --root "$ROOT_DIR" --port "$PORT"
   echo "[OK] worker 已进入无损排空：完成在手任务后退出，API 保持可读。"
-  echo "[TIP] 使用 ./status.sh $PORT 查看状态；完成后执行 ./start.sh --drain-restart --port $PORT。"
+  echo "[TIP] 使用 ./status.sh $PORT 查看状态；完成后执行 ./start.sh --drain-restart --port ${PORT}。"
   exit 0
 fi
 

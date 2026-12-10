@@ -72,15 +72,19 @@ class SqlReadingCatalogRepository:
         project_id: str,
         sor_document_id: str,
     ) -> ReadingSourceDocumentRecord | None:
+        locator = (
+            "COALESCE(NULLIF(storage_key, ''), file_path)"
+            if db.is_durable_runtime() and not db.is_postgresql_runtime() else "file_path"
+        )
         with db.get_conn() as connection:
             row = connection.execute(
-                """
+                f"""
                 SELECT
                     id,
                     project_id,
                     source_sha256,
                     source_size,
-                    file_path AS source_locator
+                    {locator} AS source_locator
                 FROM sor_documents
                 WHERE id = ? AND project_id = ?
                 """,

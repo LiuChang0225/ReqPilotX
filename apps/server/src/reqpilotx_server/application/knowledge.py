@@ -61,7 +61,7 @@ def _sync_knowledge_document_targets(
     from reqpilotx_server.application.runtime import RUNTIME_SETTINGS
 
     runtime_object = (
-        RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL
+        RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}
     )
     sync = sync_knowledge_document_index(
         project_id,
@@ -479,7 +479,7 @@ def reindex_project_knowledge_for_selected_backend(
     from reqpilotx_server.application.runtime import RUNTIME_SETTINGS
 
     jobs: list[dict[str, Any]] = []
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         for document in active_documents:
             jobs.append(
                 _enqueue_durable_knowledge_sync(
@@ -745,7 +745,7 @@ async def upload_knowledge_document(
     )
     await _store_uploaded_document(file, target)
 
-    runtime_object = RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL
+    runtime_object = RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}
     if runtime_object:
         report = _inspect_uploaded_document(target)
         parsed_file_type = report.identity.detected_format.value.upper()
@@ -1008,7 +1008,7 @@ def resync_knowledge_document(
         raise ApplicationError(
             status_code=404, detail="Knowledge document not found for this project."
         )
-    if RUNTIME_SETTINGS.database_backend is DatabaseBackend.POSTGRESQL:
+    if RUNTIME_SETTINGS.database_backend in {DatabaseBackend.POSTGRESQL, DatabaseBackend.SQLITE_LOCAL}:
         return JsonArtifact(
             status_code=202,
             content=_enqueue_durable_knowledge_sync(

@@ -25,6 +25,7 @@ from reqpilotx_server.adapters.persistence.postgres_requirement_enrichment impor
 from reqpilotx_server.adapters.storage.local_object_store import LocalObjectStore
 from reqpilotx_server.adapters.storage.oss_object_store import AliyunOssObjectStore
 from reqpilotx_server.infrastructure.postgres import PostgresDatabase
+from reqpilotx_server.infrastructure.sqlite import SQLiteDatabase
 from reqpilotx_server.infrastructure.runtime_settings import (
     AgentRuntimeBackend,
     DatabaseBackend,
@@ -64,7 +65,7 @@ from reqpilotx_server.ports.source_item_text_executor import SourceItemTextExecu
 class RuntimeContainer:
     settings: RuntimeSettings
     object_store: ObjectStore
-    database: PostgresDatabase | None
+    database: PostgresDatabase | SQLiteDatabase | None
     jobs: JobQueue | None
     llm_review_repository: LlmRequirementReviewRepositoryPort
     requirement_enrichment_repository: RequirementEnrichmentRepositoryPort
@@ -92,6 +93,15 @@ def build_runtime_container(
     apply_migrations: bool = True,
     sqlite_database_path: Path | None = None,
 ) -> RuntimeContainer:
+    if settings.database_backend is DatabaseBackend.SQLITE_LOCAL:
+        from reqpilotx_server.infrastructure.sqlite_migrations import init_local_sqlite
+
+        sqlite_database_path = settings.sqlite_database_path
+        if sqlite_database_path is None:
+            raise ValueError('SQLite local runtime requires a database path.')
+        if apply_migrations:
+            init_local_sqlite(sqlite_database_path)
+
     object_store: ObjectStore
     if settings.object_store_backend is ObjectStoreBackend.LOCAL:
         object_store = LocalObjectStore(settings.object_root)
@@ -103,7 +113,7 @@ def build_runtime_container(
             prefix=settings.oss_prefix,
         )
 
-    database: PostgresDatabase | None = None
+    database: PostgresDatabase | SQLiteDatabase | None = None
     jobs: JobQueue | None = None
     llm_review_repository: LlmRequirementReviewRepositoryPort
     requirement_enrichment_repository: RequirementEnrichmentRepositoryPort
@@ -159,6 +169,23 @@ def build_runtime_container(
         requirement_enrichment_repository = SQLiteRequirementEnrichmentRepository(
             sqlite_database_path
         )
+    if settings.database_backend is DatabaseBackend.SQLITE_LOCAL:
+        from reqpilotx_server.adapters.persistence.sqlite_agent_repositories import (
+            SQLiteAgentStructureLoopRepository,
+            SQLiteAgentStructureProposalRepository,
+            SQLiteAgentStructureSteerRepository,
+            SQLiteAgentTableMaterializationRepository,
+        )
+        from reqpilotx_server.adapters.persistence.sqlite_jobs import SQLiteJobQueue
+
+        assert sqlite_database_path is not None
+        database = SQLiteDatabase(sqlite_database_path)
+        jobs = SQLiteJobQueue(database)
+        agent_structure_loop_repository = SQLiteAgentStructureLoopRepository(database)
+        agent_structure_proposal_repository = SQLiteAgentStructureProposalRepository(database)
+        agent_structure_steer_repository = SQLiteAgentStructureSteerRepository(database)
+        agent_table_materialization_repository = SQLiteAgentTableMaterializationRepository(database)
+
     return RuntimeContainer(
         settings=settings,
         object_store=object_store,

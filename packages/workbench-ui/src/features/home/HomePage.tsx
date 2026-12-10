@@ -224,7 +224,7 @@ export function HomePage() {
             <article>
               <span>当前</span>
               <h3>本地运行</h3>
-              <p>PostgreSQL 与本地对象存储承接核心数据；Qdrant 可按平台独立启动。</p>
+              <p>单机版使用 SQLite 和本地对象存储。共享部署支持 PostgreSQL，Qdrant 可按平台独立启动。</p>
             </article>
             <Icon name="arrow" size={28} />
             <article>

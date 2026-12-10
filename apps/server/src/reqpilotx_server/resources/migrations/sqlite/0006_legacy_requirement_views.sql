@@ -1,0 +1,27 @@
+ALTER TABLE requirements ADD COLUMN entry_kind TEXT DEFAULT 'REQUIREMENT';
+ALTER TABLE requirements ADD COLUMN text_relation TEXT DEFAULT 'distinct';
+ALTER TABLE requirements ADD COLUMN is_deduped INTEGER DEFAULT 0;
+ALTER TABLE requirements ADD COLUMN parent_section_code TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN parent_section_title TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN parent_section_label TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN heading_text TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN raw_text TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN display_text TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN merged_from_req_codes TEXT DEFAULT '[]';
+ALTER TABLE requirements ADD COLUMN merged_from_entry_ids TEXT DEFAULT '[]';
+ALTER TABLE requirements ADD COLUMN dedupe_version TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN table_refs TEXT DEFAULT '[]';
+ALTER TABLE requirements ADD COLUMN content_blocks TEXT DEFAULT '[]';
+ALTER TABLE requirements ADD COLUMN has_table_asset INTEGER DEFAULT 0;
+ALTER TABLE requirements ADD COLUMN table_render_mode TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN preview_generation_id TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN prior_requirement_id TEXT DEFAULT '';
+ALTER TABLE requirements ADD COLUMN decision_reference_json TEXT DEFAULT '{}';
+
+ALTER TABLE export_jobs ADD COLUMN sor_document_id TEXT DEFAULT '';
+ALTER TABLE export_jobs ADD COLUMN requirement_set_id TEXT DEFAULT '';
+ALTER TABLE export_jobs ADD COLUMN export_mode TEXT DEFAULT 'DRAFT';
+ALTER TABLE export_jobs ADD COLUMN source_hash TEXT DEFAULT '';
+ALTER TABLE export_jobs ADD COLUMN knowledge_base_version INTEGER DEFAULT 0;
+ALTER TABLE export_jobs ADD COLUMN ai_run_id TEXT DEFAULT '';
+ALTER TABLE export_jobs ADD COLUMN human_coverage REAL DEFAULT 0;
