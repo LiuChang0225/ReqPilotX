@@ -109,6 +109,14 @@ ReqPilotX 是高密度、证据优先的桌面工程工作台，不是管理驾�
 - 本地系统字体，不引入远程字体。技术 ID 可使用等宽字体，但不作为普通页面层级。
 - 一个区域最多一个填充式主按钮；内部技术步骤进入说明或高级详情。
 
+### 产品 Logo（Green Compass v7）
+
+- 产品身份使用 ReqPilotX Green Compass v7，不使用 Schaeffler 商标；公司商标文件和 Excel 公司 branding 保持不变。
+- 工作台运行资产与已验收的本机界面一致。v7 原始资产见提交 `45a00e136f9f76e5086ddc5a88dffc7439dd522c` 的设计存档。应用沿用原始 SVG。v8 保存在设计资产目录。
+- 浅色表面使用 `ReqPilotX-lockup-green` / `ReqPilotX-symbol-green`，深色表面使用对应的 `green-reverse` 成套 SVG；不得用 `brightness` / `invert` 把绿色针或 X 变白。
+- 完整标识使用原始横向 lockup，不用 HTML 重排字标；折叠侧栏使用 symbol；favicon 使用 `ReqPilotX-app-icon`。
+- 运行实现位于 `packages/workbench-ui/src/shared/ui/Brand.tsx` 与 `ProductLogo.tsx`；资产副本位于 `packages/workbench-ui/src/assets/green-compass-v7/`，favicon 位于 `apps/web/public/assets/reqpilotx-app-icon.svg`。
+
 ## 2026-09-10 文档台账与 Agent 原生工作区
 
 - 项目内用文档台账呈现客户文档/内部知识，已有成果与当前任务分列；从实际工作版直接进入原文清单，阶段草稿进入结构核对，普通入口不默认进入诊断。来源/任务未读到时显示同步中，不显示假零值。

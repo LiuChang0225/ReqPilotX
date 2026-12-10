@@ -870,55 +870,57 @@ select:focus {
   accent-color: var(--brand);
 }
 
-.brand-lockup {
-  display: inline-flex;
-  align-items: center;
-  gap: 13px;
+:root {
+  --product-logo-light: block;
+  --product-logo-dark: none;
 }
 
-.brand-lockup img {
-  display: block;
-  width: 118px;
+:root[data-theme="dark"] {
+  --product-logo-light: none;
+  --product-logo-dark: block;
+}
+
+.product-logo {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.product-logo img {
+  max-width: 100%;
   height: auto;
 }
 
-.brand-rule {
-  width: 1px;
-  height: 28px;
-  background: var(--line-strong);
+.product-logo-light {
+  display: var(--product-logo-light, block);
 }
 
-.brand-words {
-  display: grid;
-  line-height: 1.05;
+.product-logo-dark {
+  display: var(--product-logo-dark, none);
 }
 
-.brand-words strong {
-  font-size: 19px;
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
 }
 
-.brand-words small {
-  margin-top: 5px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.brand-lockup .brand-logo-lockup img {
+  width: 156px;
+  height: auto;
 }
 
-.brand-lockup.is-compact img {
-  width: 92px;
-  filter: brightness(0) invert(1);
+.brand-lockup .brand-logo-symbol {
+  display: none;
 }
 
-.brand-lockup.is-compact .brand-rule {
-  height: 22px;
-  background: rgb(255 255 255 / 22%);
+.brand-lockup .brand-logo-symbol img {
+  width: 30px;
+  height: 30px;
 }
 
-.brand-lockup.is-compact .brand-words strong {
-  color: #fff;
-  font-size: 16px;
+.brand-lockup.is-compact .brand-logo-lockup img {
+  width: 116px;
 }
 
 .home-page {
@@ -1392,27 +1394,11 @@ select:focus {
 }
 
 .workspace-brand-lockup .brand-lockup {
-  gap: 8px;
   max-width: 100%;
 }
 
-.workspace-brand-lockup .brand-lockup.is-compact img {
-  width: 72px;
-}
-
-.workspace-brand-lockup .brand-lockup.is-compact .brand-rule {
-  height: 18px;
-}
-
-.workspace-brand-lockup .brand-lockup.is-compact .brand-words {
-  min-width: 0;
-}
-
-.workspace-brand-lockup .brand-lockup.is-compact .brand-words strong {
-  overflow: hidden;
-  font-size: 14px;
-  text-overflow: clip;
-  white-space: nowrap;
+.workspace-brand-lockup .brand-lockup.is-compact .brand-logo-lockup img {
+  width: 124px;
 }
 
 .sidebar-toggle {
@@ -1579,21 +1565,17 @@ select:focus {
   place-items: center;
 }
 
-.workspace-app.is-sidebar-compact .workspace-brand-lockup .brand-lockup {
+.workspace-app.is-sidebar-compact .workspace-brand-lockup .brand-logo-lockup {
   display: none;
 }
 
-.workspace-app.is-sidebar-compact .workspace-brand-lockup::after {
-  display: grid;
+.workspace-app.is-sidebar-compact .workspace-brand-lockup .brand-logo-symbol {
+  display: inline-flex;
+}
+
+.workspace-app.is-sidebar-compact .workspace-brand-lockup .brand-logo-symbol img {
   width: 24px;
   height: 24px;
-  place-items: center;
-  border-radius: 5px;
-  color: #fff;
-  background: var(--brand);
-  font-size: 10px;
-  font-weight: 850;
-  content: "RX";
 }
 
 .workspace-app.is-sidebar-compact .sidebar-toggle {
@@ -5627,8 +5609,13 @@ select:focus {
   background: #171c19;
 }
 
-.pdf-viewer-header .brand-lockup img {
-  filter: brightness(0) invert(1);
+.pdf-viewer-header {
+  --product-logo-light: none;
+  --product-logo-dark: block;
+}
+
+.pdf-viewer-header .brand-lockup .brand-logo-lockup img {
+  width: 116px;
 }
 
 .pdf-viewer-header strong {
@@ -5982,22 +5969,22 @@ select:focus {
 
   .workspace-app:not(.is-sidebar-overlay-open)
     .workspace-brand-lockup
-    .brand-lockup {
+    .brand-logo-lockup {
     display: none;
   }
 
   .workspace-app:not(.is-sidebar-overlay-open)
-    .workspace-brand-lockup::after {
-    display: grid;
+    .workspace-brand-lockup
+    .brand-logo-symbol {
+    display: inline-flex;
+  }
+
+  .workspace-app:not(.is-sidebar-overlay-open)
+    .workspace-brand-lockup
+    .brand-logo-symbol
+    img {
     width: 24px;
     height: 24px;
-    place-items: center;
-    border-radius: 5px;
-    color: #fff;
-    background: var(--brand);
-    font-size: 10px;
-    font-weight: 850;
-    content: "RX";
   }
 
   .workspace-app:not(.is-sidebar-overlay-open) .sidebar-toggle {
@@ -6045,7 +6032,6 @@ select:focus {
     box-shadow: 18px 0 46px rgb(0 0 0 / 26%);
   }
 
-  .workspace-app.is-sidebar-overlay-open .workspace-brand-lockup::after,
   .workspace-app.is-sidebar-overlay-open .project-context::after {
     display: none;
   }
@@ -6058,6 +6044,14 @@ select:focus {
 
   .workspace-app.is-sidebar-overlay-open .workspace-brand-lockup .brand-lockup {
     display: inline-flex;
+  }
+
+  .workspace-app.is-sidebar-overlay-open .workspace-brand-lockup .brand-logo-lockup {
+    display: inline-flex;
+  }
+
+  .workspace-app.is-sidebar-overlay-open .workspace-brand-lockup .brand-logo-symbol {
+    display: none;
   }
 
   .workspace-app.is-sidebar-overlay-open .sidebar-toggle {
@@ -6270,12 +6264,8 @@ select:focus {
     white-space: normal;
   }
 
-  .brand-lockup img {
-    width: 90px;
-  }
-
-  .brand-words small {
-    display: none;
+  .brand-lockup .brand-logo-lockup img {
+    width: 104px;
   }
 
   .home-hero {
@@ -10834,15 +10824,9 @@ select:focus {
   padding-inline: 12px 8px;
 }
 
-.workspace-brand-lockup .brand-lockup.is-compact img {
-  width: 76px;
+.workspace-brand-lockup .brand-lockup.is-compact .brand-logo-lockup img {
+  width: 124px;
   flex: 0 0 auto;
-}
-
-.workspace-brand-lockup .brand-lockup.is-compact .brand-words strong {
-  overflow: visible;
-  font-size: 14px;
-  text-overflow: initial;
 }
 
 .workspace-navigation {
@@ -17801,7 +17785,7 @@ button.tree-figure-placeholder.is-actionable:hover {
     --sidebar-width: 72px;
   }
 
-  .workspace-app:not(.is-sidebar-compact) .workspace-brand-lockup .brand-lockup,
+  .workspace-app:not(.is-sidebar-compact) .workspace-brand-lockup .brand-logo-lockup,
   .workspace-app:not(.is-sidebar-compact) .project-context small,
   .workspace-app:not(.is-sidebar-compact) .project-context strong,
   .workspace-app:not(.is-sidebar-compact) .project-context span,
@@ -17812,17 +17796,13 @@ button.tree-figure-placeholder.is-actionable:hover {
     display: none;
   }
 
-  .workspace-app:not(.is-sidebar-compact) .workspace-brand-lockup::after {
-    display: grid;
+  .workspace-app:not(.is-sidebar-compact) .workspace-brand-lockup .brand-logo-symbol {
+    display: inline-flex;
+  }
+
+  .workspace-app:not(.is-sidebar-compact) .workspace-brand-lockup .brand-logo-symbol img {
     width: 24px;
     height: 24px;
-    place-items: center;
-    border-radius: 5px;
-    color: #fff;
-    background: var(--brand);
-    font-size: 10px;
-    font-weight: 850;
-    content: "RX";
   }
 
   .workspace-app:not(.is-sidebar-compact) .nav-item {

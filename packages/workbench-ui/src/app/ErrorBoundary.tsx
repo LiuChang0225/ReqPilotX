@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import reqPilotLogoUrl from "../assets/reqpilotx-logo.svg?url";
+import { ProductLogo } from "../shared/ui/ProductLogo";
 
 interface State {
   error: Error | null;
@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<
     </section>;
     return (
       <main className="fatal-page">
-        <img src={reqPilotLogoUrl} alt="" width={436} height={88} />
+        <ProductLogo variant="lockup" label="ReqPilotX" className="fatal-logo" />
         <p>界面恢复</p>
         <h1>页面运行遇到异常</h1>
         <div>{this.state.error.message}</div>
