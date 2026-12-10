@@ -4,7 +4,7 @@ ReqPilotX 单机版默认用 SQLite 和本地对象存储。共享部署使用 P
 
 ## 一次性准备
 
-1. 安装 Node.js `>=22.12`。
+1. 按[运行环境与依赖](../../requirements.md#单机版)选定 Node.js 和包含 SQLite WAL 修复的 Python 3.13。
 2. 在 `prototype/` 下创建虚拟环境并安装依赖：
 
    ```bash
