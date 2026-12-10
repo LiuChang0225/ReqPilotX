@@ -331,6 +331,7 @@ FRONTEND_ENTRY="$FRONTEND_DIR/dist/index.html"
 FRONTEND_BUILD_SOURCE="$(
   find \
     "$FRONTEND_DIR/src" \
+    "$FRONTEND_DIR/public" \
     "$FRONTEND_DIR/index.html" \
     "$FRONTEND_DIR/package.json" \
     "$REPO_ROOT/package-lock.json" \
