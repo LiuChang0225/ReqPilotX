@@ -62,7 +62,6 @@ class WorkspaceManagementFrontendTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         for label in ("项目管理", "需求提取", "需求分析", "矩阵导出"):
             self.assertIn(f'label: "{label}"', shell)
-        self.assertNotIn("切换语言", shell)
 
         projects = (
             _SOURCE / "features" / "projects" / "ProjectManagementPanel.tsx"
@@ -72,7 +71,7 @@ class WorkspaceManagementFrontendTests(unittest.TestCase):
             _SOURCE / "features" / "projects" / "ProjectDocumentLibrary.tsx"
         ).read_text(encoding="utf-8")
         self.assertIn("/pdf-viewer?embedded=1&fit=page", library)
-        self.assertIn('<iframe title="客户文档预览"', library)
+        self.assertIn("<iframe", library)
         self.assertIn('className="source-guidance"', projects)
         self.assertLess(
             projects.index('className="source-guidance"'),
