@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useRef } from "react";
 import type { NativeStructureTreeNodeV1, SourceItemLedgerRowV1, SourceRequirementOutlineRecordV1, SourceScopeSummaryV1 } from "../../shared/api/contracts";
 import { originalNumber, scopeCountLabel, scopeCountDetail } from "./sourcePresentation";
@@ -44,6 +45,7 @@ export function SourceLedgerTable({ rows, nodes, records, selectedId, selectedDe
   kindFor: (item: SourceRequirementOutlineRecordV1) => string;
   reasoning: SourceItemDeliveryState | null; review?: SourceItemReviewContext | null;
 }) {
+  const ui = useUiCopy();
   const table = useRef<HTMLTableElement>(null);
   const tableRows = projectLedgerTableRows(rows, reasoning, collapsedDerivedIds, visibleDerivedIds);
   const activeId = selectedDerivedId ? derivedTableRowId(selectedDerivedId) : selectedId;
@@ -51,7 +53,7 @@ export function SourceLedgerTable({ rows, nodes, records, selectedId, selectedDe
     if (entry.child) { if (entry.unitId) onSelectDerived?.(entry.source, entry.unitId); }
     else onSelect(entry.source);
   };
-  return <table ref={table} className="source-ledger-table" aria-label="原文条目表格" onKeyDown={event => {
+  return <table ref={table} className="source-ledger-table" aria-label={ui("原文条目表格")} onKeyDown={event => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const rowId = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-ledger-row]")?.dataset.ledgerRow;
     const index = tableRows.findIndex(row => row.id === rowId);
@@ -61,7 +63,7 @@ export function SourceLedgerTable({ rows, nodes, records, selectedId, selectedDe
     if (!next) return;
     select(next);
     table.current?.querySelector<HTMLButtonElement>(`[data-ledger-row="${CSS.escape(next.id)}"] .ledger-select`)?.focus();
-  }}><thead><tr><th>客户原编号</th><th>原文与派生层级</th><th>系统标识 / 类别</th><th>响应 / 需处理</th></tr></thead><tbody>
+  }}><thead><tr><th>{ui("客户原编号")}</th><th>{ui("原文与派生层级")}</th><th>{ui("系统标识 / 类别")}</th><th>{ui("响应 / 需处理")}</th></tr></thead><tbody>
     {tableRows.map(entry => {
       const row = entry.source, child = entry.child;
       const record = row.source_item_id ? records.get(row.source_item_id) : undefined;
@@ -82,7 +84,7 @@ export function SourceLedgerTable({ rows, nodes, records, selectedId, selectedDe
       const canExpand = !child && (isParent || row.child_row_ids.length > 0);
       return <tr key={entry.id} data-ledger-row={entry.id} data-parent-ledger-row={child ? row.row_id : undefined}
         className={`${activeId === entry.id ? "is-selected " : ""}${child ? "is-derived" : !record ? "is-structure" : isParent ? "is-derived-parent" : ""}`}>
-        <td className="ledger-original-number"><span title={child ? `派生项的来源原编号：${originalNumber(child)}` : record ? `客户原编号：${originalNumber(record)}` : "原文章节编号"}>{child ? originalNumber(child) : record ? originalNumber(record) : node?.label || "—"}</span>{child && <small>来源原编号</small>}</td>
+        <td className="ledger-original-number"><span title={child ? ui("派生项的来源原编号：{0}", [originalNumber(child)]) : record ? ui("客户原编号：{0}", [originalNumber(record)]) : ui("原文章节编号")}>{child ? originalNumber(child) : record ? originalNumber(record) : node?.label || "—"}</span>{child && <small>{ui("来源原编号")}</small>}</td>
         <td><div className="ledger-title-cell" style={{ paddingLeft: `${8 + Math.min(row.depth || 0, 6) * 10 + (child ? 18 : 0)}px` }}>
           {canExpand ? <button type="button" className="ledger-expand" aria-label={`${expanded ? "收起" : "展开"} ${isParent ? `${record!.requirement_display_id} 的派生项` : titleFor(row)}`} aria-expanded={expanded} onClick={() => {
             if (row.child_row_ids.length && expandedIds.has(row.row_id) === expanded) onToggle(row.row_id);
@@ -90,15 +92,15 @@ export function SourceLedgerTable({ rows, nodes, records, selectedId, selectedDe
           }}><Icon name={expanded ? "chevron-down" : "chevron"} size={13} /></button> : child ? <span className="ledger-derived-mark"><Icon name="split" size={13} /></span> : <span className="ledger-expand-spacer" />}
           <button type="button" className="ledger-select" aria-label={child ? `${child.requirement_display_id} ${child.text}` : undefined}
             aria-current={activeId === entry.id ? "true" : undefined} disabled={Boolean(child && !entry.unitId)} onClick={() => select(entry)}>
-            {!child && record && previewReader && needsSourcePreview(title, record) ? <SourceRecordPreview key={`${previewReader.scope}:${record.source_record_id}`} label={title} record={record} reader={previewReader} /> : <strong>{title}</strong>}<small>{child ? `派生自 ${record?.requirement_display_id || record?.source_display_id} · ` : isParent ? "完整父条款 · " : ""}{sourcePageLabel(pages)}{!child && row.is_table_structure ? " · 原表" : !child && record?.source_form?.startsWith("TABLE") ? " · 表格条目" : ""}</small>
+            {!child && record && previewReader && needsSourcePreview(title, record) ? <SourceRecordPreview key={`${previewReader.scope}:${record.source_record_id}`} label={title} record={record} reader={previewReader} /> : <strong>{title}</strong>}<small>{child ? ui("派生自 {0} · ", [record?.requirement_display_id || record?.source_display_id]) : isParent ? ui("完整父条款 · ") : ""}{sourcePageLabel(pages)}{!child && row.is_table_structure ? ui(" · 原表") : !child && record?.source_form?.startsWith("TABLE") ? ui(" · 表格条目") : ""}</small>
           </button>
         </div></td>
-        <td>{record ? <><span className="ledger-source-id">{child?.requirement_display_id || record.requirement_display_id || record.source_display_id}</span><small>{kindFor(child ? { ...record, requirement_kinds: child.requirement_kinds || record.requirement_kinds } : record)}</small></> : <><span>结构</span><small title={scopeCountDetail(scopeSummaries?.[row.structure_node_id])}>{scopeCountLabel(scopeSummaries?.[row.structure_node_id], row.direct_source_item_count)}</small></>}</td>
+        <td>{record ? <><span className="ledger-source-id">{child?.requirement_display_id || record.requirement_display_id || record.source_display_id}</span><small>{kindFor(child ? { ...record, requirement_kinds: child.requirement_kinds || record.requirement_kinds } : record)}</small></> : <><span>{ui("结构")}</span><small title={scopeCountDetail(scopeSummaries?.[row.structure_node_id])}>{scopeCountLabel(scopeSummaries?.[row.structure_node_id], row.direct_source_item_count)}</small></>}</td>
         <td><span className={decision?.decision === "PENDING_EVIDENCE" || decision?.decision === "NEEDS_CLARIFICATION" ? "ledger-response-pending" : ""}>{response}</span>
-          {decision && !isParent && <small>{manual?.state === "CURRENT" ? "工程师意见" : "Agent 建议"}</small>}
-          {manual?.state === "STALE" && !isParent && <small>前版人工意见待重评</small>}
-          {context?.needs_attention && <small className="ledger-attention">需关注</small>}
-          {context?.changed_from_previous && <small>本次变化</small>}
+          {decision && !isParent && <small>{manual?.state === "CURRENT" ? ui("工程师意见") : ui("Agent 建议")}</small>}
+          {manual?.state === "STALE" && !isParent && <small>{ui("前版人工意见待重评")}</small>}
+          {context?.needs_attention && <small className="ledger-attention">{ui("需关注")}</small>}
+          {context?.changed_from_previous && <small>{ui("本次变化")}</small>}
         </td>
       </tr>;
     })}

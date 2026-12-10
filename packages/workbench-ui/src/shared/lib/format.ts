@@ -25,10 +25,10 @@ export function truncate(value: unknown, length = 140): string {
   return `${text.slice(0, Math.max(0, length - 1)).trimEnd()}…`;
 }
 
-export function formatDate(value: unknown): string {
+export function formatDate(value: unknown, locale = "zh-CN"): string {
   const date = new Date(String(value || ""));
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

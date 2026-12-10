@@ -1602,7 +1602,7 @@ select:focus {
   margin: auto;
   color: #b9c8be;
   font-size: 11px;
-  content: "项目";
+  content: attr(data-compact-label);
 }
 
 .workspace-app.is-sidebar-compact .nav-item {
@@ -1674,28 +1674,16 @@ select:focus {
   white-space: nowrap;
 }
 
-.language-toggle {
+.language-switch {
+  min-width: 36px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.home-header-actions {
   display: flex;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--paper);
-}
-
-.language-toggle button {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 3px;
-  color: var(--muted);
-  background: transparent;
-  font-size: 10px;
-  font-weight: 800;
-}
-
-.language-toggle button.is-active {
-  color: #fff;
-  background: var(--brand);
+  align-items: center;
+  gap: 8px;
 }
 
 .workspace-content {
@@ -6011,7 +5999,7 @@ select:focus {
     margin: auto;
     color: #b9c8be;
     font-size: 11px;
-    content: "项目";
+    content: attr(data-compact-label);
   }
 
   .workspace-app:not(.is-sidebar-overlay-open) .nav-item {

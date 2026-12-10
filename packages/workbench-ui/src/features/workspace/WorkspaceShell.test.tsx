@@ -7,6 +7,7 @@ import {
   WorkspaceProvider,
   type WorkspaceContextValue,
 } from "./WorkspaceContext";
+import { UiLocaleProvider } from "../../shared/i18n/locale";
 import { WorkspaceShell } from "./WorkspaceShell";
 
 vi.mock("../../app/preferences", () => ({
@@ -21,6 +22,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   localStorage.clear();
+  document.documentElement.lang = "zh-CN";
 });
 
 function profile(): ProjectProcessingProfile {
@@ -193,5 +195,41 @@ describe("document task return navigation", () => {
     show(value);
     await userEvent.click(screen.getByRole("button", { name: "需求提取" }));
     expect(value.updateRoute).toHaveBeenCalledWith({ task: "extraction", mode: "organize" });
+  });
+});
+
+describe("workbench language", () => {
+  it("switches without losing the current project or work, and remembers the selection", async () => {
+    const user = userEvent.setup();
+    const workspace = workspaceValue();
+    const view = (
+      <UiLocaleProvider>
+        <WorkspaceProvider value={workspace}>
+          <WorkspaceShell>
+            <label htmlFor="draft">Draft</label>
+            <input id="draft" defaultValue="保留草稿" />
+          </WorkspaceShell>
+        </WorkspaceProvider>
+      </UiLocaleProvider>
+    );
+    const first = render(view);
+    expect(screen.getByRole("button", { name: "项目管理" })).toHaveAttribute("aria-current", "page");
+    const draft = screen.getByRole("textbox", { name: "Draft" });
+    await user.type(draft, "!");
+    await user.click(screen.getByRole("button", { name: "切换为英文" }));
+
+    expect(await screen.findByRole("button", { name: "Projects" })).toHaveAttribute("aria-current", "page");
+    expect(document.documentElement.lang).toBe("en-US");
+    expect(screen.getByRole("button", { name: /正式项目/ })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft);
+    expect(draft).toHaveValue("保留草稿!");
+    expect(workspace.updateRoute).not.toHaveBeenCalled();
+
+    first.unmount();
+    render(view);
+    expect(screen.getByRole("button", { name: "Projects" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Switch to Chinese" }));
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(screen.getByRole("button", { name: "项目管理" })).toBeInTheDocument();
   });
 });

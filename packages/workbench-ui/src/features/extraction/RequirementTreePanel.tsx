@@ -1,3 +1,4 @@
+import { useUiCopy, useUiLocale } from "../../shared/i18n/locale";
 /*
 THESIS: One evidence tree replaces the old page stack and refuses parallel flat queues.
 OWN-WORLD: cool engineering surfaces, Schaeffler green for action, and source-type blue/green/purple.
@@ -654,7 +655,7 @@ function setId(set: RequirementSet): string {
   return String(set.id || set.requirement_set_id || "");
 }
 
-function extractionStageLabel(stage: string): string {
+function extractionStageLabel(ui: ReturnType<typeof useUiCopy>, stage: string): string {
   const labels: Record<string, string> = {
     queued: "等待后台任务",
     preflight: "校验文件与配置",
@@ -672,7 +673,7 @@ function extractionStageLabel(stage: string): string {
     running: "分析文档条款",
     finalizing: "发布新的解析结果",
   };
-  return labels[stage.toLowerCase()] || "处理当前文档";
+  return ui(labels[stage.toLowerCase()] || "处理当前文档");
 }
 
 export function extractionDecompositionSummary(value: unknown): {
@@ -697,13 +698,13 @@ function safeUtcTimestampMs(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function visualProviderLatencyLabel(value: unknown): string {
+function visualProviderLatencyLabel(ui: ReturnType<typeof useUiCopy>, value: unknown): string {
   const latencyMs = Math.max(0, Math.round(Number(value || 0)));
-  if (latencyMs < 1000) return `${latencyMs} 毫秒`;
-  return `${Number((latencyMs / 1000).toFixed(1))} 秒`;
+  if (latencyMs < 1000) return ui("{0} 毫秒", [latencyMs]);
+  return ui("{0} 秒", [Number((latencyMs / 1000).toFixed(1))]);
 }
 
-function kindLabel(kind: string): string {
+function kindLabel(ui: ReturnType<typeof useUiCopy>, kind: string): string {
   const labels: Record<string, string> = {
     DOCUMENT: "文档",
     SECTION: "章节",
@@ -714,29 +715,29 @@ function kindLabel(kind: string): string {
     TABLE_RECORD: "表格条目",
     REQUIREMENT: "需求",
   };
-  return labels[kind] || "内容";
+  return ui(labels[kind] || "内容");
 }
 
-function nodeKindLabel(node: RequirementTreeNode): string {
-  if (isPublishedRequirementNode(node)) return "需求";
-  if (isRequirementTreeTocNode(node)) return "目录";
-  if (isWholeTableReviewNode(node)) return "完整表格";
+function nodeKindLabel(ui: ReturnType<typeof useUiCopy>, node: RequirementTreeNode): string {
+  if (isPublishedRequirementNode(node)) return ui("需求");
+  if (isRequirementTreeTocNode(node)) return ui("目录");
+  if (isWholeTableReviewNode(node)) return ui("完整表格");
   if (
     node.kind === "TABLE_RECORD" ||
     node.projection_role === "TABLE_RECORD"
   ) {
-    return "表格条目";
+    return ui("表格条目");
   }
-  if (node.kind === "TABLE") return "完整表格";
+  if (node.kind === "TABLE") return ui("完整表格");
   if (
     isDirectContentReviewNode(node) ||
     node.projection_role === "STRUCTURE_PROXY" ||
     node.kind === "DIRECT_CONTENT" ||
     (node.kind === "REQUIREMENT" && !isPublishedRequirementNode(node))
   ) {
-    return "条款内容";
+    return ui("条款内容");
   }
-  return kindLabel(node.kind);
+  return kindLabel(ui, node.kind);
 }
 
 function nodeIconName(
@@ -888,12 +889,13 @@ function rawTableRows(table: JsonRecord): Array<Array<{
 }
 
 function ContentTable({ table }: { table: JsonRecord }) {
+  const ui = useUiCopy();
   const rows = rawTableRows(table);
   if (!rows.length) {
     return (
       <div className="tree-table-empty">
         <Icon name="matrix" />
-        <span>已发现表格，但当前结果没有可验证的单元格网格。</span>
+        <span>{ui("已发现表格，但当前结果没有可验证的单元格网格。")}</span>
       </div>
     );
   }
@@ -1013,16 +1015,16 @@ function isStructuralReadingNode(node: RequirementTreeNode): boolean {
   );
 }
 
-function childScopeLabel(
+function childScopeLabel(ui: ReturnType<typeof useUiCopy>,
   node: RequirementTreeNode,
   index: ReadonlyMap<string, RequirementTreeNode>,
 ): string {
   const children = node.child_ids
     .map((childId) => index.get(childId))
     .filter((child): child is RequirementTreeNode => Boolean(child));
-  if (!children.length) return "仅标题";
+  if (!children.length) return ui("仅标题");
   const allStructural = children.every(isStructuralReadingNode);
-  return `仅标题 · ${children.length} 个${allStructural ? "子条款" : "下级"}`;
+  return allStructural ? ui("仅标题 · {0} 个子条款", [children.length]) : ui("仅标题 · {0} 个下级", [children.length]);
 }
 
 function finiteJsonNumber(value: unknown): number | null {
@@ -1226,6 +1228,7 @@ export function CompleteContent({
   onStructureNodeChange?: (structureNodeId: string) => void;
   recordFocus: ReturnType<typeof tableRecordFocus>;
 }) {
+  const ui = useUiCopy();
   const articleRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -1244,8 +1247,8 @@ export function CompleteContent({
     return (
       <EmptyState
         icon="tree"
-        title="选择章节、条款、表格或条目"
-        description="选择结构节点查看完整上下文；选择候选后保留父条款，并原位标出可证明的来源边界。"
+        title={ui("选择章节、条款、表格或条目")}
+        description={ui("选择结构节点查看完整上下文；选择候选后保留父条款，并原位标出可证明的来源边界。")}
       />
     );
   }
@@ -1261,16 +1264,16 @@ export function CompleteContent({
     return (
       <article ref={articleRef} className="tree-content-document tree-toc-document">
         <header>
-          <span>目录</span>
+          <span>{ui("目录")}</span>
           <h2>{requirementTreeNodeDisplayLabel(node)}</h2>
           <p>{pageRange}</p>
         </header>
         {tocEntries.length > 0 ? (
-          <nav className="tree-toc-navigation" aria-label="目录条目">
+          <nav className="tree-toc-navigation" aria-label={ui("目录条目")}>
             <div className="tree-toc-header" aria-hidden="true">
-              <span>编号</span>
-              <span>章节</span>
-              <span>页码</span>
+              <span>{ui("编号")}</span>
+              <span>{ui("章节")}</span>
+              <span>{ui("页码")}</span>
             </div>
             <ol className="tree-toc-list">
               {tocEntries.map((entry) => (
@@ -1284,11 +1287,11 @@ export function CompleteContent({
                         onStructureNodeChange(entry.targetStructureNodeId)
                       }
                     >
-                      {entry.title || "未命名章节"}
+                      {entry.title || ui("未命名章节")}
                     </button>
                   ) : (
                     <span className="tree-toc-title">
-                      {entry.title || "未命名章节"}
+                      {entry.title || ui("未命名章节")}
                     </span>
                   )}
                   {entry.targetPage > 0 ? (
@@ -1297,13 +1300,13 @@ export function CompleteContent({
                       className="tree-toc-page"
                       aria-label={
                         entry.printedPageLabel
-                          ? `目录印刷页 ${entry.printedPageLabel}；打开 PDF 第 ${entry.targetPage} 页`
-                          : `打开 PDF 第 ${entry.targetPage} 页`
+                          ? ui("目录印刷页 {0}；打开 PDF 第 {1} 页", [entry.printedPageLabel, entry.targetPage])
+                          : ui("打开 PDF 第 {0} 页", [entry.targetPage])
                       }
                       title={
                         entry.printedPageLabel &&
                         entry.printedPageLabel !== String(entry.targetPage)
-                          ? `对应 PDF 第 ${entry.targetPage} 页`
+                          ? ui("对应 PDF 第 {0} 页", [entry.targetPage])
                           : undefined
                       }
                       onClick={() => onPageChange(entry.targetPage)}
@@ -1316,7 +1319,7 @@ export function CompleteContent({
                       className="tree-toc-page is-missing"
                       title={
                         entry.printedPageLabel
-                          ? "印刷页码尚未解析到物理 PDF 页"
+                          ? ui("印刷页码尚未解析到物理 PDF 页")
                           : undefined
                       }
                     >
@@ -1328,8 +1331,8 @@ export function CompleteContent({
             </ol>
           </nav>
         ) : (
-          <InlineNotice title="目录索引尚未生成" tone="info">
-            当前目录仍可在右侧原 PDF 中核对；重新提取后会在这里显示编号、标题与可跳转页码。
+          <InlineNotice title={ui("目录索引尚未生成")} tone="info">
+            {ui("当前目录仍可在右侧原 PDF 中核对；重新提取后会在这里显示编号、标题与可跳转页码。")}
           </InlineNotice>
         )}
       </article>
@@ -1350,29 +1353,29 @@ export function CompleteContent({
     return (
       <article ref={articleRef} className="tree-content-document">
         <header>
-          <span>{nodeKindLabel(node)}</span>
+          <span>{nodeKindLabel(ui, node)}</span>
           <h2>{requirementTreeNodeDisplayLabel(node)}</h2>
           <p>{pageRange}</p>
         </header>
-        <section className="tree-root-overview" aria-label="文档结构概览">
+        <section className="tree-root-overview" aria-label={ui("文档结构概览")}>
           <Icon name="tree" size={22} />
           <div className="tree-root-overview-copy">
-            <strong>请选择具体章节或条款</strong>
+            <strong>{ui("请选择具体章节或条款")}</strong>
             <p>
-              文档根目录只显示结构概览，避免一次加载整份原文；进入下级后仍会完整显示所选章节或条款内容。
+              {ui("文档根目录只显示结构概览，避免一次加载整份原文；进入下级后仍会完整显示所选章节或条款内容。")}
             </p>
           </div>
           <dl>
             <div>
-              <dt>顶层结构</dt>
-              <dd>{node.child_ids.length} 项</dd>
+              <dt>{ui("顶层结构")}</dt>
+              <dd>{node.child_ids.length}{ui(" 项")}</dd>
             </div>
             <div>
-              <dt>待审阅候选</dt>
-              <dd>{reviewItemCount(node)} 项</dd>
+              <dt>{ui("待审阅候选")}</dt>
+              <dd>{reviewItemCount(node)}{ui(" 项")}</dd>
             </div>
             <div>
-              <dt>原文范围</dt>
+              <dt>{ui("原文范围")}</dt>
               <dd>{pageRange}</dd>
             </div>
           </dl>
@@ -1807,7 +1810,7 @@ export function CompleteContent({
           )}
           data-review-focus={focused ? "true" : undefined}
           aria-current={focused ? "true" : undefined}
-          aria-label={crossPage ? "跨页表格完整内容" : undefined}
+          aria-label={crossPage ? ui("跨页表格完整内容") : undefined}
           key={String(
             block.table_id || block.id || block.source_id || `table-${index}`,
           )}
@@ -1818,8 +1821,8 @@ export function CompleteContent({
               <Icon name="matrix" size={15} />
               <span>
                 {tableContextPreview
-                  ? "跨页表格已连续还原；章节中显示有界预览，使用“展开表格”查看完整内容。"
-                  : "跨页内容已连续还原；可在表格内横向滚动、向下查看续表，或使用“展开表格”查看完整内容。"}
+                  ? ui("跨页表格已连续还原；章节中显示有界预览，使用“展开表格”查看完整内容。")
+                  : ui("跨页内容已连续还原；可在表格内横向滚动、向下查看续表，或使用“展开表格”查看完整内容。")}
               </span>
             </div>
           )}
@@ -1908,7 +1911,7 @@ export function CompleteContent({
           key={String(block.source_id || block.id || `figure-${index}`)}
         >
           <Icon name="eye" />
-          <span>查看原文第 {mediaPage} 页图片</span>
+          <span>{ui("查看原文第 ")}{mediaPage}{ui(" 页图片")}</span>
         </button>
       ) : (
         <div
@@ -1922,7 +1925,7 @@ export function CompleteContent({
           key={String(block.source_id || block.id || `figure-${index}`)}
         >
           <Icon name="eye" />
-          <span>图片位置已保留，可在右侧原 PDF 中核对。</span>
+          <span>{ui("图片位置已保留，可在右侧原 PDF 中核对。")}</span>
         </div>
       );
     }
@@ -1941,7 +1944,7 @@ export function CompleteContent({
   return (
     <article ref={articleRef} className="tree-content-document">
       <header>
-        <span>{nodeKindLabel(node)}</span>
+        <span>{nodeKindLabel(ui, node)}</span>
         <h2
           className={cx(focusNode.id === node.id && "tree-content-focus-title")}
         >
@@ -1949,26 +1952,26 @@ export function CompleteContent({
         </h2>
         {node.page_start && (
           <p>
-            原文第 {node.page_start}
+            {ui("原文第 ")}{node.page_start}
             {node.page_end && node.page_end !== node.page_start
               ? `–${node.page_end}`
               : ""}{" "}
-            页
+            {ui("页")}
           </p>
         )}
         {showingPageFallback && (
-          <p>当前结构尚未覆盖全部内容，以下直接显示当前页解析事实。</p>
+          <p>{ui("当前结构尚未覆盖全部内容，以下直接显示当前页解析事实。")}</p>
         )}
         {rootIsPureContainer && (
           <div className="tree-content-container-state">
-            {childScopeLabel(node, contextNodeIndex)}
+            {childScopeLabel(ui, node, contextNodeIndex)}
           </div>
         )}
         {selectedItem && selectedItem.id !== node.id && (
           <div className="tree-review-focus-strip">
-            <span>当前聚焦</span>
-            <strong>{nodeKindLabel(selectedItem)}</strong>
-            <em>{statusLabel(selectedItem)}</em>
+            <span>{ui("当前聚焦")}</span>
+            <strong>{nodeKindLabel(ui, selectedItem)}</strong>
+            <em>{ui(statusLabel(selectedItem))}</em>
           </div>
         )}
       </header>
@@ -1996,10 +1999,10 @@ export function CompleteContent({
                     )}
                     data-review-focus={focusedHeading ? "true" : undefined}
                   >
-                    <span>{nodeKindLabel(event.node)}</span>
+                    <span>{nodeKindLabel(ui, event.node)}</span>
                     <h3>{label}</h3>
                     {nodeIsPureStructureContainer(event.node) && (
-                      <em>{childScopeLabel(event.node, contextNodeIndex)}</em>
+                      <em>{childScopeLabel(ui, event.node, contextNodeIndex)}</em>
                     )}
                   </header>
                 </div>
@@ -2041,8 +2044,7 @@ export function CompleteContent({
             <div className="tree-page-fallback-note">
               <Icon name="eye" />
               <span>
-                本页另有 {hiddenFallbackFigureCount} 个图形框标，右侧原 PDF
-                保留全部定位；选择相应结构节点时再展开。
+                {ui("本页另有 ")}{hiddenFallbackFigureCount}{ui(" 个图形框标，右侧原 PDF 保留全部定位；选择相应结构节点时再展开。")}
               </span>
             </div>
           )}
@@ -2050,9 +2052,9 @@ export function CompleteContent({
       ) : (
         <p className="tree-content-summary">
           {wholeTableReview
-            ? "整表结构暂不可用，请在右侧原 PDF 中核对。"
+            ? ui("整表结构暂不可用，请在右侧原 PDF 中核对。")
             : node.summary ||
-              "该节点保留结构身份；条款内容与 PDF 原文可在详情区核对。"}
+              ui("该节点保留结构身份；条款内容与 PDF 原文可在详情区核对。")}
         </p>
       )}
       {selectedItem &&
@@ -2061,12 +2063,12 @@ export function CompleteContent({
           <section
             className="tree-review-focus-fallback"
             data-review-focus="true"
-            aria-label="当前候选来源内容降级显示"
+            aria-label={ui("当前候选来源内容降级显示")}
           >
-            <span>来源内容暂未原位匹配 · 降级显示</span>
+            <span>{ui("来源内容暂未原位匹配 · 降级显示")}</span>
             <p>
               {selectedItem.summary ||
-                "当前候选已绑定原文范围；父条款未返回可内嵌的独立内容块，请在右侧 PDF 精确框选中核对。"}
+                ui("当前候选已绑定原文范围；父条款未返回可内嵌的独立内容块，请在右侧 PDF 精确框选中核对。")}
             </p>
           </section>
         )}
@@ -2075,6 +2077,8 @@ export function CompleteContent({
 }
 
 function RequirementTreeOrganizePanel() {
+  const ui = useUiCopy();
+  const locale = useUiLocale();
   const documentAgent = useDocumentAgent();
   const {
     route,
@@ -2269,9 +2273,9 @@ function RequirementTreeOrganizePanel() {
   );
   const extractionQueueWaitLabel =
     extractionQueueWaitSeconds >= 60
-      ? `${Math.max(1, Math.floor(extractionQueueWaitSeconds / 60))} 分钟`
+      ? ui("{0} 分钟", [Math.max(1, Math.floor(extractionQueueWaitSeconds / 60))])
       : extractionQueueWaitSeconds > 0
-        ? `${Math.floor(extractionQueueWaitSeconds)} 秒`
+        ? ui("{0} 秒", [Math.floor(extractionQueueWaitSeconds)])
         : "";
   const extractionProgress = asRecord(extractionJob.progress);
   const extractionProcessingPlan = asRecord(extractionJob.processing_plan);
@@ -2398,10 +2402,10 @@ function RequirementTreeOrganizePanel() {
   );
   const latestVisualPageTitle =
     latestVisualPageOutcome === "CACHE_HIT"
-      ? "最近视觉页命中缓存"
+      ? ui("最近视觉页命中缓存")
       : latestVisualPageOutcome === "FAILED"
-        ? "最近视觉页失败"
-        : "最近视觉页成功";
+        ? ui("最近视觉页失败")
+        : ui("最近视觉页成功");
   const latestExtractionQueued = ["PENDING", "QUEUED", "STARTING"].includes(
     extractionJobStatus,
   );
@@ -2471,17 +2475,17 @@ function RequirementTreeOrganizePanel() {
     extractionHeartbeatAgeSeconds !== null
       ? extractionHeartbeatAgeSeconds <= 45
         ? [
-            "后台心跳正常",
+            ui("后台心跳正常"),
             extractionCurrentPage > 0 && extractionPageElapsedSeconds !== null
-              ? `当前第 ${extractionCurrentPage} 页处理阶段已持续 ${extractionPageElapsedSeconds} 秒`
+              ? ui("当前第 {0} 页处理阶段已持续 {1} 秒", [extractionCurrentPage, extractionPageElapsedSeconds])
               : "",
-            "仅表示运行时长，不是完成度估算",
+            ui("仅表示运行时长，不是完成度估算"),
           ]
             .filter(Boolean)
             .join(" · ")
-        : `最近一次后台心跳在 ${extractionHeartbeatAgeSeconds} 秒前，正在继续确认任务状态。`
+        : ui("最近一次后台心跳在 {0} 秒前，正在继续确认任务状态。", [extractionHeartbeatAgeSeconds])
       : extractionCurrentPage > 0 && extractionPageElapsedSeconds !== null
-        ? `当前第 ${extractionCurrentPage} 页处理阶段已持续 ${extractionPageElapsedSeconds} 秒 · 仅表示运行时长，不是完成度估算`
+        ? ui("当前第 {0} 页处理阶段已持续 {1} 秒 · 仅表示运行时长，不是完成度估算", [extractionCurrentPage, extractionPageElapsedSeconds])
         : "";
 
   useEffect(() => {
@@ -5196,9 +5200,9 @@ function RequirementTreeOrganizePanel() {
         className="button ghost compact"
         onClick={() => navigateToCheckpoint("review")}
       >
-        查看当前确认清单（{selectedSetVersionLabel}
+        {ui("查看当前确认清单（")}{selectedSetVersionLabel}
         {selectedSetRequirementCount > 0
-          ? `，${selectedSetRequirementCount} 条`
+          ? ui("，{0} 条", [selectedSetRequirementCount])
           : ""}
         ）
       </button>
@@ -5209,7 +5213,7 @@ function RequirementTreeOrganizePanel() {
       className="button ghost compact"
       onClick={() => navigateToCheckpoint("structure")}
     >
-      查看上一版结构（只读）
+      {ui("查看上一版结构（只读）")}
     </button>
   ) : null;
   const activeExtractionActionRow =
@@ -5222,7 +5226,7 @@ function RequirementTreeOrganizePanel() {
             disabled={Boolean(busyAction)}
             onClick={() => void cancelCurrentExtraction()}
           >
-            取消本次解析
+            {ui("取消本次解析")}
           </button>
         )}
         {previousStructureButton}
@@ -6627,15 +6631,15 @@ function RequirementTreeOrganizePanel() {
     return (
       <EmptyState
         icon="document"
-        title="先在项目管理中选择客户文件"
-        description="需求提取严格绑定项目、文件和来源身份。"
+        title={ui("先在项目管理中选择客户文件")}
+        description={ui("需求提取严格绑定项目、文件和来源身份。")}
         action={
           <button
             className="button primary"
             type="button"
             onClick={() => updateRoute({ task: "projects" })}
           >
-            打开项目管理
+            {ui("打开项目管理")}
           </button>
         }
       />
@@ -6823,7 +6827,7 @@ function RequirementTreeOrganizePanel() {
   const workflowSteps: AgentWorkflowStep[] = [
     {
       id: "source-evidence",
-      label: "准备文件与页面证据",
+      label: ui("准备文件与页面证据"),
       state:
         sourcePagesReady && !sourceEvidenceHardBlocked
           ? "complete"
@@ -6833,7 +6837,7 @@ function RequirementTreeOrganizePanel() {
     },
     {
       id: "document-orientation",
-      label: "理解全文并识别主要文档范围",
+      label: ui("理解全文并识别主要文档范围"),
       state:
         nativeStructureReferenceAvailable || treeState === "READY"
           ? "complete"
@@ -6843,7 +6847,7 @@ function RequirementTreeOrganizePanel() {
     },
     {
       id: "structure-growth",
-      label: "逐层还原标题、正文、表格与图片归属",
+      label: ui("逐层还原标题、正文、表格与图片归属"),
       state:
         activeCheckpoint === "list" ||
         nativeStructureAdvancement.advancementAllowed
@@ -6854,7 +6858,7 @@ function RequirementTreeOrganizePanel() {
     },
     {
       id: "structure-verification",
-      label: "复验跨页关系与来源覆盖",
+      label: ui("复验跨页关系与来源覆盖"),
       state:
         activeCheckpoint === "list" || sourceRequirementReady
           ? "complete"
@@ -6873,68 +6877,68 @@ function RequirementTreeOrganizePanel() {
         ? "attention"
         : "ready";
   const workflowStatusLabel = latestExtractionRunning
-    ? "Agent 正在理解并恢复原文结构"
+    ? ui("Agent 正在理解并恢复原文结构")
     : parsingWorkflowBlockerMessage
       ? sourcePagesReady
-        ? "来源证据需要局部恢复"
-        : "正在准备来源证据"
+        ? ui("来源证据需要局部恢复")
+        : ui("正在准备来源证据")
       : showSourceEvidenceLens
-        ? "来源证据可按需核对"
+        ? ui("来源证据可按需核对")
         : activeCheckpoint === "structure"
           ? nativeStructureReferenceAvailable
-            ? "原文结构正在生长或等待反馈"
-            : "正在建立原文结构"
+            ? ui("原文结构正在生长或等待反馈")
+            : ui("正在建立原文结构")
           : classificationUnclassifiedCount > 0
-            ? "需求基线待判断"
-            : "需求基线可确认";
+            ? ui("需求基线待判断")
+            : ui("需求基线可确认");
   const workflowCurrentAction = latestExtractionRunning
-    ? `正在${extractionStageLabel(String(extractionJob.stage || ""))}${
+    ? ui("正在{0}{1}。", [extractionStageLabel(ui, String(extractionJob.stage || "")),
         extractionTotalPages > 0
-          ? `，页面证据已覆盖 ${extractionCompletedPages}/${extractionTotalPages} 页`
+          ? ui("，页面证据已覆盖 {0}/{1} 页", [extractionCompletedPages, extractionTotalPages])
           : ""
-      }。`
+      ])
     : parsingWorkflowBlockerMessage
       ? sourcePagesReady
-        ? "正在定位受影响的页面或对象；已验证结构仍可浏览，恢复只影响新的相关范围。"
-        : "正在建立可供结构恢复使用的页面证据；请查看下方具体原因和可执行动作。"
+        ? ui("正在定位受影响的页面或对象；已验证结构仍可浏览，恢复只影响新的相关范围。")
+        : ui("正在建立可供结构恢复使用的页面证据；请查看下方具体原因和可执行动作。")
       : showSourceEvidenceLens
-        ? "正在显示原文结构使用的页面证据；返回结构不会重新运行任务。"
+        ? ui("正在显示原文结构使用的页面证据；返回结构不会重新运行任务。")
         : activeCheckpoint === "structure"
           ? selectedNode
-            ? `正在核对「${truncate(requirementTreeNodeDisplayLabel(selectedNode), 80)}」的层级与父条目边界。`
-            : "Agent 正在从全文概览向标题、编号、跨页内容和表格边界逐层深入。"
+            ? ui("正在核对「{0}」的层级与父条目边界。", [truncate(requirementTreeNodeDisplayLabel(selectedNode), 80)])
+            : ui("Agent 正在从全文概览向标题、编号、跨页内容和表格边界逐层深入。")
           : entryClassificationLoading
-            ? "正在读取原文条目的专业判断结果。"
+            ? ui("正在读取原文条目的专业判断结果。")
             : classificationUnclassifiedCount > 0
-              ? `正在逐条判断 ${entryClassification?.counts.total || 0} 条原文内容，尚有 ${classificationUnclassifiedCount} 条待判断。`
-              : "原文条目判断已完成，正在等待生成可逐条对照的基线确认清单。";
+              ? ui("正在逐条判断 {0} 条原文内容，尚有 {1} 条待判断。", [entryClassification?.counts.total || 0, classificationUnclassifiedCount])
+              : ui("原文条目判断已完成，正在等待生成可逐条对照的基线确认清单。");
   const workflowFindings = [
     parsingWorkflowBlockerMessage
-      ? `来源状态：${parsingWorkflowBlockerMessage}`
+      ? ui("来源状态：{0}", [ui(parsingWorkflowBlockerMessage)])
       : "",
     parsingDiagnostics.hardBlockerCount > 0
-      ? `发现 ${parsingDiagnostics.hardBlockerCount} 项真实来源证据阻断；只限制受影响的新结构发布。`
+      ? ui("发现 {0} 项真实来源证据阻断；只限制受影响的新结构发布。", [parsingDiagnostics.hardBlockerCount])
       : "",
     parsingDiagnostics.severeWarningCount > 0
-      ? `发现 ${parsingDiagnostics.severeWarningCount} 项非阻断来源风险；默认继续结构工作，可在来源证据中定位。`
+      ? ui("发现 {0} 项非阻断来源风险；默认继续结构工作，可在来源证据中定位。", [parsingDiagnostics.severeWarningCount])
       : "",
     requirementDecomposition.length > 0
-      ? `检测到旧结果携带 ${decomposedObligationCount} 条自动原子化候选；它们不作为当前原文基线，也不会自动进入需求分析。`
+      ? ui("检测到旧结果携带 {0} 条自动原子化候选；它们不作为当前原文基线，也不会自动进入需求分析。", [decomposedObligationCount])
       : "",
     activeCheckpoint === "list" && classificationUnclassifiedCount > 0
-      ? `当前仍有 ${classificationUnclassifiedCount} 条原文内容待判断是否纳入需求基线。`
+      ? ui("当前仍有 {0} 条原文内容待判断是否纳入需求基线。", [classificationUnclassifiedCount])
       : "",
   ].filter(Boolean);
   if (workflowFindings.length === 0) {
     workflowFindings.push(
-      "当前未发现需要单独提示的异常；仍需通过原文与页面证据逐条确认准确性。",
+      ui("当前未发现需要单独提示的异常；仍需通过原文与页面证据逐条确认准确性。"),
     );
   }
   const workflowControls: AgentWorkflowControl[] = [];
   if (extractionCanCancel) {
     workflowControls.push({
       id: "terminate-extraction",
-      label: "终止本次解析",
+      label: ui("终止本次解析"),
       tone: "danger",
       disabled: Boolean(busyAction),
       onClick: () => void cancelCurrentExtraction(),
@@ -6947,19 +6951,19 @@ function RequirementTreeOrganizePanel() {
   ) {
     workflowControls.push({
       id: "rerun-extraction",
-      label: "查看重新解析方案",
+      label: ui("查看重新解析方案"),
       tone: "primary",
       disabled: Boolean(busyAction) || connectionMismatchRetryBlocked,
       title: connectionMismatchRetryBlocked
-        ? "后台解析服务正在同步当前连接配置"
-        : "打开解析方案确认，不会直接提交任务",
+        ? ui("后台解析服务正在同步当前连接配置")
+        : ui("打开解析方案确认，不会直接提交任务"),
       onClick: () => setParsingRerunDialogOpen(true),
     });
   }
   if (showSourceEvidenceLens && nativeStructureReferenceAvailable) {
     workflowControls.push({
       id: "return-to-source-structure",
-      label: "返回原文结构",
+      label: ui("返回原文结构"),
       tone: "primary",
       disabled: Boolean(busyAction),
       onClick: closeSourceEvidenceLens,
@@ -6970,7 +6974,7 @@ function RequirementTreeOrganizePanel() {
   ) {
     workflowControls.push({
       id: "focus-unclassified",
-      label: "定位首条待判断",
+      label: ui("定位首条待判断"),
       tone: "primary",
       disabled: Boolean(busyAction) || entryClassificationLoading,
       onClick: focusFirstUnclassifiedEntry,
@@ -6978,7 +6982,7 @@ function RequirementTreeOrganizePanel() {
   } else if (activeCheckpoint === "list" && entryClassification) {
     workflowControls.push({
       id: "prepare-baseline-confirmation",
-      label: "生成基线确认清单",
+      label: ui("生成基线确认清单"),
       tone: "primary",
       disabled:
         Boolean(busyAction) ||
@@ -7001,7 +7005,7 @@ function RequirementTreeOrganizePanel() {
     <section className="requirement-tree-page">
       <header className="requirement-tree-commandbar">
         <div className="requirement-tree-title">
-          <span>需求提取</span>
+          <span>{ui("需求提取")}</span>
           <strong title={selectedDocument.file_name}>
             {selectedDocument.file_name}
           </strong>
@@ -7015,7 +7019,7 @@ function RequirementTreeOrganizePanel() {
         {treeState === "READY" && activeCheckpoint === "structure" && (
           <Tabs
             className="boundary-view-switch"
-            label="结构整理查看方式"
+            label={ui("结构整理查看方式")}
             value={organizeView}
             onChange={setOrganizeView}
             items={[
@@ -7040,7 +7044,7 @@ function RequirementTreeOrganizePanel() {
               )}
               type="button"
               aria-pressed={showSourceEvidenceLens}
-              title="查看原文结构使用的页面事实、恢复状态与技术详情"
+              title={ui("查看原文结构使用的页面事实、恢复状态与技术详情")}
               onClick={() => {
                 if (showSourceEvidenceLens) {
                   closeSourceEvidenceLens();
@@ -7050,7 +7054,7 @@ function RequirementTreeOrganizePanel() {
               }}
             >
               <Icon name={showSourceEvidenceLens ? "tree" : "evidence"} />
-              {showSourceEvidenceLens ? "返回结构" : "来源证据"}
+              {showSourceEvidenceLens ? ui("返回结构") : ui("来源证据")}
             </button>
           )}
           {(showSourceEvidenceLens ||
@@ -7067,13 +7071,13 @@ function RequirementTreeOrganizePanel() {
               }
               title={
                 connectionMismatchRetryBlocked
-                  ? "后台解析服务正在同步当前连接配置；恢复前不能重复提交"
-                  : "查看本次全文来源恢复方案；不会直接提交任务"
+                  ? ui("后台解析服务正在同步当前连接配置；恢复前不能重复提交")
+                  : ui("查看本次全文来源恢复方案；不会直接提交任务")
               }
               onClick={() => setParsingRerunDialogOpen(true)}
             >
               <Icon name="refresh" />
-              重新解析全文…
+              {ui("重新解析全文…")}
             </button>
           )}
           {treeState === "READY" &&
@@ -7087,7 +7091,7 @@ function RequirementTreeOrganizePanel() {
               onClick={() => setReorganizeDialogOpen(true)}
             >
               <Icon name="refresh" />
-              重新整理…
+              {ui("重新整理…")}
             </button>
           )}
           {activeCheckpoint === "structure" && !showSourceEvidenceLens && (
@@ -7111,14 +7115,14 @@ function RequirementTreeOrganizePanel() {
               title={
                 nativeStructureReferenceAvailable
                   ? sourceRequirementReady
-                    ? "进入基于同一 Document Map 的原文需求清单"
-                    : "当前仅有旧515条诊断结果；等待Agent-owned Source Requirement Record切片"
+                    ? ui("进入基于同一 Document Map 的原文需求清单")
+                    : ui("当前仅有旧515条诊断结果；等待Agent-owned Source Requirement Record切片")
                   : undefined
               }
             >
               {nativeStructureReferenceAvailable
                 ? nativeAdvanceLabel
-                : "进入原文需求清单"}
+                : ui("进入原文需求清单")}
               <Icon name="arrow" />
             </button>
           )}
@@ -7151,14 +7155,14 @@ function RequirementTreeOrganizePanel() {
               }}
               title={
                 structureArtifactReadOnly
-                  ? "当前展示的是上一次可用结果；新解析成功前只能浏览"
+                  ? ui("当前展示的是上一次可用结果；新解析成功前只能浏览")
                   : requirementEnrichmentLoading
-                  ? "正在核对当前分类与原子化结果"
+                  ? ui("正在核对当前分类与原子化结果")
                   : semanticPublicationUnbound
-                    ? "正在同步已接受的分类结果，请稍候再生成"
+                    ? ui("正在同步已接受的分类结果，请稍候再生成")
                     : classificationUnclassifiedCount > 0
-                      ? "定位第一条未分类内容"
-                      : "接受当前三类分类并冻结为确认清单；不会启动需求分析"
+                      ? ui("定位第一条未分类内容")
+                      : ui("接受当前三类分类并冻结为确认清单；不会启动需求分析")
               }
             >
               {listPrimaryLabel}
@@ -7237,8 +7241,8 @@ function RequirementTreeOrganizePanel() {
         ) : null}
         {!showSourceEvidenceLens && activeCheckpoint === "list" &&
         nativeStructureReferenceAvailable && !sourceRequirementReady ? (
-          <InlineNotice title="原文条目尚未生成">
-            当前先展示同一份已恢复的原文结构、正文与表格。可以继续核对或返回原文结构；切换步骤不会重新解析文档。
+          <InlineNotice title={ui("原文条目尚未生成")}>
+            {ui("当前先展示同一份已恢复的原文结构、正文与表格。可以继续核对或返回原文结构；切换步骤不会重新解析文档。")}
           </InlineNotice>
         ) : null}
         {!showSourceEvidenceLens &&
@@ -7248,10 +7252,10 @@ function RequirementTreeOrganizePanel() {
           <InlineNotice
             title={
               sourceRequirementReady
-                ? "原文需求清单代表性切片已就绪"
+                ? ui("原文需求清单代表性切片已就绪")
                 : nativeAdvanceError
-                  ? "Agent 基线状态同步异常"
-                  : "正在验证原文基线"
+                  ? ui("Agent 基线状态同步异常")
+                  : ui("正在验证原文基线")
             }
             tone={sourceRequirementReady ? "success" : nativeAdvanceError ? "warning" : "info"}
           >
@@ -7259,13 +7263,12 @@ function RequirementTreeOrganizePanel() {
               {sourceRequirementReady
                 ? sourceRequirementStatus?.message
                 : nativeAdvanceError ||
-                  "正在核对原文与版本。"}
+                  ui("正在核对原文与版本。")}
             </span>
             {sourceRequirementReady ? (
               <span>
-                当前覆盖 {sourceRequirementStatus?.covered_scope_ids?.length || 0} 个范围、
-                {sourceRequirementStatus?.record_count || 0} 条Source Requirement Records；
-                结果基于同一Document Map，可反馈、可撤销且不阻断其他范围。
+                {ui("当前覆盖 ")}{sourceRequirementStatus?.covered_scope_ids?.length || 0}{ui(" 个范围、")}
+                {sourceRequirementStatus?.record_count || 0}{ui(" 条Source Requirement Records； 结果基于同一Document Map，可反馈、可撤销且不阻断其他范围。")}
               </span>
             ) : null}
           </InlineNotice>
@@ -7299,40 +7302,40 @@ function RequirementTreeOrganizePanel() {
           !showSourceEvidenceLens &&
           !nativeStructureReferenceAvailable && (
           <InlineNotice
-            title="当前展示上一次可用结果（只读）"
+            title={ui("当前展示上一次可用结果（只读）")}
             tone="warning"
           >
             <span>
               {structureArtifactReadOnlyReasonCode ===
               "structure_derivation_rerun_not_complete"
-                ? "最新一次重新解析未形成可替换的新结果，系统继续提供上一次成功结果供核对。"
+                ? ui("最新一次重新解析未形成可替换的新结果，系统继续提供上一次成功结果供核对。")
                 : structureArtifactReadOnlyReasonCode ===
                     "structure_derivation_rerun_in_progress"
-                  ? "新的解析任务仍在排队或运行；系统继续提供上一次成功结构供只读核对。"
-                : "服务端已将当前结构结果标记为只读，系统继续保留内容供核对。"}
+                  ? ui("新的解析任务仍在排队或运行；系统继续提供上一次成功结构供只读核对。")
+                : ui("服务端已将当前结构结果标记为只读，系统继续保留内容供核对。")}
             </span>
             <span>
-              结构修正、分类、原子化和生成确认清单均已停用；筛选、原文和解析事实仍可浏览。
+              {ui("结构修正、分类、原子化和生成确认清单均已停用；筛选、原文和解析事实仍可浏览。")}
             </span>
             <button
               type="button"
               className="text-button"
               onClick={() => navigateToCheckpoint("diagnose")}
             >
-              查看来源证据
+              {ui("查看来源证据")}
             </button>
           </InlineNotice>
         )}
         {requirementDecomposition.length > 0 && (
           <InlineNotice
-            title={`检测到历史原子化候选：${requirementDecomposition.length} 个父条目、${decomposedObligationCount} 个派生条目`}
+            title={ui("检测到历史原子化候选：{0} 个父条目、{1} 个派生条目", [requirementDecomposition.length, decomposedObligationCount])}
             tone="warning"
           >
             <span>
-              这些派生内容不会应用到当前来源忠实基线，也不会自动进入需求分析。完整父条目仍是当前可核对对象；如需采用，必须在需求基线形成后由用户显式发起原子化并复核拆分结果。
+              {ui("这些派生内容不会应用到当前来源忠实基线，也不会自动进入需求分析。完整父条目仍是当前可核对对象；如需采用，必须在需求基线形成后由用户显式发起原子化并复核拆分结果。")}
             </span>
             <details className="extraction-technical-details">
-              <summary>仅查看历史候选</summary>
+              <summary>{ui("仅查看历史候选")}</summary>
               {requirementDecomposition.map((parent, parentIndex) => (
                 <section
                   key={
@@ -7344,7 +7347,7 @@ function RequirementTreeOrganizePanel() {
                     `decomposition-${parentIndex}`
                   }
                 >
-                  <strong>完整父条目 {parentIndex + 1}</strong>
+                  <strong>{ui("完整父条目 ")}{parentIndex + 1}</strong>
                   <ol>
                     {asArray<JsonRecord>(parent.obligations).map(
                       (obligation, obligationIndex) => (
@@ -7372,22 +7375,18 @@ function RequirementTreeOrganizePanel() {
               title={
                 connectionRevisionMismatch
                   ? connectionMismatchFleetReady
-                    ? "后台已恢复，可按当前方案重新提交"
+                    ? ui("后台已恢复，可按当前方案重新提交")
                     : extractionExecutionReadinessState ===
                         "CONFIGURATION_SUPERSEDED"
-                      ? "AI 连接配置已更新"
-                      : "后台解析服务未同步当前配置"
+                      ? ui("AI 连接配置已更新")
+                      : ui("后台解析服务未同步当前配置")
                 : latestExtractionCancelled
                   ? currentParseArtifactAvailable
-                    ? "最新重新解析已取消"
-                    : "最近一次解析已取消"
+                    ? ui("最新重新解析已取消")
+                    : ui("最近一次解析已取消")
                   : currentParseArtifactAvailable
-                    ? `最新重新解析${
-                        latestExtractionInterrupted ? "中断" : "失败"
-                      }`
-                    : `最近一次解析${
-                        latestExtractionInterrupted ? "中断" : "失败"
-                      }`
+                    ? ui("最新重新解析{0}", [latestExtractionInterrupted ? "中断" : "失败"])
+                    : ui("最近一次解析{0}", [latestExtractionInterrupted ? "中断" : "失败"])
               }
               tone={
                 connectionRevisionMismatch
@@ -7405,8 +7404,8 @@ function RequirementTreeOrganizePanel() {
                 <>
                   <span>
                     {mismatchPagesStarted === 0
-                      ? "本次任务在开始逐页解析前已停止，没有发布任何新解析结果。"
-                      : `本次任务在配置不一致时已开始 ${mismatchPagesStarted} 页；这些临时结果没有发布。`}
+                      ? ui("本次任务在开始逐页解析前已停止，没有发布任何新解析结果。")
+                      : ui("本次任务在配置不一致时已开始 {0} 页；这些临时结果没有发布。", [mismatchPagesStarted])}
                   </span>
                   {(submittedConnectionRevision !== null ||
                     apiConnectionRevision !== null ||
@@ -7429,39 +7428,39 @@ function RequirementTreeOrganizePanel() {
                   )}
                   <span>
                     {connectionMismatchFleetReady
-                      ? "后台已加载当前连接配置。失败任务不会原地复用，现在可以按当前项目方案重新提交全文解析。"
+                      ? ui("后台已加载当前连接配置。失败任务不会原地复用，现在可以按当前项目方案重新提交全文解析。")
                       : extractionExecutionReadinessState ===
                           "BLOCKED_NO_LIVE_WORKER"
-                        ? "当前没有在线后台解析服务。请等待服务自动启动并显示就绪，恢复前不要重复提交。"
-                        : "后台正在自动同步当前连接配置。同步完成前普通重跑已停用，避免再次提交必然失败的任务。"}
+                        ? ui("当前没有在线后台解析服务。请等待服务自动启动并显示就绪，恢复前不要重复提交。")
+                        : ui("后台正在自动同步当前连接配置。同步完成前普通重跑已停用，避免再次提交必然失败的任务。")}
                   </span>
                   <span>
                     {previousArtifactAvailable
                       ? previousExtractionArtifact.can_browse_structure === true
-                        ? "上一成功结构仍可只读浏览；结构修正、分类和发布保持停用。"
-                        : "上一成功结果已保留为历史版本，但与当前运行合同不兼容，不能作为当前结构继续。"
-                      : "原 PDF、历史确认清单和已有业务数据保持不变。"}
+                        ? ui("上一成功结构仍可只读浏览；结构修正、分类和发布保持停用。")
+                        : ui("上一成功结果已保留为历史版本，但与当前运行合同不兼容，不能作为当前结构继续。")
+                      : ui("原 PDF、历史确认清单和已有业务数据保持不变。")}
                   </span>
                   {extractionFailureDetails.length > 0 && (
                     <details className="extraction-technical-details">
-                      <summary>技术详情</summary>
+                      <summary>{ui("技术详情")}</summary>
                       <span>{extractionFailureDetails.join(" · ")}</span>
                     </details>
                   )}
                   {activeExtractionActionRow}
                 </>
               ) : latestExtractionCancelled ? (
-                <span>任务已按请求结束，没有发布新结果。</span>
+                <span>{ui("任务已按请求结束，没有发布新结果。")}</span>
               ) : extractionFailureDetails.length > 0 ? (
                 <span>{extractionFailureDetails.join(" · ")}</span>
               ) : (
-                <span>任务没有返回可公开的稳定错误码。</span>
+                <span>{ui("任务没有返回可公开的稳定错误码。")}</span>
               )}
               {!connectionRevisionMismatch && (
                 <span>
                   {currentParseArtifactAvailable
-                    ? "旧结果未被替换，当前解析事实、结构和风险回执仍保持有效；可以继续核对，也可以重试生成新结果。"
-                    : "原文件和已有业务数据保持不变；请使用“重新解析全文”生成可进入下一步的当前结果。"}
+                    ? ui("旧结果未被替换，当前解析事实、结构和风险回执仍保持有效；可以继续核对，也可以重试生成新结果。")
+                    : ui("原文件和已有业务数据保持不变；请使用“重新解析全文”生成可进入下一步的当前结果。")}
                 </span>
               )}
             </InlineNotice>
@@ -7472,55 +7471,55 @@ function RequirementTreeOrganizePanel() {
             <InlineNotice
               title={
                 sourceCaptureRecovery
-                  ? "正文需要视觉恢复"
-                  : "当前解析结果需要重新生成"
+                  ? ui("正文需要视觉恢复")
+                  : ui("当前解析结果需要重新生成")
               }
               tone="warning"
             >
               {sourceCaptureRecovery
                 ? visualRepairAvailable
-                  ? `原 PDF 保持不变；本次只需重试 Qwen OCR 结构恢复降级的 ${visualRepairFailedPages.length} 页，其余已就绪页不会重复调用远程服务。`
-                  : `原 PDF 保持不变；请使用已授权的${visualRestorationMethodLabel}生成当前逐页事实。`
-                : "原 PDF 和历史确认清单保持不变；请按当前配置重新生成解析结果。"}
+                  ? ui("原 PDF 保持不变；本次只需重试 Qwen OCR 结构恢复降级的 {0} 页，其余已就绪页不会重复调用远程服务。", [visualRepairFailedPages.length])
+                  : ui("原 PDF 保持不变；请使用已授权的{0}生成当前逐页事实。", [visualRestorationMethodLabel])
+                : ui("原 PDF 和历史确认清单保持不变；请按当前配置重新生成解析结果。")}
             </InlineNotice>
           )}
         {latestExtractionQueued && (
           <InlineNotice
             title={
               visualRepairState === "ACTIVE"
-                ? "Qwen OCR 结构恢复降级页重试正在排队"
+                ? ui("Qwen OCR 结构恢复降级页重试正在排队")
                 : extractionQueueWaitingForWorkerSync
-                  ? "等待后台配置同步"
+                  ? ui("等待后台配置同步")
                   : extractionQueueBlockedNoLiveWorker
-                    ? "等待后台解析服务启动"
+                    ? ui("等待后台解析服务启动")
                 : extractionQueueStalled
-                ? "解析排队异常"
+                ? ui("解析排队异常")
                 : extractionRetryScheduled
-                  ? "解析将在稍后自动重试"
-                  : "重新解析正在排队"
+                  ? ui("解析将在稍后自动重试")
+                  : ui("重新解析正在排队")
             }
             tone={extractionQueueStalled ? "warning" : "info"}
           >
             <span>
               {extractionRetryScheduled
-                ? "上一次后台尝试未完成；到达重试时间前不会有页面正在解析。"
+                ? ui("上一次后台尝试未完成；到达重试时间前不会有页面正在解析。")
                 : extractionQueueWaitingForWorkerSync
-                  ? "任务已保留，但兼容槽位正在加载当前连接配置；同步完成前不会开始解析。"
+                  ? ui("任务已保留，但兼容槽位正在加载当前连接配置；同步完成前不会开始解析。")
                   : extractionQueueBlockedNoLiveWorker
-                    ? "当前没有在线兼容槽位；服务恢复前任务不会开始逐页解析。"
+                    ? ui("当前没有在线兼容槽位；服务恢复前任务不会开始逐页解析。")
                 : extractionQueueStalled
-                ? "任务已提交，但后台服务尚未领取；此时并没有页面正在解析。"
+                ? ui("任务已提交，但后台服务尚未领取；此时并没有页面正在解析。")
                 : Number(extractionQueue.ahead_count || 0) > 0
-                  ? `按当前可见队列估计，前方约有 ${Number(extractionQueue.ahead_count)} 个任务；可用解析槽位释放后会自动开始逐页解析。`
+                  ? ui("按当前可见队列估计，前方约有 {0} 个任务；可用解析槽位释放后会自动开始逐页解析。", [Number(extractionQueue.ahead_count)])
                   : Number(extractionQueue.running_count || 0) > 0
-                    ? "当前解析槽位均在工作；任一兼容槽位释放后会自动开始当前文档。"
-                    : "任务已提交，正在等待后台服务领取。"}
+                    ? ui("当前解析槽位均在工作；任一兼容槽位释放后会自动开始当前文档。")
+                    : ui("任务已提交，正在等待后台服务领取。")}
             </span>
             {extractionRetryScheduled && extractionRetryAvailableAt && (
               <span>
-                计划重试时间：
+                {ui("计划重试时间：")}
                 <time dateTime={extractionRetryAvailableAt}>
-                  {new Date(extractionRetryAvailableAt).toLocaleString("zh-CN", {
+                  {new Date(extractionRetryAvailableAt).toLocaleString(locale, {
                     hour12: false,
                   })}
                 </time>
@@ -7528,11 +7527,11 @@ function RequirementTreeOrganizePanel() {
               </span>
             )}
             {extractionQueueWaitLabel && (
-              <span>当前任务已等待 {extractionQueueWaitLabel}。</span>
+              <span>{ui("当前任务已等待 ")}{extractionQueueWaitLabel}。</span>
             )}
             {frozenExtractionPlanSummary && (
               <span>
-                本次冻结方案：{frozenExtractionPlanSummary}。任务提交后不会随页面选择或设置变更。
+                {ui("本次冻结方案：")}{frozenExtractionPlanSummary}{ui("。任务提交后不会随页面选择或设置变更。")}
               </span>
             )}
             {visualRepairState === "ACTIVE" && (
@@ -7541,8 +7540,8 @@ function RequirementTreeOrganizePanel() {
             {previousArtifactAvailable && (
               <span>
                 {previousArtifactRuntimeCompatible
-                  ? "上一次成功解析仍可只读浏览；新结果成功后才会替换它。"
-                  : "上一版成功结果仍保留，但当前运行版本已变化，不能冒充当前可编辑结构；已发布确认清单和原文件不受影响。"}
+                  ? ui("上一次成功解析仍可只读浏览；新结果成功后才会替换它。")
+                  : ui("上一版成功结果仍保留，但当前运行版本已变化，不能冒充当前可编辑结构；已发布确认清单和原文件不受影响。")}
               </span>
             )}
             {activeExtractionActionRow}
@@ -7554,44 +7553,44 @@ function RequirementTreeOrganizePanel() {
               "extraction-progress-drawer",
               latestVisualPageOutcome === "FAILED" && "has-visual-failure",
             )}
-            aria-label="全文解析运行进度"
+            aria-label={ui("全文解析运行进度")}
           >
             <div className="extraction-progress-drawer-summary">
               <span className="notice-pip" aria-hidden="true" />
               <div className="extraction-progress-drawer-heading">
                 <strong>
                   {visualRepairState === "ACTIVE"
-                    ? "正在重试 Qwen OCR 结构恢复降级页"
-                    : `正在${extractionStageLabel(String(extractionJob.stage || ""))}`}
+                    ? ui("正在重试 Qwen OCR 结构恢复降级页")
+                    : ui("正在{0}", [extractionStageLabel(ui, String(extractionJob.stage || ""))])}
                 </strong>
                 {extractionTotalPages > 0 ? (
                   <span className="extraction-progress-drawer-count">
-                    {extractionCompletedPages}/{extractionTotalPages} 页
+                    {extractionCompletedPages}/{extractionTotalPages}{ui(" 页")}
                     {extractionCurrentPage > 0
-                      ? ` · 当前 P${extractionCurrentPage}`
+                      ? ui(" · 当前 P{0}", [extractionCurrentPage])
                       : ""}
                   </span>
                 ) : (
                   <span>
                     {String(extractionJob.last_progress || "") ||
-                      "后台已领取任务，正在准备第一项可验证进度。"}
+                      ui("后台已领取任务，正在准备第一项可验证进度。")}
                   </span>
                 )}
               </div>
               <div className="extraction-progress-drawer-signals">
                 {stagedPageFactsActive && (
-                  <span>{stagedReadyPageCount} 页可浏览</span>
+                  <span>{stagedReadyPageCount}{ui(" 页可浏览")}</span>
                 )}
                 {latestVisualPageAvailable &&
                   latestVisualPageOutcome === "FAILED" && (
                     <span className="is-failed">
-                      P{latestVisualPageNumber} 视觉失败
+                      P{latestVisualPageNumber}{ui(" 视觉失败")}
                     </span>
                   )}
                 {extractionHeartbeatAgeSeconds !== null &&
                   extractionHeartbeatAgeSeconds > 45 && (
                     <span className="is-warning">
-                      后台响应延迟 · {extractionHeartbeatAgeSeconds} 秒
+                      {ui("后台响应延迟 · ")}{extractionHeartbeatAgeSeconds}{ui(" 秒")}
                     </span>
                   )}
               </div>
@@ -7602,8 +7601,8 @@ function RequirementTreeOrganizePanel() {
                 aria-expanded={extractionProgressDetailsExpanded}
                 aria-label={
                   extractionProgressDetailsExpanded
-                    ? "收起解析运行详情"
-                    : "展开解析运行详情"
+                    ? ui("收起解析运行详情")
+                    : ui("展开解析运行详情")
                 }
                 onClick={() =>
                   setExtractionProgressDetailState((current) => ({
@@ -7615,7 +7614,7 @@ function RequirementTreeOrganizePanel() {
                   }))
                 }
               >
-                <span>{extractionProgressDetailsExpanded ? "收起" : "详情"}</span>
+                <span>{extractionProgressDetailsExpanded ? ui("收起") : ui("详情")}</span>
                 <Icon
                   name={
                     extractionProgressDetailsExpanded
@@ -7633,15 +7632,15 @@ function RequirementTreeOrganizePanel() {
               aria-atomic="true"
             >
               {extractionTotalPages > 0
-                ? `全文解析进度：已处理 ${extractionCompletedPages} 页，共 ${extractionTotalPages} 页${extractionCurrentPage > 0 ? `，当前第 ${extractionCurrentPage} 页` : ""}`
+                ? ui("全文解析进度：已处理 {0} 页，共 {1} 页{2}", [extractionCompletedPages, extractionTotalPages, extractionCurrentPage > 0 ? `，当前第 ${extractionCurrentPage} 页` : ""])
                 : String(extractionJob.last_progress || "后台已领取解析任务")}
               {latestVisualPageAvailable &&
               latestVisualPageOutcome === "FAILED"
-                ? `；第 ${latestVisualPageNumber} 页视觉处理失败`
+                ? ui("；第 {0} 页视觉处理失败", [latestVisualPageNumber])
                 : ""}
               {extractionHeartbeatAgeSeconds !== null &&
               extractionHeartbeatAgeSeconds > 45
-                ? "；后台响应延迟"
+                ? ui("；后台响应延迟")
                 : ""}
             </span>
             {extractionTotalPages > 0 && (
@@ -7649,7 +7648,7 @@ function RequirementTreeOrganizePanel() {
                 <progress
                   max={Math.max(extractionTotalPages, 1)}
                   value={Math.min(extractionCompletedPages, extractionTotalPages)}
-                  aria-label={`全文解析页进度：已处理 ${extractionCompletedPages} 页，共 ${extractionTotalPages} 页`}
+                  aria-label={ui("全文解析页进度：已处理 {0} 页，共 {1} 页", [extractionCompletedPages, extractionTotalPages])}
                 />
               </div>
             )}
@@ -7657,17 +7656,17 @@ function RequirementTreeOrganizePanel() {
               id="extraction-progress-running-details"
               className="extraction-progress-drawer-details"
               role="region"
-              aria-label="解析运行详情"
+              aria-label={ui("解析运行详情")}
               hidden={!extractionProgressDetailsExpanded}
             >
               {stagedPageFactsActive && (
                 <div className="extraction-page-progress">
                   <small>
-                    本轮已有 {stagedReadyPageCount} 页可浏览
+                    {ui("本轮已有 ")}{stagedReadyPageCount}{ui(" 页可浏览")}
                     {readyPageRangesLabel(stagedReadyPageRanges)
                       ? `（${readyPageRangesLabel(stagedReadyPageRanges)}）`
                       : ""}
-                    ；未完成页不会混入上一正式结果。
+                    {ui("；未完成页不会混入上一正式结果。")}
                   </small>
                 </div>
               )}
@@ -7678,22 +7677,22 @@ function RequirementTreeOrganizePanel() {
                     latestVisualPageOutcome === "FAILED" && "is-failed",
                     latestVisualPageOutcome === "CACHE_HIT" && "is-cache-hit",
                   )}
-                  aria-label="最近视觉页状态"
+                  aria-label={ui("最近视觉页状态")}
                 >
                   <div>
                     <strong>{latestVisualPageTitle}</strong>
                     <span>
-                      第 {latestVisualPageNumber} 页 · {visualProviderLatencyLabel(
+                      {ui("第 ")}{latestVisualPageNumber}{ui(" 页 · ")}{visualProviderLatencyLabel(ui,
                         latestVisualPageEvent.latency_ms,
-                      )} · {latestVisualPageRequestCount} 次请求
+                      )} · {latestVisualPageRequestCount}{ui(" 次请求")}
                     </span>
                   </div>
-                  <small>“已处理”只表示流程已推进，不等于视觉识别成功。</small>
+                  <small>{ui("“已处理”只表示流程已推进，不等于视觉识别成功。")}</small>
                 </section>
               )}
               {extractionHeartbeatLabel && <span>{extractionHeartbeatLabel}</span>}
               {frozenExtractionPlanSummary && (
-                <span>本次冻结方案：{frozenExtractionPlanSummary}。</span>
+                <span>{ui("本次冻结方案：")}{frozenExtractionPlanSummary}。</span>
               )}
               {visualRepairState === "ACTIVE" && (
                 <span>{activeVisualRepairSummaryText}</span>
@@ -7701,8 +7700,8 @@ function RequirementTreeOrganizePanel() {
               {previousArtifactAvailable && (
                 <span>
                   {previousArtifactRuntimeCompatible
-                    ? "上一次成功解析仍可只读浏览；本次完成前不会替换。"
-                    : "上一版成功结果仍作为历史记录保留，但不满足当前运行版本的一致性合同。"}
+                    ? ui("上一次成功解析仍可只读浏览；本次完成前不会替换。")
+                    : ui("上一版成功结果仍作为历史记录保留，但不满足当前运行版本的一致性合同。")}
                 </span>
               )}
               {activeExtractionActionRow}
@@ -7710,9 +7709,9 @@ function RequirementTreeOrganizePanel() {
           </section>
         )}
         {latestExtractionCancelling && (
-          <InlineNotice title="正在安全停止解析" tone="warning">
+          <InlineNotice title={ui("正在安全停止解析")} tone="warning">
             <span>
-              当前任务不会再发布新结果；已发布确认清单、历史结果和原文件保持不变。
+              {ui("当前任务不会再发布新结果；已发布确认清单、历史结果和原文件保持不变。")}
             </span>
             {(previousStructureButton || currentChecklistButton) && (
               <span className="extraction-run-actions">
@@ -7728,77 +7727,77 @@ function RequirementTreeOrganizePanel() {
           <InlineNotice
             title={
               completedWithoutReviewItems
-                ? "原文已还原，结构条目待完善"
-                : "正在生成需求结构树"
+                ? ui("原文已还原，结构条目待完善")
+                : ui("正在生成需求结构树")
             }
             tone={completedWithoutReviewItems ? "warning" : "info"}
           >
             {completedWithoutReviewItems
-              ? "页面文字、框标和表格仍可逐页核对；当前结构尚未形成可审阅条目，本地规则只保留为后续语义判断的参考。"
-              : "已完成的章节可浏览；最终结果就绪前保持只读，不会发布不完整版本。"}
+              ? ui("页面文字、框标和表格仍可逐页核对；当前结构尚未形成可审阅条目，本地规则只保留为后续语义判断的参考。")
+              : ui("已完成的章节可浏览；最终结果就绪前保持只读，不会发布不完整版本。")}
           </InlineNotice>
         )}
         {pageEvidenceError && !showSourceEvidenceLens && (
-          <InlineNotice title="逐页解析事实暂不可用" tone="warning">
-            {pageEvidenceError} 原 PDF 不受影响，可继续查看。
+          <InlineNotice title={ui("逐页解析事实暂不可用")} tone="warning">
+            {pageEvidenceError}{ui(" 原 PDF 不受影响，可继续查看。")}
           </InlineNotice>
         )}
         {geometryFocusError && activeCheckpoint === "structure" && (
-          <InlineNotice title="精确框选无法验证" tone="warning">
-            {geometryFocusError} 系统不会退回全文搜索或整页框选。
+          <InlineNotice title={ui("精确框选无法验证")} tone="warning">
+            {geometryFocusError}{ui(" 系统不会退回全文搜索或整页框选。")}
           </InlineNotice>
         )}
         {activeCheckpoint === "list" &&
           !sourceRequirementReady &&
           entryClassificationLoading && (
-          <InlineNotice title="正在读取清单分类" tone="info">
-            结构、内容和原 PDF 仍可浏览；分类身份验证完成后才可操作。
+          <InlineNotice title={ui("正在读取清单分类")} tone="info">
+            {ui("结构、内容和原 PDF 仍可浏览；分类身份验证完成后才可操作。")}
           </InlineNotice>
         )}
         {activeCheckpoint === "list" &&
           !sourceRequirementReady &&
           entryClassificationError && (
-          <InlineNotice title="清单分类暂不可用" tone="warning">
+          <InlineNotice title={ui("清单分类暂不可用")} tone="warning">
             {entryClassificationError}
             <button
               type="button"
               className="text-button"
               onClick={reloadEntryClassifications}
             >
-              重新读取
+              {ui("重新读取")}
             </button>
           </InlineNotice>
         )}
         {activeCheckpoint === "list" &&
           !sourceRequirementReady &&
           classificationMutationError && (
-          <InlineNotice title="分类操作未完成" tone="warning">
+          <InlineNotice title={ui("分类操作未完成")} tone="warning">
             {classificationMutationError}{" "}
-            当前已读取结果仍保留；发生并发冲突时请重新读取。
+            {ui("当前已读取结果仍保留；发生并发冲突时请重新读取。")}
             <button
               type="button"
               className="text-button"
               onClick={reloadEntryClassifications}
             >
-              重新读取分类
+              {ui("重新读取分类")}
             </button>
           </InlineNotice>
         )}
         {activeCheckpoint === "list" &&
           !sourceRequirementReady &&
           requirementEnrichmentLoading && (
-          <InlineNotice title="正在核对发布范围" tone="info">
-            系统正在读取当前分类、原子化结果和安全生成条件；完成前可以继续浏览清单。
+          <InlineNotice title={ui("正在核对发布范围")} tone="info">
+            {ui("系统正在读取当前分类、原子化结果和安全生成条件；完成前可以继续浏览清单。")}
           </InlineNotice>
         )}
         {activeCheckpoint === "list" &&
           !sourceRequirementReady &&
           semanticPublicationUnbound &&
           !requirementEnrichmentLoading && (
-            <InlineNotice title="确认清单生成暂不可用" tone="warning">
+            <InlineNotice title={ui("确认清单生成暂不可用")} tone="warning">
               {requirementEnrichmentError ||
-                "已接受的分类结果尚未同步完成。"}
-              为避免切换到无法追溯的版本，本轮只能继续浏览和整理分类，不能生成确认清单。
+                ui("已接受的分类结果尚未同步完成。")}
+              {ui("为避免切换到无法追溯的版本，本轮只能继续浏览和整理分类，不能生成确认清单。")}
             </InlineNotice>
           )}
         {activeCheckpoint === "list" &&
@@ -7806,16 +7805,16 @@ function RequirementTreeOrganizePanel() {
           entryClassification && (
           <section
             className="entry-classification-summary"
-            aria-label="清单分类统计"
+            aria-label={ui("清单分类统计")}
           >
             <div>
-              <strong>{entryClassification.counts.total} 条待整理内容</strong>
-              <span>技术 {entryClassification.counts.technical}</span>
-              <span>非技术 {entryClassification.counts.non_technical}</span>
-              <span>信息参考 {entryClassification.counts.information}</span>
-              <span>人工修改 {entryClassification.counts.human_override}</span>
+              <strong>{entryClassification.counts.total}{ui(" 条待整理内容")}</strong>
+              <span>{ui("技术 ")}{entryClassification.counts.technical}</span>
+              <span>{ui("非技术 ")}{entryClassification.counts.non_technical}</span>
+              <span>{ui("信息参考 ")}{entryClassification.counts.information}</span>
+              <span>{ui("人工修改 ")}{entryClassification.counts.human_override}</span>
               <span className={classificationUnclassifiedCount ? "has-risk" : ""}>
-                未分类 {classificationUnclassifiedCount}
+                {ui("未分类 ")}{classificationUnclassifiedCount}
               </span>
             </div>
             <div>
@@ -7829,15 +7828,15 @@ function RequirementTreeOrganizePanel() {
                 }
               >
                 {entryClassification.snapshot.status === "ACCEPTED"
-                  ? "已接受"
+                  ? ui("已接受")
                   : classificationUnclassifiedCount
-                    ? "整理中"
-                    : "可接受"}
+                    ? ui("整理中")
+                    : ui("可接受")}
               </StatusBadge>
               <button
                 className="button secondary"
                 type="button"
-                aria-label="批量分类"
+                aria-label={ui("批量分类")}
                 disabled={
                   structureArtifactReadOnly ||
                   Boolean(classificationMutation) ||
@@ -7850,7 +7849,7 @@ function RequirementTreeOrganizePanel() {
                   setClassificationBatchOpen(true);
                 }}
               >
-                批量分类…
+                {ui("批量分类…")}
               </button>
             </div>
           </section>
@@ -7863,12 +7862,12 @@ function RequirementTreeOrganizePanel() {
         <EmptyState
           icon="spark"
           title={sourceDocumentTaskTitle}
-          description={currentSourceActivity?.checking ? "正在读取后台已有任务，请稍候。"
-            : currentSourceActivity?.statusUnavailable ? "暂时无法确认后台状态，请在上方重新同步任务。"
+          description={currentSourceActivity?.checking ? ui("正在读取后台已有任务，请稍候。")
+            : currentSourceActivity?.statusUnavailable ? ui("暂时无法确认后台状态，请在上方重新同步任务。")
             : sourceDocumentTask && sourceGraphJobActive(sourceDocumentTask) || currentSourceActivity?.submitting
-              ? "当前任务会继续处理这份原文件，工作版将在校验后显示。可查看实际处理动作，或补充本轮意见。"
-              : "在 Agent 协作中查看本轮结果、未决项，或接续当前任务。"}
-          action={<button type="button" className="button primary" onClick={() => setSourceCollaborationRequest(value => value + 1)}>查看 Agent 协作</button>}
+              ? ui("当前任务会继续处理这份原文件，工作版将在校验后显示。可查看实际处理动作，或补充本轮意见。")
+              : ui("在 Agent 协作中查看本轮结果、未决项，或接续当前任务。")}
+          action={<button type="button" className="button primary" onClick={() => setSourceCollaborationRequest(value => value + 1)}>{ui("查看 Agent 协作")}</button>}
         />
       ) : showSourceEvidenceLens ? (
         <ParseDiagnosisLens
@@ -7895,7 +7894,7 @@ function RequirementTreeOrganizePanel() {
           diagnostics={parsingDiagnostics}
           diagnosticsLoading={parsingDiagnosticsLoading}
           diagnosticsError={parsingDiagnosticsError}
-          workflowBlockerMessage={parsingWorkflowBlockerMessage}
+          workflowBlockerMessage={ui(parsingWorkflowBlockerMessage)}
           visualReceiptSummary={visualReceiptSummary}
           onRetryFailedVisualPages={
             visualRepairAvailable ? () => void retryFailedVisualPages() : null
@@ -7941,15 +7940,15 @@ function RequirementTreeOrganizePanel() {
       : activeCheckpoint === "list" &&
           nativeStructureReferenceAvailable ? null
       : structureLoading ? (
-        <LoadingBlock label="正在载入需求结构树" />
+        <LoadingBlock label={ui("正在载入需求结构树")} />
       ) : workingTreeTemporarilyUnavailable ? (
         <EmptyState
           icon="tree"
-          title={reviewAvailable ? "当前整理结果暂不可用" : "最近一次提取未完成"}
+          title={reviewAvailable ? ui("当前整理结果暂不可用") : ui("最近一次提取未完成")}
           description={
             reviewAvailable
-              ? "已冻结的确认清单仍完整保留。可以继续确认或分析；重新提取只会生成新的工作结果。"
-              : "最近一次尝试没有生成可用结构，不代表此前业务数据被删除。可以安全重试。"
+              ? ui("已冻结的确认清单仍完整保留。可以继续确认或分析；重新提取只会生成新的工作结果。")
+              : ui("最近一次尝试没有生成可用结构，不代表此前业务数据被删除。可以安全重试。")
           }
           action={
             <div className="empty-state-actions">
@@ -7966,7 +7965,7 @@ function RequirementTreeOrganizePanel() {
                     })
                   }
                 >
-                  查看最近确认清单
+                  {ui("查看最近确认清单")}
                 </button>
               )}
               <button
@@ -7975,7 +7974,7 @@ function RequirementTreeOrganizePanel() {
                 disabled={Boolean(busyAction) || connectionMismatchRetryBlocked || sourceGraphBusy}
                 onClick={() => void startExtraction()}
               >
-                重新提取
+                {ui("重新提取")}
               </button>
             </div>
           }
@@ -7983,8 +7982,8 @@ function RequirementTreeOrganizePanel() {
       ) : treeState === "NOT_STARTED" ? (
         <EmptyState
           icon="tree"
-          title="结构尚未生成"
-          description="从当前客户文件生成章节、条款、表格和可审阅结构条目。无需先进入技术工作台。"
+          title={ui("结构尚未生成")}
+          description={ui("从当前客户文件生成章节、条款、表格和可审阅结构条目。无需先进入技术工作台。")}
           action={
             <button
               className="button primary"
@@ -7993,15 +7992,15 @@ function RequirementTreeOrganizePanel() {
               onClick={() => void startExtraction()}
             >
               <Icon name="play" />
-              开始需求提取
+              {ui("开始需求提取")}
             </button>
           }
         />
       ) : treeState === "FAILED" ? (
         <EmptyState
           icon="tree"
-          title="需求结构树生成失败"
-          description="既有来源没有被修改。修复处理配置后可安全重试。"
+          title={ui("需求结构树生成失败")}
+          description={ui("既有来源没有被修改。修复处理配置后可安全重试。")}
           action={
             <button
               className="button primary"
@@ -8009,7 +8008,7 @@ function RequirementTreeOrganizePanel() {
               disabled={Boolean(busyAction) || connectionMismatchRetryBlocked || sourceGraphBusy}
               onClick={() => void startExtraction()}
             >
-              重新提取
+              {ui("重新提取")}
             </button>
           }
         />
@@ -8019,24 +8018,24 @@ function RequirementTreeOrganizePanel() {
           title={
             connectionRevisionMismatch
               ? connectionMismatchFleetReady
-                ? "后台已恢复，可以重新提交"
-                : "等待后台解析服务同步"
+                ? ui("后台已恢复，可以重新提交")
+                : ui("等待后台解析服务同步")
             : sourceCaptureRecovery
-              ? "正文需要视觉恢复"
-              : "当前解析结果需要重新生成"
+              ? ui("正文需要视觉恢复")
+              : ui("当前解析结果需要重新生成")
           }
           description={
             connectionRevisionMismatch
               ? connectionMismatchFleetReady
-                ? "失败任务不会原地复用；请按当前项目方案创建一项新的全文解析任务。"
-                : "当前连接配置尚未被兼容槽位确认。系统正在自动同步，完成前不会让旧配置继续接单。"
+                ? ui("失败任务不会原地复用；请按当前项目方案创建一项新的全文解析任务。")
+                : ui("当前连接配置尚未被兼容槽位确认。系统正在自动同步，完成前不会让旧配置继续接单。")
             : sourceCaptureRecovery
               ? visualRepairAvailable || visualRestorationOverride
                 ? visualRepairAvailable
-                  ? `Qwen OCR 结构恢复已有 ${visualReceiptSummary?.readyPageCount || 0} 页就绪，另有 ${visualRepairFailedPages.length} 页降级；重试时只请求降级页，本地重建完整结果。`
-                  : `原生 PDF 没有提供可靠正文。将只启用${visualRestorationMethodLabel}；本地规则只提供结构与分类参考，不启用语义 LLM。`
-                : "原生 PDF 没有提供可靠正文，且当前没有可用的页面视觉恢复能力。请先在设置中完成连接检查。"
-              : "原文文件仍然可用，但当前结构结果与运行版本不兼容或结果合同不完整。请使用当前处理配置重新生成解析结果。"
+                  ? ui("Qwen OCR 结构恢复已有 {0} 页就绪，另有 {1} 页降级；重试时只请求降级页，本地重建完整结果。", [visualReceiptSummary?.readyPageCount || 0, visualRepairFailedPages.length])
+                  : ui("原生 PDF 没有提供可靠正文。将只启用{0}；本地规则只提供结构与分类参考，不启用语义 LLM。", [visualRestorationMethodLabel])
+                : ui("原生 PDF 没有提供可靠正文，且当前没有可用的页面视觉恢复能力。请先在设置中完成连接检查。")
+              : ui("原文文件仍然可用，但当前结构结果与运行版本不兼容或结果合同不完整。请使用当前处理配置重新生成解析结果。")
           }
           action={
             <div className="empty-state-actions">
@@ -8047,7 +8046,7 @@ function RequirementTreeOrganizePanel() {
                 rel="noreferrer"
               >
                 <Icon name="external" />
-                打开原 PDF
+                {ui("打开原 PDF")}
               </a>
               <button
                 className="button primary"
@@ -8072,11 +8071,11 @@ function RequirementTreeOrganizePanel() {
                 <Icon name="refresh" />
                 {sourceCaptureRecovery
                   ? visualRepairAvailable
-                    ? `只重试降级的 ${visualRepairFailedPages.length} 页`
-                    : `${visualRestorationMethodLabel}并重新提取`
+                    ? ui("只重试降级的 {0} 页", [visualRepairFailedPages.length])
+                    : ui("{0}并重新提取", [visualRestorationMethodLabel])
                   : connectionRevisionMismatch && connectionMismatchFleetReady
-                    ? "按当前方案重新提交"
-                  : "重新生成解析结果"}
+                    ? ui("按当前方案重新提交")
+                  : ui("重新生成解析结果")}
               </button>
             </div>
           }
@@ -8098,12 +8097,12 @@ function RequirementTreeOrganizePanel() {
                     type="search"
                     aria-label={
                       activeCheckpoint === "list"
-                        ? "搜索清单内容"
-                        : "搜索结构内容"
+                        ? ui("搜索清单内容")
+                        : ui("搜索结构内容")
                     }
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder="搜索章节、条款、表格或候选"
+                    placeholder={ui("搜索章节、条款、表格或候选")}
                   />
                 </label>
                 <div className="tree-tool-row">
@@ -8151,22 +8150,22 @@ function RequirementTreeOrganizePanel() {
                       ref={treeExpandMenuRef}
                       className="tree-expand-menu"
                     >
-                      <summary title="选择结构树展开范围">
-                        展开
+                      <summary title={ui("选择结构树展开范围")}>
+                        {ui("展开")}
                         <Icon name="chevron-down" size={14} />
                       </summary>
                       <div className="tree-expand-menu-popover">
                         <button type="button" onClick={expandCurrentBranch}>
-                          展开当前分支
+                          {ui("展开当前分支")}
                         </button>
                         <button type="button" onClick={expandToClauses}>
-                          展开到条款
+                          {ui("展开到条款")}
                         </button>
                         <button type="button" onClick={expandAll}>
-                          {filterActive ? "展开全部筛选结果" : "全部展开"}
+                          {filterActive ? ui("展开全部筛选结果") : ui("全部展开")}
                         </button>
                         <button type="button" onClick={collapseToCurrentPath}>
-                          只保留当前路径
+                          {ui("只保留当前路径")}
                         </button>
                       </div>
                     </details>
@@ -8174,39 +8173,39 @@ function RequirementTreeOrganizePanel() {
                       type="button"
                       className="tree-view-action"
                       onClick={collapseAll}
-                      title="将结构树收起到根节点"
+                      title={ui("将结构树收起到根节点")}
                     >
-                      全部收起
+                      {ui("全部收起")}
                     </button>
                     <button
                       type="button"
                       className="tree-view-action is-locate"
                       onClick={revealCurrentNode}
                       disabled={!selectedId}
-                      title="重新展开并定位当前内容"
+                      title={ui("重新展开并定位当前内容")}
                     >
-                      定位当前
+                      {ui("定位当前")}
                     </button>
                     </div>
                   </div>
               </div>
               <div className="tree-keyboard-hint">
-                <span>{navigationRows.length} 项</span>
-                <span>↑↓ 选择 · ←→ 层级 · ⇧←→ 分支</span>
+                <span>{navigationRows.length}{ui(" 项")}</span>
+                <span>{ui("↑↓ 选择 · ←→ 层级 · ⇧←→ 分支")}</span>
               </div>
               <div
                 ref={treeViewportRef}
                 className="requirement-tree-viewport"
                 role={navigationRows.length ? "tree" : "region"}
-                aria-label="需求结构树"
+                aria-label={ui("需求结构树")}
                 onScroll={(event) => handleTreeScroll(event.currentTarget)}
                 onKeyDown={handleTreeKeyDown}
               >
                 {navigationRows.length === 0 ? (
                   <div className="tree-filter-empty" role="status">
                     <Icon name="search" size={20} />
-                    <strong>当前筛选没有匹配内容</strong>
-                    <span>原清单没有改变，只是当前视图没有命中项。</span>
+                    <strong>{ui("当前筛选没有匹配内容")}</strong>
+                    <span>{ui("原清单没有改变，只是当前视图没有命中项。")}</span>
                     <button
                       type="button"
                       className="text-button"
@@ -8216,7 +8215,7 @@ function RequirementTreeOrganizePanel() {
                         setClassificationFilter("ALL");
                       }}
                     >
-                      清除筛选
+                      {ui("清除筛选")}
                     </button>
                   </div>
                 ) : (
@@ -8321,20 +8320,20 @@ function RequirementTreeOrganizePanel() {
                               !isRequirementTreeReviewItem(node) && (
                                 <span
                                   className="tree-node-count is-requirement-count"
-                                  aria-label={`此节点及下级共 ${reviewItemCount(node)} 个候选`}
-                                  title={`此节点及下级共 ${reviewItemCount(node)} 个候选`}
+                                  aria-label={ui("此节点及下级共 {0} 个候选", [reviewItemCount(node)])}
+                                  title={ui("此节点及下级共 {0} 个候选", [reviewItemCount(node)])}
                                 >
-                                  <span>候选</span>
+                                  <span>{ui("候选")}</span>
                                   <strong>{reviewItemCount(node)}</strong>
                                 </span>
                               )}
                             {node.attention_count > 0 && (
                               <span
                                 className="tree-node-count is-attention-count"
-                                aria-label={`此节点及下级共 ${node.attention_count} 项需关注`}
-                                title={`此节点及下级共 ${node.attention_count} 项需关注`}
+                                aria-label={ui("此节点及下级共 {0} 项需关注", [node.attention_count])}
+                                title={ui("此节点及下级共 {0} 项需关注", [node.attention_count])}
                               >
-                                <span>关注</span>
+                                <span>{ui("关注")}</span>
                                 <strong>{node.attention_count}</strong>
                               </span>
                             )}
@@ -8358,10 +8357,10 @@ function RequirementTreeOrganizePanel() {
             </aside>
 
             <div className="tree-compact-detail-bar">
-              <span>查看当前节点</span>
+              <span>{ui("查看当前节点")}</span>
               <Tabs
                 className="tree-compact-detail-switch"
-                label="当前节点查看方式"
+                label={ui("当前节点查看方式")}
                 value={compactDetail}
                 onChange={setCompactDetail}
                 items={[
@@ -8383,11 +8382,11 @@ function RequirementTreeOrganizePanel() {
                   <div>
                     <span>
                       {selectedNode
-                        ? nodeKindLabel(selectedNode)
-                        : "条款内容"}
+                        ? nodeKindLabel(ui, selectedNode)
+                        : ui("条款内容")}
                     </span>
                     <strong>
-                      {selectedNode ? statusLabel(selectedNode) : "选择树节点"}
+                      {selectedNode ? ui(statusLabel(selectedNode)) : ui("选择树节点")}
                     </strong>
                   </div>
                   {canEditStructure ? (
@@ -8397,7 +8396,7 @@ function RequirementTreeOrganizePanel() {
                       onClick={() => setStructureDrawerOpen(true)}
                     >
                       <Icon name="wrench" />
-                      调整结构
+                      {ui("调整结构")}
                     </button>
                   ) : null}
                 </div>
@@ -8406,21 +8405,21 @@ function RequirementTreeOrganizePanel() {
               {!boundaryCalibrationActive &&
                 selectedNode?.bilingual_context?.mismatch_review_required ===
                   true && (
-                  <InlineNotice title="双语内容存在不一致" tone="warning">
-                    系统已保留两种语言的精确原文，且未自动选择或改写其中一侧；请对照原文复核后再确认该条款。
+                  <InlineNotice title={ui("双语内容存在不一致")} tone="warning">
+                    {ui("系统已保留两种语言的精确原文，且未自动选择或改写其中一侧；请对照原文复核后再确认该条款。")}
                   </InlineNotice>
                 )}
 
               {boundaryCalibrationActive ? (
                 boundaryCalibrationLoading && !boundaryCalibrationPlan ? (
-                  <LoadingBlock label="正在建立当前页的来源边界校准计划" />
+                  <LoadingBlock label={ui("正在建立当前页的来源边界校准计划")} />
                 ) : boundaryCalibrationError ? (
                   <div className="boundary-calibration-unavailable">
-                    <InlineNotice title="当前页暂不能校准" tone="warning">
+                    <InlineNotice title={ui("当前页暂不能校准")} tone="warning">
                       {boundaryCalibrationError}
                     </InlineNotice>
                     <p>
-                      原 PDF 和现有结构均保持不变；系统不会退回到自由像素拖动。
+                      {ui("原 PDF 和现有结构均保持不变；系统不会退回到自由像素拖动。")}
                     </p>
                   </div>
                 ) : (
@@ -8498,7 +8497,7 @@ function RequirementTreeOrganizePanel() {
                     <label className="atomization-selection-control">
                       <input
                         type="checkbox"
-                        aria-label="加入“所选项”原子化范围"
+                        aria-label={ui("加入“所选项”原子化范围")}
                         checked={atomizationSelection.workflowIds.includes(
                           selectedClassificationEntry.workflow_node_id,
                         )}
@@ -8515,11 +8514,11 @@ function RequirementTreeOrganizePanel() {
                         }
                       />
                       <span>
-                        <strong>加入“所选项”原子化范围</strong>
-                        <small>独立于当前高亮与筛选；勾选不会启动任务</small>
+                        <strong>{ui("加入“所选项”原子化范围")}</strong>
+                        <small>{ui("独立于当前高亮与筛选；勾选不会启动任务")}</small>
                       </span>
                       <strong>
-                        已选 {atomizationSelection.workflowIds.length} 项
+                        {ui("已选 ")}{atomizationSelection.workflowIds.length}{ui(" 项")}
                       </strong>
                     </label>
                   ) : null}
@@ -8569,18 +8568,18 @@ function RequirementTreeOrganizePanel() {
                   ) : sessionId ? (
                     <section
                       className="atomization-scope-inline-state"
-                      aria-label="原子化范围状态"
+                      aria-label={ui("原子化范围状态")}
                       aria-live="polite"
                     >
                       <strong>
                         {requirementEnrichmentLoading
-                          ? "正在读取可执行范围"
-                          : "原子化范围暂不可用"}
+                          ? ui("正在读取可执行范围")
+                          : ui("原子化范围暂不可用")}
                       </strong>
                       <span>
                         {requirementEnrichmentError ||
                           atomizationPlanResult.error ||
-                          "当前内容仍可浏览，读取完成前不会启动任何任务。"}
+                          ui("当前内容仍可浏览，读取完成前不会启动任何任务。")}
                       </span>
                       {!requirementEnrichmentLoading ? (
                         <button
@@ -8588,7 +8587,7 @@ function RequirementTreeOrganizePanel() {
                           type="button"
                           onClick={() => reloadRequirementEnrichment()}
                         >
-                          重新读取范围
+                          {ui("重新读取范围")}
                         </button>
                       ) : null}
                     </section>
@@ -8602,11 +8601,11 @@ function RequirementTreeOrganizePanel() {
                   <section className="table-projection-controls">
                     <header>
                       <div>
-                        <span>表格拆解</span>
+                        <span>{ui("表格拆解")}</span>
                         <strong>
                           {selectedTableProjectionMode === "RECORDS"
-                            ? `已拆为 ${selectedTableProjectionRecords.length} 个行条目`
-                            : "当前保留完整原表"}
+                            ? ui("已拆为 {0} 个行条目", [selectedTableProjectionRecords.length])
+                            : ui("当前保留完整原表")}
                         </strong>
                       </div>
                       <StatusBadge
@@ -8617,8 +8616,8 @@ function RequirementTreeOrganizePanel() {
                         }
                       >
                         {selectedTableProjectionMode === "RECORDS"
-                          ? "按行"
-                          : "整表"}
+                          ? ui("按行")
+                          : ui("整表")}
                       </StatusBadge>
                     </header>
                     <p>
@@ -8633,8 +8632,8 @@ function RequirementTreeOrganizePanel() {
                       >
                         <Icon name="split" />
                         {structureArtifactReadOnly
-                          ? "查看行组（只读）"
-                          : "人工调整行组"}
+                          ? ui("查看行组（只读）")
+                          : ui("人工调整行组")}
                       </button>
                       {selectedTableProjectionMode === "RECORDS" ? (
                         <>
@@ -8654,7 +8653,7 @@ function RequirementTreeOrganizePanel() {
                                   )
                                 }
                               >
-                                与上一条合并
+                                {ui("与上一条合并")}
                               </button>
                               <button
                                 className="button secondary"
@@ -8670,7 +8669,7 @@ function RequirementTreeOrganizePanel() {
                                 void reviseSelectedTableProjection("MERGE_NEXT")
                                 }
                               >
-                                与下一条合并
+                                {ui("与下一条合并")}
                               </button>
                             </>
                           )}
@@ -8684,7 +8683,7 @@ function RequirementTreeOrganizePanel() {
                               void reviseSelectedTableProjection("KEEP_WHOLE")
                             }
                           >
-                            保留完整原表
+                            {ui("保留完整原表")}
                           </button>
                         </>
                       ) : null}
@@ -8699,7 +8698,7 @@ function RequirementTreeOrganizePanel() {
                         }
                       >
                         <Icon name="undo" />
-                        恢复自动判断
+                        {ui("恢复自动判断")}
                       </button>
                     </div>
                   </section>
@@ -8713,18 +8712,18 @@ function RequirementTreeOrganizePanel() {
                   <section className="requirement-correction-tray">
                     <header>
                       <div>
-                        <span>需求边界修正</span>
-                        <strong>只影响当前选中的需求</strong>
+                        <span>{ui("需求边界修正")}</span>
+                        <strong>{ui("只影响当前选中的需求")}</strong>
                       </div>
                       <span role="status" aria-live="polite">
-                        {reviewSaveState || "已保存"}
+                        {reviewSaveState || ui("已保存")}
                       </span>
                     </header>
                     <textarea
                       ref={correctionTextRef}
                       value={selectedReviewText}
                       readOnly
-                      aria-label="选择需要拆分的来源文字"
+                      aria-label={ui("选择需要拆分的来源文字")}
                     />
                     <div>
                       <button
@@ -8735,7 +8734,7 @@ function RequirementTreeOrganizePanel() {
                       }
                         onClick={() => void splitSelected()}
                       >
-                        拆分所选文字
+                        {ui("拆分所选文字")}
                       </button>
                       <button
                         className="button ghost"
@@ -8745,7 +8744,7 @@ function RequirementTreeOrganizePanel() {
                       }
                         onClick={() => void mergeSelected()}
                       >
-                        与下一项合并
+                        {ui("与下一项合并")}
                       </button>
                       <button
                         className="button ghost"
@@ -8755,7 +8754,7 @@ function RequirementTreeOrganizePanel() {
                       }
                         onClick={() => void excludeSelected()}
                       >
-                        移出需求
+                        {ui("移出需求")}
                       </button>
                       <button
                         className="button ghost"
@@ -8768,7 +8767,7 @@ function RequirementTreeOrganizePanel() {
                         onClick={() => void undoReview()}
                       >
                         <Icon name="undo" />
-                        撤销
+                        {ui("撤销")}
                       </button>
                     </div>
                   </section>
@@ -8780,41 +8779,41 @@ function RequirementTreeOrganizePanel() {
                 <div>
                   <span>
                     {boundaryCalibrationActive
-                      ? "PDF 原文 · 同步边界"
-                      : "原 PDF"}
+                      ? ui("PDF 原文 · 同步边界")
+                      : ui("原 PDF")}
                   </span>
-                  <strong>第 {pdfPage} 页</strong>
+                  <strong>{ui("第 ")}{pdfPage}{ui(" 页")}</strong>
                   <small>
                     {boundaryCalibrationActive
                       ? boundaryCalibrationLoading
-                        ? "正在同步来源边界"
-                        : `${selectedOverlays.length} 条已验证边界`
+                        ? ui("正在同步来源边界")
+                        : ui("{0} 条已验证边界", [selectedOverlays.length])
                       : geometryFocusLoading
-                      ? "正在定位当前条款"
+                      ? ui("正在定位当前条款")
                       : geometryFocusRegions !== null
-                        ? `${selectedOverlays.length} 个已验证来源范围`
-                        : "兼容定位"}
+                        ? ui("{0} 个已验证来源范围", [selectedOverlays.length])
+                        : ui("兼容定位")}
                   </small>
                 </div>
                 <div className="requirement-pdf-header-actions">
                   {selectedOverlays.length > 0 && (
                     <div
                       className="source-precision-legend"
-                      aria-label="来源范围精度图例"
+                      aria-label={ui("来源范围精度图例")}
                     >
                       <span>
                         <span
                           className="source-precision-swatch is-exact"
                           aria-hidden="true"
                         />
-                        精确
+                        {ui("精确")}
                       </span>
                       <span>
                         <span
                           className="source-precision-swatch is-approximate"
                           aria-hidden="true"
                         />
-                        近似
+                        {ui("近似")}
                       </span>
                     </div>
                   )}
@@ -8824,7 +8823,7 @@ function RequirementTreeOrganizePanel() {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    新窗口
+                    {ui("新窗口")}
                     <Icon name="external" />
                   </a>
                 </div>
@@ -8832,7 +8831,7 @@ function RequirementTreeOrganizePanel() {
               <iframe
                 ref={pdfFrameRef}
                 className="requirement-pdf-frame"
-                title={`原 PDF · 第 ${pdfPage} 页`}
+                title={ui("原 PDF · 第 {0} 页", [pdfPage])}
                 src={pdfUrl}
                 loading="eager"
               />
@@ -8842,23 +8841,23 @@ function RequirementTreeOrganizePanel() {
 
       <Dialog
         open={tableRowGroupDialogOpen}
-        title="人工调整表格行组"
+        title={ui("人工调整表格行组")}
         onClose={closeTableRowGroupEditor}
         busy={tableRowGroupSaving}
         className="table-row-group-dialog"
       >
         <header className="modal-header">
           <div>
-            <p className="section-label">表格拆解</p>
-            <h2>人工调整行组</h2>
+            <p className="section-label">{ui("表格拆解")}</p>
+            <h2>{ui("人工调整行组")}</h2>
             <p>
-              每个行组生成一个表格条目。点击两行之间的边界可拆分或合并；表头、表注和完整原表不会被改写。
+              {ui("每个行组生成一个表格条目。点击两行之间的边界可拆分或合并；表头、表注和完整原表不会被改写。")}
             </p>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭人工行分组"
+            aria-label={ui("关闭人工行分组")}
             disabled={tableRowGroupSaving}
             onClick={closeTableRowGroupEditor}
           >
@@ -8867,26 +8866,26 @@ function RequirementTreeOrganizePanel() {
         </header>
 
         {tableRowGroupLoading ? (
-          <LoadingBlock label="正在读取当前行分组…" />
+          <LoadingBlock label={ui("正在读取当前行分组…")} />
         ) : null}
         {structureArtifactReadOnly ? (
-          <InlineNotice title="当前结果只读" tone="warning">
-            行分组仍可查看，但不能保存。请回到最新可编辑结果后重新打开。
+          <InlineNotice title={ui("当前结果只读")} tone="warning">
+            {ui("行分组仍可查看，但不能保存。请回到最新可编辑结果后重新打开。")}
           </InlineNotice>
         ) : null}
         {tableRowGroupSelectionChanged ? (
-          <InlineNotice title="已切换到另一张表" tone="warning">
-            当前草稿仍绑定打开时的表格。请关闭后在目标表格重新打开，避免误改。
+          <InlineNotice title={ui("已切换到另一张表")} tone="warning">
+            {ui("当前草稿仍绑定打开时的表格。请关闭后在目标表格重新打开，避免误改。")}
           </InlineNotice>
         ) : null}
         {tableRowGroupReview && !tableRowGroupReview.editable ? (
-          <InlineNotice title="当前表格不能按行调整" tone="warning">
+          <InlineNotice title={ui("当前表格不能按行调整")} tone="warning">
             {tableRowGroupReview.read_only_reason ||
-              "没有形成可安全调整的业务行。"}
+              ui("没有形成可安全调整的业务行。")}
           </InlineNotice>
         ) : null}
         {tableRowGroupError ? (
-          <InlineNotice title="行分组未完成" tone="warning">
+          <InlineNotice title={ui("行分组未完成")} tone="warning">
             {tableRowGroupError}
           </InlineNotice>
         ) : null}
@@ -8894,15 +8893,15 @@ function RequirementTreeOrganizePanel() {
         {tableRowGroupReview?.editable && tableRowGroupDraft.length ? (
           <div className="table-row-group-editor">
             <p>
-              共 {tableRowGroupReview.eligible_rows.length} 个业务行，当前分为{" "}
-              <strong>{tableRowGroupDraft.length} 组</strong>。
+              {ui("共 ")}{tableRowGroupReview.eligible_rows.length}{ui(" 个业务行，当前分为")}{" "}
+              <strong>{tableRowGroupDraft.length}{ui(" 组")}</strong>。
             </p>
             <ol className="table-row-group-list">
               {tableRowGroupDraft.map((group, groupIndex) => (
                 <li key={`${group[0]?.table_id}:${group[0]?.row_index}`}>
                   <header>
-                    <strong>行组 {groupIndex + 1}</strong>
-                    <span>{group.length} 行</span>
+                    <strong>{ui("行组 ")}{groupIndex + 1}</strong>
+                    <span>{group.length}{ui(" 行")}</span>
                   </header>
                   <ol>
                     {group.map((row, rowIndex) => {
@@ -8917,12 +8916,12 @@ function RequirementTreeOrganizePanel() {
                           <div>
                             <span>
                               {descriptor?.page_number
-                                ? `第 ${descriptor.page_number} 页 · `
+                                ? ui("第 {0} 页 · ", [descriptor.page_number])
                                 : ""}
-                              原表第 {row.row_index + 1} 行
+                              {ui("原表第 ")}{row.row_index + 1}{ui(" 行")}
                             </span>
                             <p>
-                              {descriptor?.display_text || "[图片或图形事实行]"}
+                              {descriptor?.display_text || ui("[图片或图形事实行]")}
                             </p>
                           </div>
                           {!isGroupEnd || hasFollowingGroup ? (
@@ -8936,8 +8935,8 @@ function RequirementTreeOrganizePanel() {
                               }
                               aria-label={
                                 isGroupEnd
-                                  ? `合并行组 ${groupIndex + 1} 和 ${groupIndex + 2}`
-                                  : `在原表第 ${row.row_index + 1} 行后拆分`
+                                  ? ui("合并行组 {0} 和 {1}", [groupIndex + 1, groupIndex + 2])
+                                  : ui("在原表第 {0} 行后拆分", [row.row_index + 1])
                               }
                               onClick={() =>
                                 toggleTableRowGroupBoundary(
@@ -8946,7 +8945,7 @@ function RequirementTreeOrganizePanel() {
                                 )
                               }
                             >
-                              {isGroupEnd ? "取消此分组边界" : "在此拆分"}
+                              {isGroupEnd ? ui("取消此分组边界") : ui("在此拆分")}
                             </button>
                           ) : null}
                         </li>
@@ -8966,7 +8965,7 @@ function RequirementTreeOrganizePanel() {
             disabled={tableRowGroupSaving}
             onClick={closeTableRowGroupEditor}
           >
-            取消
+            {ui("取消")}
           </button>
           <button
             className="button primary"
@@ -8982,27 +8981,27 @@ function RequirementTreeOrganizePanel() {
             onClick={() => void saveTableRowGroups()}
           >
             {tableRowGroupSaving
-              ? "正在保存…"
-              : `保存 ${tableRowGroupDraft.length || 0} 个行组`}
+              ? ui("正在保存…")
+              : ui("保存 {0} 个行组", [tableRowGroupDraft.length || 0])}
           </button>
         </footer>
       </Dialog>
 
       <Dialog
         open={parsingRiskDialogOpen}
-        title="知晓解析风险并继续"
+        title={ui("知晓解析风险并继续")}
         onClose={() => setParsingRiskDialogOpen(false)}
         className="confirm-action-dialog parsing-risk-dialog"
       >
         <header>
           <div>
-            <p className="section-label">解析诊断</p>
-            <h2>带已知风险进入结构整理</h2>
+            <p className="section-label">{ui("解析诊断")}</p>
+            <h2>{ui("带已知风险进入结构整理")}</h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭风险知晓确认"
+            aria-label={ui("关闭风险知晓确认")}
             onClick={() => setParsingRiskDialogOpen(false)}
           >
             <Icon name="close" />
@@ -9010,26 +9009,26 @@ function RequirementTreeOrganizePanel() {
         </header>
         <div className="parsing-risk-dialog-copy">
           <p>
-            当前解析结果标记了
+            {ui("当前解析结果标记了")}
             <strong>
               {" "}
-              {parsingDiagnostics.severeWarningCount} 项非阻断严重风险
+              {parsingDiagnostics.severeWarningCount}{ui(" 项非阻断严重风险")}
             </strong>
-            ，涉及
-            <strong> {parsingDiagnostics.riskPages.length} 页</strong>
+            {ui("，涉及")}
+            <strong> {parsingDiagnostics.riskPages.length}{ui(" 页")}</strong>
             {parsingDiagnostics.unassignedRiskCount > 0
-              ? `，另有 ${parsingDiagnostics.unassignedRiskCount} 项没有可靠页码`
+              ? ui("，另有 {0} 项没有可靠页码", [parsingDiagnostics.unassignedRiskCount])
               : ""}
-            。你可以带风险继续，并在后续发现问题时回到这里定位解析层。
+            {ui("。你可以带风险继续，并在后续发现问题时回到这里定位解析层。")}
           </p>
           <dl>
             <div>
-              <dt>影响</dt>
-              <dd>只记录你已知晓风险，不修改原文、解析内容或结构规则。</dd>
+              <dt>{ui("影响")}</dt>
+              <dd>{ui("只记录你已知晓风险，不修改原文、解析内容或结构规则。")}</dd>
             </div>
             <div>
-              <dt>有效范围</dt>
-              <dd>本次确认只适用于当前文件和解析结果；重新解析后需要再次确认。</dd>
+              <dt>{ui("有效范围")}</dt>
+              <dd>{ui("本次确认只适用于当前文件和解析结果；重新解析后需要再次确认。")}</dd>
             </div>
           </dl>
         </div>
@@ -9039,7 +9038,7 @@ function RequirementTreeOrganizePanel() {
             type="button"
             onClick={() => setParsingRiskDialogOpen(false)}
           >
-            返回核对
+            {ui("返回核对")}
           </button>
           <button
             className="button primary"
@@ -9047,39 +9046,39 @@ function RequirementTreeOrganizePanel() {
             disabled={Boolean(busyAction)}
             onClick={() => void acknowledgeParsingRisksAndContinue()}
           >
-            已知晓 {parsingDiagnostics.severeWarningCount} 项风险，继续
+            {ui("已知晓 ")}{parsingDiagnostics.severeWarningCount}{ui(" 项风险，继续")}
           </button>
         </footer>
       </Dialog>
 
       <Dialog
         open={parsingRerunDialogOpen}
-        title="重新解析整个文档"
+        title={ui("重新解析整个文档")}
         onClose={() => setParsingRerunDialogOpen(false)}
         className="reorganize-tree-dialog parsing-rerun-dialog"
       >
         <header className="modal-header">
           <div>
-            <p className="section-label">解析诊断</p>
-            <h2>生成新的全文解析结果</h2>
+            <p className="section-label">{ui("解析诊断")}</p>
+            <h2>{ui("生成新的全文解析结果")}</h2>
             <p>
               {visualRepairAvailable
-                ? `服务端已从正式回执确定 ${visualRepairFailedPages.length} 个失败页；重试只为这些页面发起文字 OCR 请求，并复用其余成功页重建整份结果。table_parsing 仍单独受每页 8 次、整文 64 次上限。历史确认清单和导出仍会保留。`
-                : "系统目前只支持整份文档重新解析，不能安全替换单页。新结果完成后会替换当前解析结果；历史确认清单和导出仍会保留。"}
+                ? ui("服务端已从正式回执确定 {0} 个失败页；重试只为这些页面发起文字 OCR 请求，并复用其余成功页重建整份结果。table_parsing 仍单独受每页 8 次、整文 64 次上限。历史确认清单和导出仍会保留。", [visualRepairFailedPages.length])
+                : ui("系统目前只支持整份文档重新解析，不能安全替换单页。新结果完成后会替换当前解析结果；历史确认清单和导出仍会保留。")}
             </p>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭重新解析"
+            aria-label={ui("关闭重新解析")}
             onClick={() => setParsingRerunDialogOpen(false)}
           >
             <Icon name="close" />
           </button>
         </header>
         {connectionMismatchRetryBlocked && (
-          <InlineNotice title="后台执行器正在同步" tone="warning">
-            当前连接配置尚未被兼容解析槽位确认。系统会自动同步；状态恢复前不能重复提交全文解析。
+          <InlineNotice title={ui("后台执行器正在同步")} tone="warning">
+            {ui("当前连接配置尚未被兼容解析槽位确认。系统会自动同步；状态恢复前不能重复提交全文解析。")}
           </InlineNotice>
         )}
         <div className="reorganize-tree-options">
@@ -9087,8 +9086,8 @@ function RequirementTreeOrganizePanel() {
             <div className="reorganize-tree-option-copy">
               <Icon name="refresh" />
               <div>
-                <h3>本地规则解析</h3>
-                <p>从当前原件重新生成全文解析结果。</p>
+                <h3>{ui("本地规则解析")}</h3>
+                <p>{ui("从当前原件重新生成全文解析结果。")}</p>
               </div>
             </div>
             <button
@@ -9097,7 +9096,7 @@ function RequirementTreeOrganizePanel() {
               disabled={!localRulesReady || Boolean(busyAction) || connectionMismatchRetryBlocked}
               onClick={() => void regenerateWithLocalRules()}
             >
-              使用本地规则重新解析
+              {ui("使用本地规则重新解析")}
             </button>
           </section>
           <section>
@@ -9106,13 +9105,13 @@ function RequirementTreeOrganizePanel() {
               <div>
                 <h3>
                   {visualRepairAvailable
-                    ? `只重试 Qwen OCR 结构恢复降级的 ${visualRepairFailedPages.length} 页`
-                    : `使用${visualRestorationMethodLabel}`}
+                    ? ui("只重试 Qwen OCR 结构恢复降级的 {0} 页", [visualRepairFailedPages.length])
+                    : ui("使用{0}", [visualRestorationMethodLabel])}
                 </h3>
                 <p>
                   {visualRepairAvailable
-                    ? `已就绪的 ${visualReceiptSummary?.readyPageCount || 0} 页从精确缓存复用；客户端不提交页码，降级范围由服务端正式回执决定。`
-                    : `仅使用项目已授权、与当前来源精确绑定的${visualRestorationMethodLabel}；不会伪装成局部页替换。`}
+                    ? ui("已就绪的 {0} 页从精确缓存复用；客户端不提交页码，降级范围由服务端正式回执决定。", [visualReceiptSummary?.readyPageCount || 0])
+                    : ui("仅使用项目已授权、与当前来源精确绑定的{0}；不会伪装成局部页替换。", [visualRestorationMethodLabel])}
                 </p>
               </div>
             </div>
@@ -9133,11 +9132,11 @@ function RequirementTreeOrganizePanel() {
               }
             >
               {visualRepairAvailable
-                ? `只重试降级的 ${visualRepairFailedPages.length} 页`
-                : `使用${visualRestorationMethodLabel}解析整个文档`}
+                ? ui("只重试降级的 {0} 页", [visualRepairFailedPages.length])
+                : ui("使用{0}解析整个文档", [visualRestorationMethodLabel])}
             </button>
             {!visualRepairAvailable && !visualRestorationOverride && (
-              <small>当前来源没有可用且已授权的更高视觉能力。</small>
+              <small>{ui("当前来源没有可用且已授权的更高视觉能力。")}</small>
             )}
           </section>
         </div>
@@ -9147,27 +9146,27 @@ function RequirementTreeOrganizePanel() {
             type="button"
             onClick={() => setParsingRerunDialogOpen(false)}
           >
-            取消
+            {ui("取消")}
           </button>
         </footer>
       </Dialog>
 
       <Dialog
         open={classificationBatchOpen && !structureArtifactReadOnly}
-        title="批量分类"
+        title={ui("批量分类")}
         onClose={() => setClassificationBatchOpen(false)}
         className="confirm-action-dialog entry-classification-batch-dialog"
       >
         <header>
           <div>
-            <p className="section-label">清单整理</p>
-            <h2>批量分类</h2>
-            <p>只修改所选清单内容；标题仅用于显示，不会被分类。</p>
+            <p className="section-label">{ui("清单整理")}</p>
+            <h2>{ui("批量分类")}</h2>
+            <p>{ui("只修改所选清单内容；标题仅用于显示，不会被分类。")}</p>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭批量分类"
+            aria-label={ui("关闭批量分类")}
             onClick={() => setClassificationBatchOpen(false)}
           >
             <Icon name="close" />
@@ -9180,21 +9179,21 @@ function RequirementTreeOrganizePanel() {
             role="alert"
             tabIndex={-1}
           >
-            <InlineNotice title="批量分类未完成" tone="warning">
+            <InlineNotice title={ui("批量分类未完成")} tone="warning">
               {classificationMutationError}
               <button
                 type="button"
                 className="text-button"
                 onClick={reloadEntryClassifications}
               >
-                重新读取分类
+                {ui("重新读取分类")}
               </button>
             </InlineNotice>
           </div>
         )}
         <div className="entry-classification-batch-body">
           <fieldset>
-            <legend>应用范围</legend>
+            <legend>{ui("应用范围")}</legend>
             {(
               [
                 ["BRANCH", "当前分支"],
@@ -9211,7 +9210,7 @@ function RequirementTreeOrganizePanel() {
                   onChange={() => setClassificationBatchScope(scope)}
                 />
                 <span>{label}</span>
-                <strong>{classificationBatchScopeCounts[scope]} 项</strong>
+                <strong>{classificationBatchScopeCounts[scope]}{ui(" 项")}</strong>
               </label>
             ))}
           </fieldset>
@@ -9220,7 +9219,7 @@ function RequirementTreeOrganizePanel() {
               <button
                 key={option.value}
                 type="button"
-                aria-label={`批量设为${option.label}`}
+                aria-label={ui("批量设为{0}", [option.label])}
                 aria-pressed={classificationBatchType === option.value}
                 disabled={structureArtifactReadOnly}
                 onClick={() => setClassificationBatchType(option.value)}
@@ -9237,7 +9236,7 @@ function RequirementTreeOrganizePanel() {
             type="button"
             onClick={() => setClassificationBatchOpen(false)}
           >
-            取消
+            {ui("取消")}
           </button>
           <button
             className="button primary"
@@ -9250,14 +9249,14 @@ function RequirementTreeOrganizePanel() {
             }
             onClick={() => void applyClassificationBatch()}
           >
-            应用到 {classificationBatchWorkflowIds.length} 项
+            {ui("应用到 ")}{classificationBatchWorkflowIds.length}{ui(" 项")}
           </button>
         </footer>
       </Dialog>
 
       <Dialog
         open={publicationDialogOpen && !structureArtifactReadOnly}
-        title="生成确认清单"
+        title={ui("生成确认清单")}
         onClose={() => {
           if (!semanticPublicationMutation) {
             setPublicationDialogOpen(false);
@@ -9267,13 +9266,13 @@ function RequirementTreeOrganizePanel() {
       >
         <header>
           <div>
-            <p className="section-label">清单整理</p>
-            <h2>接受分类并生成确认清单</h2>
+            <p className="section-label">{ui("清单整理")}</p>
+            <h2>{ui("接受分类并生成确认清单")}</h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭生成确认清单"
+            aria-label={ui("关闭生成确认清单")}
             disabled={semanticPublicationMutation}
             onClick={() => setPublicationDialogOpen(false)}
           >
@@ -9290,23 +9289,23 @@ function RequirementTreeOrganizePanel() {
             <InlineNotice
               title={
                 sessionId || acceptedNonSemanticPublicationRetry
-                  ? "生成确认清单未完成"
-                  : "接受分类未完成"
+                  ? ui("生成确认清单未完成")
+                  : ui("接受分类未完成")
               }
               tone="warning"
             >
               {localDraftActivationRetry
-                ? "确认清单已生成，但尚未设为当前版本。"
+                ? ui("确认清单已生成，但尚未设为当前版本。")
                 : acceptedNonSemanticPublicationRetry
-                  ? "确认清单尚未生成；当前分类结果仍保持已接受。"
+                  ? ui("确认清单尚未生成；当前分类结果仍保持已接受。")
                 : classificationMutationError}
               {localDraftActivationRetry ? (
                 <p>
-                  当前分类结果和已生成的确认清单均已保留。重试只会再次设为当前版本，不会重复生成确认清单。
+                  {ui("当前分类结果和已生成的确认清单均已保留。重试只会再次设为当前版本，不会重复生成确认清单。")}
                 </p>
               ) : acceptedNonSemanticPublicationRetry ? (
                 <p>
-                  当前分类结果已接受，可直接重试生成确认清单，无需重新分类。
+                  {ui("当前分类结果已接受，可直接重试生成确认清单，无需重新分类。")}
                 </p>
               ) : null}
               <button
@@ -9314,7 +9313,7 @@ function RequirementTreeOrganizePanel() {
                 className="text-button"
                 onClick={reloadEntryClassifications}
               >
-                重新读取分类
+                {ui("重新读取分类")}
               </button>
             </InlineNotice>
           </div>
@@ -9331,20 +9330,17 @@ function RequirementTreeOrganizePanel() {
                 {semanticPublicationScopeDescription}
               </InlineNotice>
               <p>
-                技术需求默认进入分析；非技术内容默认保留；信息参考作为参考保留。
-                原标题和全部正文仍完整保留。
+                {ui("技术需求默认进入分析；非技术内容默认保留；信息参考作为参考保留。 原标题和全部正文仍完整保留。")}
               </p>
             </>
           ) : (
             <>
-              <InlineNotice tone="info" title="本次只冻结当前已整理结果">
-                当前 {entryClassification?.counts.total || 0}{" "}
-                条内容已经完成三类整理。
-                接受后才会生成待确认版本；本动作不调用原子化模型，也不会启动需求分析。
+              <InlineNotice tone="info" title={ui("本次只冻结当前已整理结果")}>
+                {ui("当前 ")}{entryClassification?.counts.total || 0}{" "}
+                {ui("条内容已经完成三类整理。 接受后才会生成待确认版本；本动作不调用原子化模型，也不会启动需求分析。")}
               </InlineNotice>
               <p>
-                原标题和全部正文仍完整保留。本次只随版本保存三类结果，不改变当前分析资格；
-                后续阶段再据此决定哪些内容需要分析。
+                {ui("原标题和全部正文仍完整保留。本次只随版本保存三类结果，不改变当前分析资格； 后续阶段再据此决定哪些内容需要分析。")}
               </p>
             </>
           )}
@@ -9356,7 +9352,7 @@ function RequirementTreeOrganizePanel() {
             disabled={semanticPublicationMutation}
             onClick={() => setPublicationDialogOpen(false)}
           >
-            返回检查
+            {ui("返回检查")}
           </button>
           <button
             className="button primary"
@@ -9374,31 +9370,31 @@ function RequirementTreeOrganizePanel() {
           >
             {entryClassification?.snapshot.status === "ACCEPTED"
               ? localDraftActivationRetry
-                ? "重试设为当前版本"
+                ? ui("重试设为当前版本")
                 : acceptedNonSemanticPublicationRetry
-                ? "按已接受结果重试生成"
-                : "继续生成确认清单"
-              : "接受分类并生成清单"}
+                ? ui("按已接受结果重试生成")
+                : ui("继续生成确认清单")
+              : ui("接受分类并生成清单")}
           </button>
         </footer>
       </Dialog>
 
       <Dialog
         open={reorganizeDialogOpen}
-        title="重新整理结构"
+        title={ui("重新整理结构")}
         onClose={() => setReorganizeDialogOpen(false)}
         className="reorganize-tree-dialog"
       >
         <header className="modal-header">
           <div>
-            <p className="section-label">整理结构</p>
-            <h2>重新整理结构</h2>
-            <p>刷新显示、本地重新生成和结构修正是三种不同操作。</p>
+            <p className="section-label">{ui("整理结构")}</p>
+            <h2>{ui("重新整理结构")}</h2>
+            <p>{ui("刷新显示、本地重新生成和结构修正是三种不同操作。")}</p>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭重新整理"
+            aria-label={ui("关闭重新整理")}
             onClick={() => setReorganizeDialogOpen(false)}
           >
             <Icon name="close" />
@@ -9410,10 +9406,9 @@ function RequirementTreeOrganizePanel() {
             <div className="reorganize-tree-option-copy">
               <Icon name="refresh" />
               <div>
-                <h3>本地规则重新生成</h3>
+                <h3>{ui("本地规则重新生成")}</h3>
                 <p>
-                  重新读取当前文件并生成原文事实、结构和本地规则参考，不调用语义
-                  LLM；既有需求版本和导出不会删除。
+                  {ui("重新读取当前文件并生成原文事实、结构和本地规则参考，不调用语义 LLM；既有需求版本和导出不会删除。")}
                 </p>
               </div>
             </div>
@@ -9424,10 +9419,10 @@ function RequirementTreeOrganizePanel() {
               onClick={() => void regenerateWithLocalRules()}
             >
               <Icon name="play" />
-              开始重新生成
+              {ui("开始重新生成")}
             </button>
             {!localRulesReady && (
-              <small>本地 PDF 解析能力尚未就绪，暂不能启动。</small>
+              <small>{ui("本地 PDF 解析能力尚未就绪，暂不能启动。")}</small>
             )}
           </section>
 
@@ -9435,9 +9430,9 @@ function RequirementTreeOrganizePanel() {
             <div className="reorganize-tree-option-copy">
               <Icon name="wrench" />
               <div>
-                <h3>手动调整当前结构</h3>
+                <h3>{ui("手动调整当前结构")}</h3>
                 <p>
-                  对当前节点执行重挂、排序、续接合并或边界拆分；每次修改都会形成可撤销的新版本。
+                  {ui("对当前节点执行重挂、排序、续接合并或边界拆分；每次修改都会形成可撤销的新版本。")}
                 </p>
               </div>
             </div>
@@ -9450,10 +9445,10 @@ function RequirementTreeOrganizePanel() {
                 setStructureDrawerOpen(true);
               }}
             >
-              调整当前节点
+              {ui("调整当前节点")}
             </button>
             {!selectedStructureNode && (
-              <small>先在左侧选择一个结构节点。</small>
+              <small>{ui("先在左侧选择一个结构节点。")}</small>
             )}
           </section>
 
@@ -9461,9 +9456,9 @@ function RequirementTreeOrganizePanel() {
             <div className="reorganize-tree-option-copy">
               <Icon name="spark" />
               <div>
-                <h3>AI 优化当前结构</h3>
+                <h3>{ui("AI 优化当前结构")}</h3>
                 <p>
-                  可选能力。仅在项目已选择并连接可用模型时运行，不影响本地整理和人工修正。
+                  {ui("可选能力。仅在项目已选择并连接可用模型时运行，不影响本地整理和人工修正。")}
                 </p>
               </div>
             </div>
@@ -9473,10 +9468,10 @@ function RequirementTreeOrganizePanel() {
               disabled={!canOptimizeStructure || Boolean(busyAction)}
               onClick={() => void optimizeStructure()}
             >
-              启动 AI 优化
+              {ui("启动 AI 优化")}
             </button>
             {!structureAiReady && (
-              <small>当前项目未启用可用的结构优化模型。</small>
+              <small>{ui("当前项目未启用可用的结构优化模型。")}</small>
             )}
           </section>
         </div>
@@ -9487,7 +9482,7 @@ function RequirementTreeOrganizePanel() {
             type="button"
             onClick={() => setReorganizeDialogOpen(false)}
           >
-            取消
+            {ui("取消")}
           </button>
         </footer>
       </Dialog>
@@ -9499,48 +9494,47 @@ function RequirementTreeOrganizePanel() {
           <button
             className="structure-drawer-backdrop"
             type="button"
-            aria-label="关闭结构修正"
+            aria-label={ui("关闭结构修正")}
             onClick={() => setStructureDrawerOpen(false)}
           />
           <aside
             className="structure-correction-drawer"
             role="dialog"
             aria-modal="true"
-            aria-label="结构修正"
+            aria-label={ui("结构修正")}
           >
             <header>
               <div>
-                <span>高级操作</span>
-                <h2>修正结构</h2>
+                <span>{ui("高级操作")}</span>
+                <h2>{ui("修正结构")}</h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
-                aria-label="关闭"
+                aria-label={ui("关闭")}
                 onClick={() => setStructureDrawerOpen(false)}
               >
                 <Icon name="close" />
               </button>
             </header>
             <p>
-              所有结构修正只创建新的结构版本，不修改原文事实。
-              系统会先核对修改对象，避免把调整应用到过期内容。
+              {ui("所有结构修正只创建新的结构版本，不修改原文事实。 系统会先核对修改对象，避免把调整应用到过期内容。")}
             </p>
             <dl>
               <div>
-                <dt>当前节点</dt>
-                <dd>{selectedNode?.label || "未选择"}</dd>
+                <dt>{ui("当前节点")}</dt>
+                <dd>{selectedNode?.label || ui("未选择")}</dd>
               </div>
               {selectedStructureIds.length > 1 && (
                 <div>
-                  <dt>结构范围</dt>
-                  <dd>{selectedStructureIds.length} 个连续内容节点</dd>
+                  <dt>{ui("结构范围")}</dt>
+                  <dd>{selectedStructureIds.length}{ui(" 个连续内容节点")}</dd>
                 </div>
               )}
               <div>
-                <dt>影响范围</dt>
+                <dt>{ui("影响范围")}</dt>
                 <dd>
-                  {selectedNode ? reviewItemCount(selectedNode) : 0} 个候选
+                  {selectedNode ? reviewItemCount(selectedNode) : 0}{ui(" 个候选")}
                 </dd>
               </div>
             </dl>
@@ -9559,7 +9553,7 @@ function RequirementTreeOrganizePanel() {
               onClick={() => void optimizeStructure()}
             >
               <Icon name="spark" />
-              AI 优化当前结构
+              {ui("AI 优化当前结构")}
             </button>
             <button
               className="button secondary full"
@@ -9582,20 +9576,20 @@ function RequirementTreeOrganizePanel() {
               }
             >
               <Icon name="undo" />
-              撤销最新修正
+              {ui("撤销最新修正")}
             </button>
             <section className="manual-structure-tools">
               <header>
                 <div>
-                  <span>人工精确修正</span>
-                  <strong>一次只执行一种结构变更</strong>
+                  <span>{ui("人工精确修正")}</span>
+                  <strong>{ui("一次只执行一种结构变更")}</strong>
                 </div>
-                <small>提交前会校验来源与当前版本</small>
+                <small>{ui("提交前会校验来源与当前版本")}</small>
               </header>
               <div
                 className="structure-action-tabs"
                 role="tablist"
-                aria-label="结构修正类型"
+                aria-label={ui("结构修正类型")}
               >
                 {[
                   ["reparent", "重挂"],
@@ -9612,7 +9606,7 @@ function RequirementTreeOrganizePanel() {
                     }
                     title={
                       selectedStructureIds.length > 1 && value !== "reparent"
-                        ? "连续内容节点只能整体重挂；其他修正需先选择单一结构节点。"
+                        ? ui("连续内容节点只能整体重挂；其他修正需先选择单一结构节点。")
                         : undefined
                     }
                     aria-selected={structureAction === value}
@@ -9631,12 +9625,12 @@ function RequirementTreeOrganizePanel() {
               {structureAction === "reparent" && (
                 <div className="structure-action-form" role="tabpanel">
                   <label htmlFor="structure-parent-search">
-                    <span>新的父级</span>
+                    <span>{ui("新的父级")}</span>
                     <input
                       id="structure-parent-search"
                       type="search"
                       role="combobox"
-                      aria-label="搜索新的父级"
+                      aria-label={ui("搜索新的父级")}
                       aria-autocomplete="list"
                       aria-expanded={structureParentPickerOpen}
                       aria-controls="structure-parent-search-results"
@@ -9653,7 +9647,7 @@ function RequirementTreeOrganizePanel() {
                           : undefined
                       }
                       value={structureParentQuery}
-                      placeholder="搜索章节、条款或完整路径"
+                      placeholder={ui("搜索章节、条款或完整路径")}
                       autoComplete="off"
                       onFocus={() => setStructureParentPickerOpen(true)}
                       onChange={(event) => {
@@ -9670,7 +9664,7 @@ function RequirementTreeOrganizePanel() {
                       id="structure-parent-search-results"
                       className="project-rail-list"
                       role="listbox"
-                      aria-label="可选父级"
+                      aria-label={ui("可选父级")}
                     >
                       {structureParentSearchResult.visible.map(
                         (node, index) => {
@@ -9717,21 +9711,21 @@ function RequirementTreeOrganizePanel() {
                       )}
                       {structureParentSearchResult.visible.length < 1 && (
                         <small role="status">
-                          没有匹配且允许承载子节点的父级。
+                          {ui("没有匹配且允许承载子节点的父级。")}
                         </small>
                       )}
                       {structureParentSearchResult.total >
                         structureParentSearchResult.visible.length && (
                         <small>
-                          仅显示前 {structureParentSearchResult.visible.length}
-                          项；继续输入章节号、标题或祖先路径可缩小范围。
+                          {ui("仅显示前 ")}{structureParentSearchResult.visible.length}
+                          {ui("项；继续输入章节号、标题或祖先路径可缩小范围。")}
                         </small>
                       )}
                     </div>
                   )}
                   {selectedStructureTargetPath && (
                     <small role="status">
-                      已选择：{selectedStructureTargetPath}
+                      {ui("已选择：")}{selectedStructureTargetPath}
                     </small>
                   )}
                   <button
@@ -9745,7 +9739,7 @@ function RequirementTreeOrganizePanel() {
                     }
                     onClick={() => void reparentSelectedStructure()}
                   >
-                    确认重挂
+                    {ui("确认重挂")}
                   </button>
                   {reparentDisabledReason && (
                     <small id="structure-reparent-reason" role="status">
@@ -9757,7 +9751,7 @@ function RequirementTreeOrganizePanel() {
 
               {structureAction === "reorder" && (
                 <div className="structure-action-form" role="tabpanel">
-                  <p>仅调整当前节点在同级条款中的逻辑顺序，不改动原文位置。</p>
+                  <p>{ui("仅调整当前节点在同级条款中的逻辑顺序，不改动原文位置。")}</p>
                   <div className="structure-order-actions">
                     <button
                       className="button secondary"
@@ -9770,7 +9764,7 @@ function RequirementTreeOrganizePanel() {
                       onClick={() => void reorderSelectedStructure(-1)}
                     >
                       <Icon name="chevron" className="icon-rotate-up" />
-                      上移
+                      {ui("上移")}
                     </button>
                     <button
                       className="button secondary"
@@ -9785,7 +9779,7 @@ function RequirementTreeOrganizePanel() {
                       onClick={() => void reorderSelectedStructure(1)}
                     >
                       <Icon name="chevron-down" />
-                      下移
+                      {ui("下移")}
                     </button>
                   </div>
                 </div>
@@ -9794,12 +9788,12 @@ function RequirementTreeOrganizePanel() {
               {structureAction === "merge" && (
                 <div className="structure-action-form" role="tabpanel">
                   <label>
-                    <span>作为续接内容合并</span>
+                    <span>{ui("作为续接内容合并")}</span>
                     <select
                       value={mergeTargetId}
                       onChange={(event) => setMergeTargetId(event.target.value)}
                     >
-                      <option value="">选择同级节点</option>
+                      <option value="">{ui("选择同级节点")}</option>
                       {mergeCandidates.map((node) => (
                         <option key={String(node.id)} value={String(node.id)}>
                           {String(node.label || "未命名节点")}
@@ -9813,7 +9807,7 @@ function RequirementTreeOrganizePanel() {
                     disabled={Boolean(busyAction) || !mergeTargetId}
                     onClick={() => void mergeSelectedStructure()}
                   >
-                    确认续接合并
+                    {ui("确认续接合并")}
                   </button>
                 </div>
               )}
@@ -9823,7 +9817,7 @@ function RequirementTreeOrganizePanel() {
                   {canBoundarySplit ? (
                     <>
                       <label>
-                        <span>拆分位置（字符偏移）</span>
+                        <span>{ui("拆分位置（字符偏移）")}</span>
                         <input
                           type="number"
                           min={boundaryStart + 1}
@@ -9833,8 +9827,7 @@ function RequirementTreeOrganizePanel() {
                         />
                       </label>
                       <small>
-                        可拆范围 {boundaryStart + 1}–{boundaryEnd - 1}；仅作用于
-                        当前唯一、可验证的来源跨度。
+                        {ui("可拆范围 ")}{boundaryStart + 1}–{boundaryEnd - 1}{ui("；仅作用于 当前唯一、可验证的来源跨度。")}
                       </small>
                       <button
                         className="button primary full"
@@ -9846,12 +9839,12 @@ function RequirementTreeOrganizePanel() {
                         }
                         onClick={() => void splitSelectedStructure()}
                       >
-                        确认边界拆分
+                        {ui("确认边界拆分")}
                       </button>
                     </>
                   ) : (
-                    <InlineNotice title="当前节点不能安全拆分" tone="warning">
-                      只有具备单一、完整来源跨度的节点才开放边界拆分，避免猜测原文边界。
+                    <InlineNotice title={ui("当前节点不能安全拆分")} tone="warning">
+                      {ui("只有具备单一、完整来源跨度的节点才开放边界拆分，避免猜测原文边界。")}
                     </InlineNotice>
                   )}
                 </div>
@@ -9865,18 +9858,19 @@ function RequirementTreeOrganizePanel() {
 }
 
 export function RequirementTreePanel() {
+  const ui = useUiCopy();
   const { route, updateRoute, selectedDocument } = useWorkspace();
   if (route.mode === "review") {
     return (
       <section className="requirement-tree-page requirement-tree-review-page">
         <header className="requirement-tree-commandbar">
           <div className="requirement-tree-title">
-            <span>需求提取</span>
-            <strong title={selectedDocument?.file_name || "确认清单"}>
-              {selectedDocument?.file_name || "确认清单"}
+            <span>{ui("需求提取")}</span>
+            <strong title={selectedDocument?.file_name || ui("确认清单")}>
+              {selectedDocument?.file_name || ui("确认清单")}
             </strong>
           </div>
-          {route.reviewCase ? <span className="status-badge">原文清单 · 候选核对</span> : <RequirementTreeStageRail
+          {route.reviewCase ? <span className="status-badge">{ui("原文清单 · 候选核对")}</span> : <RequirementTreeStageRail
             value="review"
             reviewAvailable
             onChange={(checkpoint) =>

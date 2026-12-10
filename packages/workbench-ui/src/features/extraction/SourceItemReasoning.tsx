@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SourceRequirementKindV1, SourceNumberFieldsV1 } from "../../shared/api/contracts";
 import { request } from "../../shared/api/client";
@@ -179,28 +180,30 @@ export function useSourceItemReasoning(projectId: string, documentId: string, ba
 export type SourceItemReasoningController = ReturnType<typeof useSourceItemReasoning>;
 
 export function SourceItemDeliveryActions({ workflow, compact = false, exportOnly = false }: { workflow: SourceItemReasoningController; compact?: boolean; exportOnly?: boolean }) {
+  const ui = useUiCopy();
   return <div className="source-item-delivery-actions">
-    {!exportOnly && (compact ? <details className="source-review-more-actions"><summary>分析操作</summary><div>
-      <p>使用已提供的资料分析；缺少证据的内容保持待补充。</p>
-      <button className="button secondary compact" disabled={!workflow.state || workflow.busy} onClick={() => void workflow.run("analysis")}>分析全部需求</button>
+    {!exportOnly && (compact ? <details className="source-review-more-actions"><summary>{ui("分析操作")}</summary><div>
+      <p>{ui("使用已提供的资料分析；缺少证据的内容保持待补充。")}</p>
+      <button className="button secondary compact" disabled={!workflow.state || workflow.busy} onClick={() => void workflow.run("analysis")}>{ui("分析全部需求")}</button>
     </div></details> : <button className="button secondary compact" disabled={!workflow.state || workflow.busy}
-      onClick={() => void workflow.run("analysis")}>分析全部需求</button>)}
+      onClick={() => void workflow.run("analysis")}>{ui("分析全部需求")}</button>)}
     <button className="button secondary compact" disabled={!workflow.state || workflow.pending === "export"}
       onClick={() => void workflow.exportMatrix()}><Icon name="download" size={14} />
-      {workflow.pending === "export" ? "正在导出…" : "导出 Matrix 草稿"}</button>
+      {workflow.pending === "export" ? ui("正在导出…") : ui("导出 Matrix 草稿")}</button>
   </div>;
 }
 
 export function SourceItemReasoningStatus({ workflow, showSummary = true }: { workflow: SourceItemReasoningController; showSummary?: boolean }) {
+  const ui = useUiCopy();
   const { state, job } = workflow;
   const host = useWorkbenchHost();
   return <div className="source-item-reasoning-status">
-    {state && showSummary && <span>全局：{state.analysis_unit_count} 个分析单元 · 已分析 {state.assessed_unit_count}
-      {state.unassessed_unit_count !== undefined ? <> · 待分析 {state.unassessed_unit_count} · 待内部证据 {state.awaiting_evidence_unit_count || 0} · 待澄清 {state.clarification_unit_count || 0}</> : <> · 未关闭 {state.pending_unit_count}</>}</span>}
-    {job && ["PENDING", "RUNNING"].includes(job.status) && <span role="status">{job.progress?.message || job.message || "Agent 正在处理，已有结果可继续查看。"}</span>}
-    {host.nativeEvidence === true && state?.openkb_preparation && <span role="status">登记原件待证据草稿 · 语义比较未执行（{state.openkb_preparation.semantic_validation}） · 实时检索未运行（{state.openkb_preparation.live_openkb}） · 人工接受未声明（{state.openkb_preparation.human_acceptance}）</span>}
+    {state && showSummary && <span>{ui("全局：")}{state.analysis_unit_count}{ui(" 个分析单元 · 已分析 ")}{state.assessed_unit_count}
+      {state.unassessed_unit_count !== undefined ? <>{ui(" · 待分析 ")}{state.unassessed_unit_count}{ui(" · 待内部证据 ")}{state.awaiting_evidence_unit_count || 0}{ui(" · 待澄清 ")}{state.clarification_unit_count || 0}</> : <>{ui(" · 未关闭 ")}{state.pending_unit_count}</>}</span>}
+    {job && ["PENDING", "RUNNING"].includes(job.status) && <span role="status">{job.progress?.message || job.message || ui("Agent 正在处理，已有结果可继续查看。")}</span>}
+    {host.nativeEvidence === true && state?.openkb_preparation && <span role="status">{ui("登记原件待证据草稿 · 语义比较未执行（")}{state.openkb_preparation.semantic_validation}{ui("） · 实时检索未运行（")}{state.openkb_preparation.live_openkb}{ui("） · 人工接受未声明（")}{state.openkb_preparation.human_acceptance}）</span>}
     {state?.notices.map(notice => <span key={notice}>{notice}</span>)}
-    {workflow.error && <span role="alert">{workflow.error} <button type="button" className="button ghost compact" onClick={workflow.refresh}>刷新状态</button></span>}
+    {workflow.error && <span role="alert">{workflow.error} <button type="button" className="button ghost compact" onClick={workflow.refresh}>{ui("刷新状态")}</button></span>}
   </div>;
 }
 
@@ -216,20 +219,22 @@ function originalReceipt(receipt: InputReceipt): InputReceipt {
 }
 
 function CarryNotes({ notes }: { notes: CarryNote[] }) {
+  const ui = useUiCopy();
   if (!notes.length) return null;
-  return <aside aria-label="版本继承与待重评">{notes.map((note, index) => <div key={`${note.text}:${index}`}>
+  return <aside aria-label={ui("版本继承与待重评")}>{notes.map((note, index) => <div key={`${note.text}:${index}`}>
     <p>{note.text}</p>
-    {note.origin && <details><summary>查看来源基线</summary><p>{note.origin}</p></details>}
+    {note.origin && <details><summary>{ui("查看来源基线")}</summary><p>{note.origin}</p></details>}
   </div>)}</aside>;
 }
 
 export function SourceDispositionNote({ state, sourceItemId }: { state: SourceItemDeliveryState | null; sourceItemId: string }) {
+  const ui = useUiCopy();
   const disposition = state?.decomposition?.dispositions?.[sourceItemId];
   const scope = state?.decomposition?.review_scope;
   if (!disposition && !scope) return null;
-  return <details className="source-disposition-note"><summary>拆分处置记录</summary>
-    <p>{disposition ? `${disposition.baseline_sha256 && disposition.baseline_sha256 !== state?.baseline_sha256 ? "前版记录，需核对 · " : ""}${{KEEP:"保留整体",UNDO:"撤销派生",SPLIT:"形成派生"}[disposition.action]}：${disposition.reason || "尚未提供理由"}` : "本版未记录此条款的处置理由。"}</p>
-    {scope && <p>本轮已处置 {scope.decided_count} / {scope.authorized_count} 个授权父项 · 待处理 {scope.remaining_count}{scope.complete ? " · 授权范围已完成处置" : " · 授权范围尚未完成"}</p>}
+  return <details className="source-disposition-note"><summary>{ui("拆分处置记录")}</summary>
+    <p>{disposition ? `${disposition.baseline_sha256 && disposition.baseline_sha256 !== state?.baseline_sha256 ? "前版记录，需核对 · " : ""}${{KEEP:"保留整体",UNDO:"撤销派生",SPLIT:"形成派生"}[disposition.action]}：${disposition.reason || "尚未提供理由"}` : ui("本版未记录此条款的处置理由。")}</p>
+    {scope && <p>{ui("本轮已处置 ")}{scope.decided_count} / {scope.authorized_count}{ui(" 个授权父项 · 待处理 ")}{scope.remaining_count}{scope.complete ? ui(" · 授权范围已完成处置") : ui(" · 授权范围尚未完成")}</p>}
   </details>;
 }
 
@@ -239,6 +244,7 @@ export function SourceItemReasoningDetail({ workflow, sourceItemId, requirementI
   readOnly?: boolean; engineerReadOnly?: boolean; reviewMode?: boolean; showUnitPicker?: boolean; showUnitText?: boolean; matchingUnitIds?: string[]; selectedUnitId?: string; onSelectUnit?: (unitId: string) => void;
   purpose?: "review" | "analysis";
 }) {
+  const ui = useUiCopy();
   const state = workflow.state;
   const [selectedUnit, setSelectedUnit] = useState("");
   const host = useWorkbenchHost();
@@ -265,17 +271,17 @@ export function SourceItemReasoningDetail({ workflow, sourceItemId, requirementI
   const queueUnits = !reviewMode && matchingUnitIds?.length ? units.filter(unit => matchingUnitIds.includes(unit.unitId)) : units;
   const selection = selectedUnitId ?? selectedUnit;
   const activeUnit = queueUnits.some(unit => unit.unitId === selection) ? selection : queueUnits[0]?.unitId;
-  return <section className={`source-item-reasoning-detail${reviewMode ? "" : " is-response-analysis"}`} aria-label={reviewMode ? "本条拆分结果" : "分析单元与响应建议"}>
-    <header><strong>{reviewMode ? children.length ? `已有派生 · ${children.length} 项` : "本条拆分" : "分析单元与响应建议"}</strong><div className="source-item-delivery-actions">
+  return <section className={`source-item-reasoning-detail${reviewMode ? "" : " is-response-analysis"}`} aria-label={reviewMode ? ui("本条拆分结果") : ui("分析单元与响应建议")}>
+    <header><strong>{reviewMode ? children.length ? ui("已有派生 · {0} 项", [children.length]) : ui("本条拆分") : ui("分析单元与响应建议")}</strong><div className="source-item-delivery-actions">
       {purpose !== "analysis" && <button className="button secondary compact" disabled={readOnly || !state || workflow.busy}
-        onClick={() => void workflow.run("decomposition", sourceItemId)}>{!showUnitPicker && children.length ? "检查父条款拆分" : "检查本条拆分"}</button>}
+        onClick={() => void workflow.run("decomposition", sourceItemId)}>{!showUnitPicker && children.length ? ui("检查父条款拆分") : ui("检查本条拆分")}</button>}
       {purpose !== "review" && <button className="button secondary compact" disabled={readOnly || !state || workflow.busy}
-        onClick={() => void workflow.run("analysis", sourceItemId)}>{!showUnitPicker && children.length ? "分析父条款派生项" : "分析本条"}</button>}
+        onClick={() => void workflow.run("analysis", sourceItemId)}>{!showUnitPicker && children.length ? ui("分析父条款派生项") : ui("分析本条")}</button>}
     </div></header>
     <CarryNotes notes={parentNotes} />
     <SourceDispositionNote state={state} sourceItemId={sourceItemId} />
-    {children.length > 0 ? showUnitPicker && <p className="muted">保留完整父项与共同条件；以下是已形成的拆分结果。</p> : reviewMode && !splitStale ? <p className="muted">当前保留为一个完整原文条目，未另行派生。</p> : null}
-    {!reviewMode && showUnitPicker && units.length > 1 && <><p className="muted">本条 {units.length} 个分析单元 · 当前队列匹配 {queueUnits.length} 个</p><div className="analysis-unit-tabs" role="group" aria-label="选择分析单元">{queueUnits.map(unit => <button type="button" key={unit.unitId} aria-pressed={unit.unitId === activeUnit} onClick={() => { setSelectedUnit(unit.unitId); onSelectUnit?.(unit.unitId); }}>{unit.requirement_display_id}</button>)}</div></>}
+    {children.length > 0 ? showUnitPicker && <p className="muted">{ui("保留完整父项与共同条件；以下是已形成的拆分结果。")}</p> : reviewMode && !splitStale ? <p className="muted">{ui("当前保留为一个完整原文条目，未另行派生。")}</p> : null}
+    {!reviewMode && showUnitPicker && units.length > 1 && <><p className="muted">{ui("本条 ")}{units.length}{ui(" 个分析单元 · 当前队列匹配 ")}{queueUnits.length}{ui(" 个")}</p><div className="analysis-unit-tabs" role="group" aria-label={ui("选择分析单元")}>{queueUnits.map(unit => <button type="button" key={unit.unitId} aria-pressed={unit.unitId === activeUnit} onClick={() => { setSelectedUnit(unit.unitId); onSelectUnit?.(unit.unitId); }}>{unit.requirement_display_id}</button>)}</div></>}
     {units.filter(unit => reviewMode && showUnitPicker || unit.unitId === activeUnit).map(unit => {
       const decision = state?.assessments?.records[unit.unitId];
       const engineer = state?.engineer_responses?.records[unit.unitId];
@@ -288,21 +294,21 @@ export function SourceItemReasoningDetail({ workflow, sourceItemId, requirementI
       }
       return <article key={unit.unitId}>
         <strong>{unit.requirement_display_id}{engineer?.state === "CURRENT" && engineer.decision
-          ? ` · 工程师工作意见：${ENGINEER_DECISION_LABELS[engineer.decision]}`
-          : decision ? ` · ${decisionLabel(decision.decision)}` : state?.analysis_policy?.status === "SKIPPED" ? " · 符合性分析未执行" : reviewMode ? "" : " · 待分析"}</strong>
+          ? ui(" · 工程师工作意见：{0}", [ENGINEER_DECISION_LABELS[engineer.decision]])
+          : decision ? ` · ${decisionLabel(decision.decision)}` : state?.analysis_policy?.status === "SKIPPED" ? ui(" · 符合性分析未执行") : reviewMode ? "" : ui(" · 待分析")}</strong>
         <CarryNotes notes={notes} />
         {showUnitText && unit.text && <p>{unit.text}</p>}
-        {unit.source_excerpts?.length ? <details><summary>派生依据</summary>{unit.source_excerpts.map((part, index) =>
+        {unit.source_excerpts?.length ? <details><summary>{ui("派生依据")}</summary>{unit.source_excerpts.map((part, index) =>
           <p key={index}>{part.text}{part.page ? <button type="button" onClick={() => onPageChange(part.page!)}>P{part.page}</button> : null}</p>)}</details> : null}
         {!reviewMode && purpose !== "review" && <EngineerOpinion unitId={unit.unitId} view={state?.engineer_responses} onSave={workflow.saveEngineerResponse} onLoad={workflow.loadEngineerResponses} readOnly={engineerReadOnly}
           defaultExpanded draftScope={workflow.scopeKey} suggestion={decision} />}
-        {!reviewMode && purpose !== "review" && host.nativeEvidence === true && !host.readOnly && !readOnly && workflow.sourceEvidenceScope?.projectId && <button type="button" className="button secondary compact native-evidence-review-trigger" disabled={!state || workflow.busy} onClick={() => setEvidenceUnit({ id: unit.unitId, label: unit.requirement_display_id })}>核对证据并准备评审草稿</button>}
-        {decision && <div className="analysis-suggestion"><strong>{engineer?.state === "CURRENT" ? "AI分析建议（保留）" : "Agent 分析建议"}</strong><details className="analysis-rationale" open={reviewMode}><summary>判断依据</summary><p>{decision.reason}</p></details>{decision.clarification_question && <p><strong>待补充：</strong>{decision.clarification_question}</p>}
+        {!reviewMode && purpose !== "review" && host.nativeEvidence === true && !host.readOnly && !readOnly && workflow.sourceEvidenceScope?.projectId && <button type="button" className="button secondary compact native-evidence-review-trigger" disabled={!state || workflow.busy} onClick={() => setEvidenceUnit({ id: unit.unitId, label: unit.requirement_display_id })}>{ui("核对证据并准备评审草稿")}</button>}
+        {decision && <div className="analysis-suggestion"><strong>{engineer?.state === "CURRENT" ? ui("AI分析建议（保留）") : ui("Agent 分析建议")}</strong><details className="analysis-rationale" open={reviewMode}><summary>{ui("判断依据")}</summary><p>{decision.reason}</p></details>{decision.clarification_question && <p><strong>{ui("待补充：")}</strong>{decision.clarification_question}</p>}
           {decision.evidence.map((citation, index) => {
             const fact = state?.assessments?.evidence_catalog[citation.fact_id];
             const sourceUrl = fact && workflow.knowledgeFileUrl?.(fact.document_id, fact.source_sha256);
             return <blockquote key={`${citation.fact_id}:${index}`}><p>{citation.quote}</p><cite>
-              {sourceUrl ? <a href={`${sourceUrl}${fact?.source_ref?.location?.page_number ? `#page=${fact.source_ref.location.page_number}` : ""}`} target="_blank" rel="noreferrer">{fact?.document_name || "打开引用原件"}{fact?.source_ref?.location?.page_number ? ` · P${fact.source_ref.location.page_number}` : ""}</a> : <>{fact?.document_name || fact?.document_id || "内部资料"}{fact?.source_ref?.location?.page_number ? ` · P${fact.source_ref.location.page_number}` : ""}</>}
+              {sourceUrl ? <a href={`${sourceUrl}${fact?.source_ref?.location?.page_number ? `#page=${fact.source_ref.location.page_number}` : ""}`} target="_blank" rel="noreferrer">{fact?.document_name || ui("打开引用原件")}{fact?.source_ref?.location?.page_number ? ` · P${fact.source_ref.location.page_number}` : ""}</a> : <>{fact?.document_name || fact?.document_id || ui("内部资料")}{fact?.source_ref?.location?.page_number ? ` · P${fact.source_ref.location.page_number}` : ""}</>}
             </cite></blockquote>;
           })}</div>}
       </article>;

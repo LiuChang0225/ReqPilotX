@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, request } from "../../shared/api/client";
 import { Icon } from "../../shared/ui/Icon";
@@ -80,6 +81,7 @@ export function SourceDocumentActions({ projectId, documentId, sourceSha256, map
   externalJobs?: Job[]; ready?: boolean; onActivityChange?: (activity: SourceDocumentActivity) => void; collaborationRequest?: number;
   showStatus?: boolean;
 }) {
+  const ui = useUiCopy();
   const documentAgent = useDocumentAgent();
   const root = `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}`;
   const key = `${root}:${sourceSha256}`;
@@ -196,26 +198,26 @@ export function SourceDocumentActions({ projectId, documentId, sourceSha256, map
   const actions = (
     <div className="source-item-delivery-actions">
       <button className="button primary compact" disabled={!ready || !sourceSha256 || !!pending || active || checking || statusUnavailable} onClick={() => void start()}>
-        <Icon name="play" size={14} />{pending === "agent" || active ? "Agent 处理中…" : checking ? "正在同步任务…" : mapArtifactId || currentSavedMap ? "继续处理文档" : "Agent 提取与分析"}</button>
+        <Icon name="play" size={14} />{pending === "agent" || active ? ui("Agent 处理中…") : checking ? ui("正在同步任务…") : mapArtifactId || currentSavedMap ? ui("继续处理文档") : ui("Agent 提取与分析")}</button>
       {showStatus && <span role="status">{jobs.find(job => job.status === "RUNNING")?.progress?.message || notice}</span>}
       {!documentAgent && !mapArtifactId && <SourceItemAgentLoop projectId={projectId} documentId={documentId} sourceSha256={sourceSha256}
         baselineSha256="" selectedSourceItemId="" mode="extract" onUpdated={onUpdated} openRequest={collaborationRequest} onTaskChange={receiveExtractionTask}
         initialGoal="完整阅读当前客户文档，先给出可核对结构，再提取原文条目和分类，按已定义粒度进行必要拆分，最终保存同版本Matrix草稿。" />}
     </div>
   );
-  return <section className="source-document-actions" aria-label="原文处理方式">
+  return <section className="source-document-actions" aria-label={ui("原文处理方式")}>
     {actions}
-    <details className="document-tools"><summary>文档工具</summary>
+    <details className="document-tools"><summary>{ui("文档工具")}</summary>
       <button className="button secondary compact" disabled={!sourceSha256 || !!pending} onClick={() => void fast()}>
-        {pending === "fast" ? "正在读取…" : "快速读取 · 无 AI"}</button>
+        {pending === "fast" ? ui("正在读取…") : ui("快速读取 · 无 AI")}</button>
     </details>
     {error && <p role="alert">{error}</p>}
-    {statusUnavailable && <p role="alert">任务状态暂时无法读取，请重新同步后再发起任务。 <button type="button" className="button ghost compact" onClick={() => setRetry(value => value + 1)}>重新同步任务</button></p>}
-    {capture && <details open><summary>快速读取结果 · {capture.page_facts.length ? `${capture.page_facts.length} 页 · ` : ""}{capture.elapsed_seconds.toFixed(2)} 秒{capture.cache_reused ? " · 复用已存原文" : ""}</summary>
-      <p>文字、表格和图像已保留。结构是算法候选，尚未判断需求属性；当前原文基线保持不变。</p>
-      <p>表格 {capture.capture_counts.table || 0} · 图像 {(capture.capture_counts.image || 0) + (capture.capture_counts.figure || 0)} · 结构候选 {capture.structure_proposal?.nodes.length || 0}</p>
+    {statusUnavailable && <p role="alert">{ui("任务状态暂时无法读取，请重新同步后再发起任务。 ")}<button type="button" className="button ghost compact" onClick={() => setRetry(value => value + 1)}>{ui("重新同步任务")}</button></p>}
+    {capture && <details open><summary>{ui("快速读取结果 · ")}{capture.page_facts.length ? ui("{0} 页 · ", [capture.page_facts.length]) : ""}{capture.elapsed_seconds.toFixed(2)}{ui(" 秒")}{capture.cache_reused ? ui(" · 复用已存原文") : ""}</summary>
+      <p>{ui("文字、表格和图像已保留。结构是算法候选，尚未判断需求属性；当前原文基线保持不变。")}</p>
+      <p>{ui("表格 ")}{capture.capture_counts.table || 0}{ui(" · 图像 ")}{(capture.capture_counts.image || 0) + (capture.capture_counts.figure || 0)}{ui(" · 结构候选 ")}{capture.structure_proposal?.nodes.length || 0}</p>
       {capture.gaps.map(gap => <p key={gap.code}>{gap.pages?.length ? `P${gap.pages.join("、")}：` : ""}{gap.message}</p>)}
-      <button className="button ghost compact" onClick={downloadCapture}>下载捕获详情</button>
+      <button className="button ghost compact" onClick={downloadCapture}>{ui("下载捕获详情")}</button>
     </details>}
   </section>;
 }

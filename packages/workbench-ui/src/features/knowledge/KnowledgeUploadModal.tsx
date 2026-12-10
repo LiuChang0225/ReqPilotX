@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "../../shared/ui/Dialog";
 import type { KnowledgeNode, KnowledgeLink } from "./knowledgeData";
@@ -18,6 +19,7 @@ export function KnowledgeUploadModal({
   onClose,
   onIngestSuccess,
 }: KnowledgeUploadModalProps) {
+  const ui = useUiCopy();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<string>("specs");
   const [tags, setTags] = useState("");
@@ -114,38 +116,38 @@ export function KnowledgeUploadModal({
     onClose();
   };
 
-  return <Dialog open={isOpen} title="添加本次预览资料" onClose={onClose}>
+  return <Dialog open={isOpen} title={ui("添加本次预览资料")} onClose={onClose}>
     <section data-testid="knowledge-upload-modal" style={{ maxHeight: "calc(100dvh - 80px)", overflowY: "auto" }}>
       <header style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 17 }}>添加本次预览资料</h2>
-        <button type="button" className="icon-button" aria-label="关闭资料预览" onClick={onClose}><Icon name="close" size={16} /></button>
+        <h2 style={{ margin: 0, fontSize: 17 }}>{ui("添加本次预览资料")}</h2>
+        <button type="button" className="icon-button" aria-label={ui("关闭资料预览")} onClick={onClose}><Icon name="close" size={16} /></button>
       </header>
-      <p>资料仅加入当前页面的知识图谱预览，刷新后不会保留；未上传或写入项目知识库。</p>
-      {error && <p role="alert">{error}</p>}
+      <p>{ui("资料仅加入当前页面的知识图谱预览，刷新后不会保留；未上传或写入项目知识库。")}</p>
+      {error && <p role="alert">{ui(error)}</p>}
       <form onSubmit={handleSubmit} style={{ display: "grid", gap: 14 }}>
-        <label style={{ display: "grid", gap: 6 }}>选择 Markdown 或文本文件
+        <label style={{ display: "grid", gap: 6 }}>{ui("选择 Markdown 或文本文件")}
           <input type="file" accept=".md,.txt" onChange={handleFileUpload} />
         </label>
-        <label style={{ display: "grid", gap: 6 }}>词条/规范名称
-          <input type="text" required value={title} onChange={e => setTitle(e.target.value)} placeholder="例如: PROJ-MOTOR-A 电涡流定子技术协议补遗" />
+        <label style={{ display: "grid", gap: 6 }}>{ui("词条/规范名称")}
+          <input type="text" required value={title} onChange={e => setTitle(e.target.value)} placeholder={ui("例如: PROJ-MOTOR-A 电涡流定子技术协议补遗")} />
         </label>
-        <label style={{ display: "grid", gap: 6 }}>所属分类
+        <label style={{ display: "grid", gap: 6 }}>{ui("所属分类")}
           <select value={category} onChange={e => setCategory(e.target.value)}>
-            <option value="specs">规格包线</option><option value="ee_hardware">电子电气硬件</option>
-            <option value="software_diagnostics">软件与诊断</option><option value="dvp_tests">DVP 测试</option>
-            <option value="interfaces">接口规范</option><option value="integration_rules">设计准则</option>
+            <option value="specs">{ui("规格包线")}</option><option value="ee_hardware">{ui("电子电气硬件")}</option>
+            <option value="software_diagnostics">{ui("软件与诊断")}</option><option value="dvp_tests">{ui("DVP 测试")}</option>
+            <option value="interfaces">{ui("接口规范")}</option><option value="integration_rules">{ui("设计准则")}</option>
           </select>
         </label>
-        <label style={{ display: "grid", gap: 6 }}>标签（逗号分隔）
-          <input type="text" value={tags} onChange={e => setTags(e.target.value)} placeholder="例如: OEM-A, 定子, 补遗" />
+        <label style={{ display: "grid", gap: 6 }}>{ui("标签（逗号分隔）")}
+          <input type="text" value={tags} onChange={e => setTags(e.target.value)} placeholder={ui("例如: OEM-A, 定子, 补遗")} />
         </label>
-        <label style={{ display: "grid", gap: 6 }}>Markdown 正文（支持双链 [[节点名]]）
-          <textarea rows={4} required value={markdownContent} onChange={e => setMarkdownContent(e.target.value)} placeholder="填写或选择文件读取正文" style={{ resize: "vertical", width: "100%" }} />
+        <label style={{ display: "grid", gap: 6 }}>{ui("Markdown 正文（支持双链 [[节点名]]）")}
+          <textarea rows={4} required value={markdownContent} onChange={e => setMarkdownContent(e.target.value)} placeholder={ui("填写或选择文件读取正文")} style={{ resize: "vertical", width: "100%" }} />
         </label>
-        {isProcessing && <p role="status">正在读取本地文件…</p>}
+        {isProcessing && <p role="status">{ui("正在读取本地文件…")}</p>}
         <footer style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-          <button type="button" className="button secondary" onClick={onClose}>取消</button>
-          <button type="submit" className="button primary" disabled={!title.trim() || !markdownContent.trim() || isProcessing}>加入本次预览</button>
+          <button type="button" className="button secondary" onClick={onClose}>{ui("取消")}</button>
+          <button type="submit" className="button primary" disabled={!title.trim() || !markdownContent.trim() || isProcessing}>{ui("加入本次预览")}</button>
         </footer>
       </form>
     </section>

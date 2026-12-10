@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { useUiCopy } from "../shared/i18n/locale";
 import { ProductLogo } from "../shared/ui/ProductLogo";
 
 interface State {
@@ -21,20 +22,33 @@ export class ErrorBoundary extends Component<
 
   render() {
     if (!this.state.error) return this.props.children;
-    if (this.props.embedded) return <section className="readonly-panel-notice" role="alert">
-      <p>当前工作面板未能显示：{this.state.error.message}</p>
-      <button type="button" className="button secondary compact" onClick={() => this.setState({ error: null })}>重新读取面板</button>
-    </section>;
+
     return (
-      <main className="fatal-page">
-        <ProductLogo variant="lockup" label="ReqPilotX" className="fatal-logo" />
-        <p>界面恢复</p>
-        <h1>页面运行遇到异常</h1>
-        <div>{this.state.error.message}</div>
-        <button type="button" onClick={() => window.location.reload()}>
-          重新加载
-        </button>
-      </main>
+      <ErrorFallback
+        message={this.state.error.message}
+        onReset={this.props.embedded ? () => this.setState({ error: null }) : undefined}
+      />
     );
   }
+}
+
+function ErrorFallback({ message, onReset }: { message: string; onReset?: () => void }) {
+  const ui = useUiCopy();
+  if (onReset) {
+    return (
+      <section className="readonly-panel-notice" role="alert">
+        <p>{ui("当前工作面板未能显示：")}{message}</p>
+        <button type="button" className="button secondary compact" onClick={onReset}>{ui("重新读取面板")}</button>
+      </section>
+    );
+  }
+  return (
+    <main className="fatal-page">
+      <ProductLogo variant="lockup" label="ReqPilotX" className="fatal-logo" />
+      <p>{ui("界面恢复")}</p>
+      <h1>{ui("页面运行遇到异常")}</h1>
+      <div>{message}</div>
+      <button type="button" onClick={() => window.location.reload()}>{ui("重新加载")}</button>
+    </main>
+  );
 }

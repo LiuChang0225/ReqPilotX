@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useState, useMemo, useCallback } from "react";
 import {
   KNOWLEDGE_SPACES,
@@ -14,6 +15,7 @@ import { useWorkspaceRoute } from "../workspace/route";
 import { Icon } from "../../shared/ui/Icon";
 
 export function KnowledgeGraphWorkbench() {
+  const ui = useUiCopy();
   const { route, update: updateRoute } = useWorkspaceRoute();
 
   // Active space from route
@@ -203,10 +205,10 @@ export function KnowledgeGraphWorkbench() {
             <Icon name="knowledge" size={18} />
           </span>
           <h1 style={{ fontSize: "14px", fontWeight: 600, margin: 0 }}>
-            {activeSpace.title}
+            {ui(activeSpace.title)}
           </h1>
           <select
-            aria-label="知识库空间切换"
+            aria-label={ui("知识库空间切换")}
             value={activeSpaceId}
             onChange={(e) => handleSpaceChange(e.target.value)}
             style={{
@@ -221,8 +223,8 @@ export function KnowledgeGraphWorkbench() {
               fontWeight: 500,
             }}
           >
-            <option value="irps">合成装置示例</option>
-            <option value="cus2">合成控制器示例</option>
+            <option value="irps">{ui("合成装置示例")}</option>
+            <option value="cus2">{ui("合成控制器示例")}</option>
           </select>
           <span
             style={{
@@ -234,13 +236,13 @@ export function KnowledgeGraphWorkbench() {
               fontWeight: 500,
             }}
           >
-            {effectiveNodes.length} 篇词条 · {effectiveLinks.length} 条关系网络
+            {effectiveNodes.length}{ui(" 篇词条 · ")}{effectiveLinks.length}{ui(" 条关系网络")}
           </span>
         </div>
 
         {/* Center View Switcher (Obsidian style) */}
         <div
-          role="group" aria-label="知识库显示方式"
+          role="group" aria-label={ui("知识库显示方式")}
           style={{
             display: "flex",
             backgroundColor: "var(--canvas, #f3f5f2)",
@@ -265,7 +267,7 @@ export function KnowledgeGraphWorkbench() {
               cursor: "pointer",
             }}
           >
-            📄 词条阅读
+            {ui("📄 词条阅读")}
           </button>
           <button
             type="button"
@@ -283,7 +285,7 @@ export function KnowledgeGraphWorkbench() {
               cursor: "pointer",
             }}
           >
-            🪟 左右对照 (Split)
+            {ui("🪟 左右对照 (Split)")}
           </button>
           <button
             type="button"
@@ -301,7 +303,7 @@ export function KnowledgeGraphWorkbench() {
               cursor: "pointer",
             }}
           >
-            🕸️ 全景图谱
+            {ui("🕸️ 全景图谱")}
           </button>
         </div>
 
@@ -311,8 +313,8 @@ export function KnowledgeGraphWorkbench() {
           <div style={{ position: "relative", minWidth: 200 }}>
             <input
               type="text"
-              aria-label="搜索当前知识库"
-              placeholder="ZG 检索 (气隙 / 耐油 / 5V)..."
+              aria-label={ui("搜索当前知识库")}
+              placeholder={ui("ZG 检索 (气隙 / 耐油 / 5V)...")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={event => { if (event.key === "Escape") setSearchQuery(""); }}
@@ -359,11 +361,11 @@ export function KnowledgeGraphWorkbench() {
                   overflowY: "auto",
                 }}
               >
-                {!searchResults.length && <p role="status" style={{ padding: "8px 10px", fontSize: 12 }}>当前知识库没有匹配词条，可修改关键词。</p>}
+                {!searchResults.length && <p role="status" style={{ padding: "8px 10px", fontSize: 12 }}>{ui("当前知识库没有匹配词条，可修改关键词。")}</p>}
                 {searchResults.map((r) => (
                   <button type="button"
                     key={r.nodeId}
-                    aria-label={`打开词条 ${r.title}`}
+                    aria-label={ui("打开词条 {0}", [r.title])}
                     onClick={() => {
                       handleSelectNode(r.nodeId);
                       setSearchQuery("");
@@ -413,7 +415,7 @@ export function KnowledgeGraphWorkbench() {
             }}
           >
             <Icon name="plus" size={13} />
-            <span>添加预览资料</span>
+            <span>{ui("添加预览资料")}</span>
           </button>
         </div>
       </header>
@@ -432,7 +434,7 @@ export function KnowledgeGraphWorkbench() {
         {/* Left Resizer Handle */}
         <div
           onMouseDown={handleLeftResize}
-          title="拖拽改变左侧目录宽度"
+          title={ui("拖拽改变左侧目录宽度")}
           style={{
             width: 4,
             minWidth: 4,
@@ -487,7 +489,7 @@ export function KnowledgeGraphWorkbench() {
         {activeView === "split" && (
           <div
             onMouseDown={handleRightResize}
-            title="拖拽改变右侧检查栏宽度"
+            title={ui("拖拽改变右侧检查栏宽度")}
             style={{
               width: 4,
               minWidth: 4,

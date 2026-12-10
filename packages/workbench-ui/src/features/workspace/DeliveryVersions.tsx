@@ -1,3 +1,4 @@
+import { useUiCopy, useUiLocale } from "../../shared/i18n/locale";
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../shared/api/client";
 import { retainedCommand, settleCommand } from "../extraction/agentTaskTransport";
@@ -15,6 +16,8 @@ export function DeliveryVersions(props: DeliveryVersionsProps) {
   return <ScopedDeliveryVersions key={`${props.projectId}:${props.documentId}:${props.sourceSha256}:${props.baselineRevision}:${props.transport?.root || "native"}:${props.transport?.revisionId || ""}`} {...props} />;
 }
 function ScopedDeliveryVersions({ projectId, documentId, sourceSha256, baselineRevision, transport, resourceUrl = path => path }: DeliveryVersionsProps) {
+  const ui = useUiCopy();
+  const locale = useUiLocale();
   const root = transport?.root || `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/delivery/versions`;
   const send = transport?.request || request, revisionId = transport?.revisionId || "", writable = !transport || transport.writable;
   const scope = `${root}:${sourceSha256}:${baselineRevision}:${revisionId}`, identity = useRef(scope); identity.current = scope;
@@ -52,30 +55,30 @@ function ScopedDeliveryVersions({ projectId, documentId, sourceSha256, baselineR
     } catch (cause) { settleCommand(storage, command_id, cause); if (identity.current === sentScope) setError(cause instanceof Error ? cause.message : "保存未完成，请重试。"); }
     finally { if (identity.current === sentScope) setBusy(false); }
   };
-  return <section className="delivery-versions" aria-label="交付版本">
-    <header><div><h2>保存交付版本</h2><p>保存完整账本与 Excel，后续修订保留这次交付。</p></div><button className="button ghost compact" disabled={busy || loading} onClick={() => setReload(value => value+1)}>同步交付状态</button></header>
-    {loading && <p role="status">正在核对来源、响应与历史版本…</p>}
+  return <section className="delivery-versions" aria-label={ui("交付版本")}>
+    <header><div><h2>{ui("保存交付版本")}</h2><p>{ui("保存完整账本与 Excel，后续修订保留这次交付。")}</p></div><button className="button ghost compact" disabled={busy || loading} onClick={() => setReload(value => value+1)}>{ui("同步交付状态")}</button></header>
+    {loading && <p role="status">{ui("正在核对来源、响应与历史版本…")}</p>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {!writable && <p role="status">{transport?.reason || "当前版本只读；已保存交付仍可下载。"}</p>}
+    {!writable && <p role="status">{transport?.reason || ui("当前版本只读；已保存交付仍可下载。")}</p>}
     {preview && <div className="delivery-freeze">
-      <div><strong>原文 v{preview.baseline_revision} · 响应 v{preview.response_revision}</strong>
-        <p>{preview.readiness.effective_conclusion_count} / {preview.readiness.analysis_target_count} 个单元已有有效响应（工程师 {preview.readiness.human_count} 项，Agent 建议 {preview.readiness.ai_default_count} 项）</p>
+      <div><strong>{ui("原文 v")}{preview.baseline_revision}{ui(" · 响应 v")}{preview.response_revision}</strong>
+        <p>{preview.readiness.effective_conclusion_count} / {preview.readiness.analysis_target_count}{ui(" 个单元已有有效响应（工程师 ")}{preview.readiness.human_count}{ui(" 项，Agent 建议 ")}{preview.readiness.ai_default_count}{ui(" 项）")}</p>
         {preview.readiness.blockers.length > 0 && <ul>{preview.readiness.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>}
-        <button className="button secondary" disabled={busy || !writable} onClick={() => void save("DRAFT")}>{busy ? "正在保存…" : "保存草稿版本"}</button>
+        <button className="button secondary" disabled={busy || !writable} onClick={() => void save("DRAFT")}>{busy ? ui("正在保存…") : ui("保存草稿版本")}</button>
       </div>
       <div className="delivery-lock">
-        <strong>锁定正式交付版</strong><p>确认这份响应快照后保存为 FORMAL；当前工作版可继续修订。</p>
-        <label><input type="checkbox" checked={accepted} disabled={busy || !writable || !preview.readiness.can_lock} onChange={event => setAccepted(event.target.checked)} />我已核对本版响应，确认锁定此交付快照</label>
-        <button className="button primary" disabled={busy || !writable || !accepted || !preview.readiness.can_lock} onClick={() => void save("FORMAL")}>确认并保存正式版</button>
+        <strong>{ui("锁定正式交付版")}</strong><p>{ui("确认这份响应快照后保存为 FORMAL；当前工作版可继续修订。")}</p>
+        <label><input type="checkbox" checked={accepted} disabled={busy || !writable || !preview.readiness.can_lock} onChange={event => setAccepted(event.target.checked)} />{ui("我已核对本版响应，确认锁定此交付快照")}</label>
+        <button className="button primary" disabled={busy || !writable || !accepted || !preview.readiness.can_lock} onClick={() => void save("FORMAL")}>{ui("确认并保存正式版")}</button>
       </div>
     </div>}
-    <div className="delivery-history-heading"><h2>交付历史</h2><span>{historyKnown ? `${versions.length} 个版本` : loading ? "正在读取…" : "暂不可读取"}</span></div>
-    {!loading && historyKnown && versions.length === 0 && <p className="muted">还没有保存的交付版本。保存草稿后，可随时下载同一份文件。</p>}
-    {versions.length > 0 && <div className="delivery-history-scroll"><table className="delivery-history-table"><thead><tr><th>交付版</th><th>绑定工作版</th><th>响应覆盖</th><th>保存时间</th><th>文件</th></tr></thead>
-      <tbody>{versions.map(version => <tr key={version.revision}><td><strong>v{version.revision}</strong><span className="delivery-mode">{version.mode === "FORMAL" ? "正式版 · 已锁定" : "评审草稿"}</span></td>
-        <td>原文 v{version.baseline_revision} · 响应 v{version.response_revision}{version.source_sha256 !== sourceSha256 && <small>前一来源文件</small>}</td>
+    <div className="delivery-history-heading"><h2>{ui("交付历史")}</h2><span>{historyKnown ? ui("{0} 个版本", [versions.length]) : loading ? ui("正在读取…") : ui("暂不可读取")}</span></div>
+    {!loading && historyKnown && versions.length === 0 && <p className="muted">{ui("还没有保存的交付版本。保存草稿后，可随时下载同一份文件。")}</p>}
+    {versions.length > 0 && <div className="delivery-history-scroll"><table className="delivery-history-table"><thead><tr><th>{ui("交付版")}</th><th>{ui("绑定工作版")}</th><th>{ui("响应覆盖")}</th><th>{ui("保存时间")}</th><th>{ui("文件")}</th></tr></thead>
+      <tbody>{versions.map(version => <tr key={version.revision}><td><strong>v{version.revision}</strong><span className="delivery-mode">{version.mode === "FORMAL" ? ui("正式版 · 已锁定") : ui("评审草稿")}</span></td>
+        <td>{ui("原文 v")}{version.baseline_revision}{ui(" · 响应 v")}{version.response_revision}{version.source_sha256 !== sourceSha256 && <small>{ui("前一来源文件")}</small>}</td>
         <td>{version.readiness.effective_conclusion_count} / {version.readiness.analysis_target_count}</td>
-        <td><time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString("zh-CN", { month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit" })}</time></td>
-        <td><a className="button ghost compact" href={resourceUrl(`${root}/${version.revision}/export`)}>下载 Excel</a></td></tr>)}</tbody></table></div>}
+        <td><time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString(locale, { month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit" })}</time></td>
+        <td><a className="button ghost compact" href={resourceUrl(`${root}/${version.revision}/export`)}>{ui("下载 Excel")}</a></td></tr>)}</tbody></table></div>}
   </section>;
 }

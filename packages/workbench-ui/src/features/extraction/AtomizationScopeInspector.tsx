@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useId, useRef } from "react";
 import { Dialog } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
@@ -54,6 +55,7 @@ export function AtomizationScopeInspector(
     onUndo,
   }: AtomizationScopeInspectorProps,
 ) {
+  const ui = useUiCopy();
   const scopeDescriptionIdPrefix = useId();
   const errorRef = useRef<HTMLDivElement>(null);
   const closeWhenIdle = () => {
@@ -74,7 +76,7 @@ export function AtomizationScopeInspector(
       tabIndex={-1}
     >
       <div>
-        <strong>原子化操作未完成</strong>
+        <strong>{ui("原子化操作未完成")}</strong>
         <span>{error}</span>
       </div>
       <button
@@ -83,7 +85,7 @@ export function AtomizationScopeInspector(
         disabled={busy || rangeLoading}
         onClick={onRetry}
       >
-        重新读取范围
+        {ui("重新读取范围")}
       </button>
     </div>
   ) : null;
@@ -97,17 +99,17 @@ export function AtomizationScopeInspector(
     <>
       <section
         className="entry-classification-inspector atomization-scope-inspector"
-        aria-label="需求原子化"
+        aria-label={ui("需求原子化")}
       >
         <header>
           <div>
-            <span>可选 · 需求原子化</span>
+            <span>{ui("可选 · 需求原子化")}</span>
             <strong>{viewModel.scopeLabel}</strong>
           </div>
           <small aria-live="polite">{serverStateLabel}</small>
         </header>
         <p>
-          这是需求分析前的独立、人工触发步骤。拆分可能产生带语义归纳的派生条目；完整父条目和来源证据始终保留。{viewModel.summary}
+          {ui("这是需求分析前的独立、人工触发步骤。拆分可能产生带语义归纳的派生条目；完整父条目和来源证据始终保留。")}{viewModel.summary}
         </p>
         <AtomizationExecutionReceipt
           currentReceipt={currentReceipt}
@@ -117,17 +119,17 @@ export function AtomizationScopeInspector(
         {!dialogOpen ? actionNotice : null}
         <footer className="atomization-scope-actions">
           <span>
-            {viewModel.defaultBehavior}；未显式选择时不原子化，非技术、信息、结构或非直接需求保持原条目
+            {viewModel.defaultBehavior}{ui("；未显式选择时不原子化，非技术、信息、结构或非直接需求保持原条目")}
           </span>
           <div>
             <button
               className="button ghost"
               type="button"
-              aria-label="撤销最近一次原子化"
+              aria-label={ui("撤销最近一次原子化")}
               disabled={busy || rangeLoading || !canUndo}
               onClick={onUndo}
             >
-              撤销最近一次
+              {ui("撤销最近一次")}
             </button>
             <button
               className="button secondary"
@@ -137,7 +139,7 @@ export function AtomizationScopeInspector(
                 if (!busy && !rangeLoading && canOpenDialog) onOpenDialog();
               }}
             >
-              选择原子化范围
+              {ui("选择原子化范围")}
             </button>
           </div>
         </footer>
@@ -145,22 +147,22 @@ export function AtomizationScopeInspector(
 
       <Dialog
         open={dialogOpen}
-        title="选择原子化范围"
+        title={ui("选择原子化范围")}
         onClose={closeWhenIdle}
         className="confirm-action-dialog atomization-scope-dialog"
       >
         <header className="modal-header">
           <div>
-            <p className="section-label">需求基线之后 · 需求分析之前</p>
-            <h2>选择原子化范围</h2>
+            <p className="section-label">{ui("需求基线之后 · 需求分析之前")}</p>
+            <h2>{ui("选择原子化范围")}</h2>
             <p>
-              默认不拆分。原子化可能把一条完整原文转换为便于分析的派生条目，因此必须由用户显式发起；系统保留完整父条目、来源证据以及拆分前后关系。
+              {ui("默认不拆分。原子化可能把一条完整原文转换为便于分析的派生条目，因此必须由用户显式发起；系统保留完整父条目、来源证据以及拆分前后关系。")}
             </p>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭原子化范围"
+            aria-label={ui("关闭原子化范围")}
             disabled={busy}
             onClick={closeWhenIdle}
           >
@@ -173,7 +175,7 @@ export function AtomizationScopeInspector(
 
         <div className="entry-classification-batch-body atomization-scope-dialog-body">
           <fieldset>
-            <legend>执行范围</legend>
+            <legend>{ui("执行范围")}</legend>
             <div className="entry-classification-options atomization-scope-options">
               {ATOMIZATION_SCOPE_OPTIONS.map((option) => {
                 const descriptionId = `${scopeDescriptionIdPrefix}-${option.value.toLowerCase()}`;
@@ -201,7 +203,7 @@ export function AtomizationScopeInspector(
           </fieldset>
 
           <p>
-            “所选项”来自独立的原子化复选框，不跟随树当前高亮或筛选自动变化；来源文件或当前结构版本改变时会自动清空。
+            {ui("“所选项”来自独立的原子化复选框，不跟随树当前高亮或筛选自动变化；来源文件或当前结构版本改变时会自动清空。")}
           </p>
 
           <div className="atomization-scope-summary" aria-live="polite">
@@ -216,12 +218,12 @@ export function AtomizationScopeInspector(
           ) : null}
 
           <ScopeItemList
-            title={`可执行原子化 · ${viewModel.targetCount}`}
+            title={ui("可执行原子化 · {0}", [viewModel.targetCount])}
             emptyLabel="当前范围没有可执行的技术需求目标。"
             items={viewModel.targets}
           />
           <ScopeItemList
-            title={`保持原条目 · ${viewModel.skippedCount}`}
+            title={ui("保持原条目 · {0}", [viewModel.skippedCount])}
             emptyLabel="当前范围没有跳过项。"
             items={viewModel.skipped}
             showReason
@@ -235,7 +237,7 @@ export function AtomizationScopeInspector(
             disabled={busy}
             onClick={closeWhenIdle}
           >
-            取消
+            {ui("取消")}
           </button>
           <button
             className="button primary"
@@ -262,6 +264,7 @@ function AtomizationExecutionReceipt({
   currentReceipt: RequirementAtomizationScopeReceipt | null;
   lastAttempt: RequirementAtomizationScopeAttempt | null;
 }) {
+  const ui = useUiCopy();
   const attemptIsLatest = Boolean(
     lastAttempt && lastAttempt.status !== "SUCCEEDED",
   );
@@ -320,7 +323,7 @@ function AtomizationExecutionReceipt({
   return (
     <section
       className="atomization-execution-receipt"
-      aria-label="原子化执行记录"
+      aria-label={ui("原子化执行记录")}
       aria-live="polite"
     >
       <header>
@@ -341,11 +344,11 @@ function AtomizationExecutionReceipt({
       </div>
       {attempt?.status === "INTERRUPTED" ? (
         <footer>
-          <span>{attempt.retryable ? "可重试" : "不可重试"}</span>
+          <span>{attempt.retryable ? ui("可重试") : ui("不可重试")}</span>
           <span>
             {attempt.checkpoint_resumable
-              ? "将从上次进度继续"
-              : "需重新处理当前范围"}
+              ? ui("将从上次进度继续")
+              : ui("需重新处理当前范围")}
           </span>
         </footer>
       ) : null}
@@ -373,6 +376,7 @@ function ScopeItemList({
   items: readonly AtomizationScopeViewItem[];
   showReason?: boolean;
 }) {
+  const ui = useUiCopy();
   const visibleItems = items.slice(0, ITEM_DISPLAY_LIMIT);
   const remaining = items.length - visibleItems.length;
   return (
@@ -393,7 +397,7 @@ function ScopeItemList({
       ) : (
         <p>{emptyLabel}</p>
       )}
-      {remaining > 0 ? <small>另有 {remaining} 项未展开显示</small> : null}
+      {remaining > 0 ? <small>{ui("另有 ")}{remaining}{ui(" 项未展开显示")}</small> : null}
     </section>
   );
 }

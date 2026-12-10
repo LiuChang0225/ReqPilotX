@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cx } from "../../shared/lib/format";
 import { Dialog } from "../../shared/ui/Dialog";
@@ -230,6 +231,7 @@ function TableCellContent({
   sourceSha256: string;
   onPageChange: (page: number) => void;
 }) {
+  const ui = useUiCopy();
   const host = useWorkbenchHost();
   return (
     <>
@@ -248,7 +250,7 @@ function TableCellContent({
           <figure className="table-cell-image" key={image.id}>
             <img
               src={host.resourceUrl(url)}
-              alt="原 PDF 表格单元格中的图片"
+              alt={ui("原 PDF 表格单元格中的图片")}
               width={560}
               height={320}
               loading="lazy"
@@ -261,21 +263,21 @@ function TableCellContent({
                   type="button"
                   onClick={() => onPageChange(image.page)}
                 >
-                  图片来源 · 第 {image.page} 页
+                  {ui("图片来源 · 第 ")}{image.page}{ui(" 页")}
                 </button>
               </figcaption>
             )}
           </figure>
         ) : (
           <div className="table-cell-image is-unavailable" key={image.id}>
-            <span>图片位置已识别，当前无法生成预览。</span>
+            <span>{ui("图片位置已识别，当前无法生成预览。")}</span>
             {image.page > 0 && (
               <button
                 className="source-page-jump"
                 type="button"
                 onClick={() => onPageChange(image.page)}
               >
-                查看第 {image.page} 页
+                {ui("查看第 ")}{image.page}{ui(" 页")}
               </button>
             )}
           </div>
@@ -310,6 +312,7 @@ function TableSegment({
   includeInferredHeaders: boolean;
   rowLimit: number;
 }) {
+  const ui = useUiCopy();
   const host = useWorkbenchHost();
   const rows = new Map<number, TableCell[]>();
   table.cells
@@ -424,8 +427,8 @@ function TableSegment({
       {index > 0 && (
         <div className="table-continuation-divider">
           <span>
-            {compactRecord ? "当前条目 · 原表" : "续表"} · 第 {index + 1} 段
-            {table.page > 0 ? ` · 第 ${table.page} 页` : ""}
+            {compactRecord ? ui("当前条目 · 原表") : ui("续表")}{ui(" · 第 ")}{index + 1}{ui(" 段")}
+            {table.page > 0 ? ui(" · 第 {0} 页", [table.page]) : ""}
           </span>
           {table.page > 0 && (
             <button
@@ -433,7 +436,7 @@ function TableSegment({
               type="button"
               onClick={() => onPageChange(table.page)}
             >
-              回到原文
+              {ui("回到原文")}
             </button>
           )}
         </div>
@@ -538,8 +541,8 @@ function TableSegment({
         </tbody>
       </table>
       {visibleFloatingImages.length ? (
-        <section className="table-floating-images" aria-label="跨单元格图片">
-          <strong>跨单元格图片</strong>
+        <section className="table-floating-images" aria-label={ui("跨单元格图片")}>
+          <strong>{ui("跨单元格图片")}</strong>
           <div>
             {visibleFloatingImages.map((image) => {
               const url = image.available
@@ -556,14 +559,14 @@ function TableSegment({
                   {url ? (
                     <img
                   src={host.resourceUrl(url)}
-                      alt="原 PDF 中跨越多个表格单元格的图片"
+                      alt={ui("原 PDF 中跨越多个表格单元格的图片")}
                       width={560}
                       height={320}
                       loading="lazy"
                       decoding="async"
                     />
                   ) : (
-                    <span>图片位置已保留，当前无法生成预览。</span>
+                    <span>{ui("图片位置已保留，当前无法生成预览。")}</span>
                   )}
                   <figcaption>
                     <button
@@ -571,7 +574,7 @@ function TableSegment({
                       type="button"
                       onClick={() => onPageChange(image.page)}
                     >
-                      图片来源 · 第 {image.page} 页
+                      {ui("图片来源 · 第 ")}{image.page}{ui(" 页")}
                     </button>
                   </figcaption>
                 </figure>
@@ -598,6 +601,7 @@ export function StructuredTable({
   compactRecord = false,
   initialRowLimit = 0,
 }: StructuredTableProps) {
+  const ui = useUiCopy();
   const [expanded, setExpanded] = useState(false);
   const [expandedWhole, setExpandedWhole] = useState(false);
   const dialogContentRef = useRef<HTMLDivElement | null>(null);
@@ -619,7 +623,7 @@ export function StructuredTable({
   if (!populatedSegments.length) {
     return (
       <p className="table-empty">
-        表格事实已识别，但本次没有返回可重建的单元格网格。
+        {ui("表格事实已识别，但本次没有返回可重建的单元格网格。")}
       </p>
     );
   }
@@ -746,7 +750,7 @@ export function StructuredTable({
   const progressiveRows = hasHiddenRows ? (
     <div className="structured-table-progressive">
       <span>
-        为保持长表流畅，当前每段显示前 {Math.floor(visibleRowLimit)} 行；合并单元格不会被截断。
+        {ui("为保持长表流畅，当前每段显示前 ")}{Math.floor(visibleRowLimit)}{ui(" 行；合并单元格不会被截断。")}
       </span>
       <button
         className="source-page-jump"
@@ -755,7 +759,7 @@ export function StructuredTable({
           setVisibleRowLimit((current) => current + initialRowLimit)
         }
       >
-        再加载 {initialRowLimit} 行
+        {ui("再加载 ")}{initialRowLimit}{ui(" 行")}
       </button>
     </div>
   ) : null;
@@ -767,14 +771,14 @@ export function StructuredTable({
       )}
     >
       {compactRecord && activeRecordFocus && geometryPreserved
-        ? "当前条目按原生表头、合并关系和来源行重组；完整原表的几何保持不变，可展开核对。"
+        ? ui("当前条目按原生表头、合并关系和来源行重组；完整原表的几何保持不变，可展开核对。")
         : geometryPreserved
-        ? "合并关系和行列比例来自可证明的原生几何。"
+        ? ui("合并关系和行列比例来自可证明的原生几何。")
         : visualRegion
-          ? "原生单元格混入相邻内容，当前直接展示精确表格区域；待局部结构恢复后再发布单元格网格。"
+          ? ui("原生单元格混入相邻内容，当前直接展示精确表格区域；待局部结构恢复后再发布单元格网格。")
         : visualGrid
-        ? "行列与合并关系来自本次视觉网格识别；未声称恢复精确列宽和行高。"
-          : "已展示可证明的单元格内容；请结合右侧原 PDF 核对几何差异。"}
+        ? ui("行列与合并关系来自本次视觉网格识别；未声称恢复精确列宽和行高。")
+          : ui("已展示可证明的单元格内容；请结合右侧原 PDF 核对几何差异。")}
     </p>
   );
 
@@ -797,27 +801,27 @@ export function StructuredTable({
               {displayLabelAuthority === "AGENT_DISPLAY_LABEL" && displayLabel
                 ? displayLabel
                 : compactRecord && activeRecordFocus
-                ? "当前表格条目"
+                ? ui("当前表格条目")
                 : populatedSegments.length > 1
-                  ? "跨页表格"
-                  : "表格结构"}
+                  ? ui("跨页表格")
+                  : ui("表格结构")}
             </strong>
             <span>
-              {displayLabelAuthority === "AGENT_DISPLAY_LABEL" ? "显示名（AI） · " : ""}
+              {displayLabelAuthority === "AGENT_DISPLAY_LABEL" ? ui("显示名（AI） · ") : ""}
               {compactRecord && activeRecordFocus
-                ? `表头 + 当前内容 · 原表 ${rowCount} 行 × ${columnCount} 列`
+                ? ui("表头 + 当前内容 · 原表 {0} 行 × {1} 列", [rowCount, columnCount])
                 : visualRegion
-                  ? "原 PDF 表格区域 · 未伪造单元格"
-                : `${rowCount} 行 × ${columnCount} 列`}
+                  ? ui("原 PDF 表格区域 · 未伪造单元格")
+                : ui("{0} 行 × {1} 列", [rowCount, columnCount])}
               {firstPage
-                ? ` · 第 ${firstPage}${lastPage > firstPage ? `–${lastPage}` : ""} 页`
+                ? ui(" · 第 {0}{1} 页", [firstPage, lastPage > firstPage ? `–${lastPage}` : ""])
                 : ""}
             </span>
           </div>
           <div className="table-caption-actions">
             {populatedSegments.length > 1 && (
               <span className="table-fidelity-badge is-continuation">
-                {populatedSegments.length} 段续表
+                {populatedSegments.length}{ui(" 段续表")}
               </span>
             )}
             <span
@@ -835,7 +839,7 @@ export function StructuredTable({
               onClick={() => { setExpandedWhole(!compactRecord); setExpanded(true); }}
             >
               <Icon name="maximize" size={13} />
-              {compactRecord && activeRecordFocus ? "放大本条" : "展开表格"}
+              {compactRecord && activeRecordFocus ? ui("放大本条") : ui("展开表格")}
             </button>
             {firstPage > 0 && (
               <button
@@ -843,7 +847,7 @@ export function StructuredTable({
                 type="button"
                 onClick={() => onPageChange(firstPage)}
               >
-                查看原文
+                {ui("查看原文")}
               </button>
             )}
           </div>
@@ -851,39 +855,39 @@ export function StructuredTable({
         {activeRecordFocus && (
           <section
             className="table-record-focus"
-            aria-label="当前表格条目"
+            aria-label={ui("当前表格条目")}
           >
             <div className="table-record-focus-title">
               <div>
-                <span>表格条目</span>
+                <span>{ui("表格条目")}</span>
                 <strong>{activeRecordFocus.recordLabel}</strong>
               </div>
               <span className="table-record-focus-state">
-                {recordFocus?.classificationLabel || "未做语义判断"}
+                {recordFocus?.classificationLabel || ui("未做语义判断")}
               </span>
             </div>
             <div className="table-record-focus-context">
               <span>
                 {activeRecordFocus.mode === "MATRIX_INTERSECTION"
-                  ? "已高亮行列交点，淡色区域保留两个轴向。"
-                  : "已在完整原表中高亮当前条目行。"}
+                  ? ui("已高亮行列交点，淡色区域保留两个轴向。")
+                  : ui("已在完整原表中高亮当前条目行。")}
               </span>
               {activeRecordFocus.headerTexts.length > 0 && (
                 <span>
-                  表头：{activeRecordFocus.headerTexts.join(" / ")}
+                  {ui("表头：")}{activeRecordFocus.headerTexts.join(" / ")}
                 </span>
               )}
               {activeRecordFocus.sharedValues.length > 0 && (
                 <span>
-                  共用值：{activeRecordFocus.sharedValues.join(" / ")}
+                  {ui("共用值：")}{activeRecordFocus.sharedValues.join(" / ")}
                 </span>
               )}
               {activeRecordFocus.notes.length > 0 && (
-                <span>备注：{activeRecordFocus.notes.join(" / ")}</span>
+                <span>{ui("备注：")}{activeRecordFocus.notes.join(" / ")}</span>
               )}
               {activeRecordFocus.imageCount > 0 && (
                 <span>
-                  关联图片 {activeRecordFocus.imageCount} 项，保留在原表单元格中。
+                  {ui("关联图片 ")}{activeRecordFocus.imageCount}{ui(" 项，保留在原表单元格中。")}
                 </span>
               )}
             </div>
@@ -898,7 +902,7 @@ export function StructuredTable({
         {notes.length > 0 && <p className="table-notes">{notes.join(" · ")}</p>}
         {compactRecord && activeRecordFocus ? (
           <p className="table-fidelity-note is-preserved">
-            首屏只呈现继承表头、共用值和当前内容；完整原表保持不变，可展开核对。
+            {ui("首屏只呈现继承表头、共用值和当前内容；完整原表保持不变，可展开核对。")}
           </p>
         ) : (
           fidelityNote
@@ -913,24 +917,24 @@ export function StructuredTable({
         >
           <header>
             <div>
-              <p className="section-label">{activeRecordFocus && !expandedWhole ? "当前条目原表" : "表格完整视图"}</p>
-              <h2>{displayLabel || "当前表格"}</h2>
+              <p className="section-label">{activeRecordFocus && !expandedWhole ? ui("当前条目原表") : ui("表格完整视图")}</p>
+              <h2>{displayLabel || ui("当前表格")}</h2>
               <p>
-                {displayLabelAuthority === "AGENT_DISPLAY_LABEL" ? "显示名（AI） · " : ""}
-                {rowCount} 行 × {columnCount} 列
+                {displayLabelAuthority === "AGENT_DISPLAY_LABEL" ? ui("显示名（AI） · ") : ""}
+                {rowCount}{ui(" 行 × ")}{columnCount}{ui(" 列")}
                 {firstPage
-                  ? ` · 第 ${firstPage}${lastPage > firstPage ? `–${lastPage}` : ""} 页`
+                  ? ui(" · 第 {0}{1} 页", [firstPage, lastPage > firstPage ? `–${lastPage}` : ""])
                   : ""}
                 {" · "}
                 {fidelityText}
               </p>
             </div>
             {activeRecordFocus && <button type="button" className="button secondary compact" onClick={() => setExpandedWhole(value => !value)}>
-              {expandedWhole ? "只看当前条目" : "查看完整原表"}</button>}
+              {expandedWhole ? ui("只看当前条目") : ui("查看完整原表")}</button>}
             <button
               className="icon-button"
               type="button"
-              aria-label="关闭表格完整视图"
+              aria-label={ui("关闭表格完整视图")}
               onClick={() => setExpanded(false)}
             >
               <Icon name="close" />
@@ -943,14 +947,14 @@ export function StructuredTable({
             data-record-focus={activeRecordFocus?.recordId || undefined}
           >
             {activeRecordFocus && (
-              <section className="table-record-focus" aria-label="当前表格条目">
+              <section className="table-record-focus" aria-label={ui("当前表格条目")}>
                 <div className="table-record-focus-title">
                   <div>
-                    <span>表格条目</span>
+                    <span>{ui("表格条目")}</span>
                     <strong>{activeRecordFocus.recordLabel}</strong>
                   </div>
                   <span className="table-record-focus-state">
-                    {recordFocus?.classificationLabel || "未做语义判断"}
+                    {recordFocus?.classificationLabel || ui("未做语义判断")}
                   </span>
                 </div>
               </section>

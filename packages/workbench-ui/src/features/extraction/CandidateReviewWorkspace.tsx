@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 /* Reuse the main workspace, tree, content renderer, PDF viewer and Inspector.
    This provider binds an authored candidate artifact, without creating a second UI. */
 import { useCallback, useEffect, useState } from "react";
@@ -15,6 +16,7 @@ interface CandidateBootstrap {
 }
 const noOperation = async () => {};
 export function CandidateReviewWorkspace() {
+  const ui = useUiCopy();
   const { route, update } = useWorkspaceRoute();
   const [data, setData] = useState<CandidateBootstrap | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -25,7 +27,7 @@ export function CandidateReviewWorkspace() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   if (error) return <ErrorBlock error={error} onRetry={() => void load()} />;
-  if (!data) return <LoadingBlock label="正在载入原文核对候选" />;
+  if (!data) return <LoadingBlock label={ui("正在载入原文核对候选")} />;
   if (route.reviewCase !== data.caseId) return <ErrorBlock error={new Error("候选标识与当前文档不一致，请从当前核对入口打开。")} onRetry={() => void load()} />;
   const context: WorkspaceContextValue = {
     route: { ...route, task: "extraction", mode: "review", projectId: data.project.id,

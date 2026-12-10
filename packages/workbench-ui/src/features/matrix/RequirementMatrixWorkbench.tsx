@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { CandidateReviewInspector } from "../extraction/CandidateReviewInspector";
 import { CLASSIFICATION_OPTIONS, classificationLabels } from "./classificationFacets";
 import {
@@ -774,11 +775,11 @@ function setId(set: RequirementSet): string {
   return String(set.id || set.requirement_set_id || "");
 }
 
-function requirementSetLabel(set: RequirementSet): string {
+function requirementSetLabel(set: RequirementSet, ui: ReturnType<typeof useUiCopy>): string {
   const explicitLabel = compactText(set.version_label, "");
   if (explicitLabel) return explicitLabel;
   const version = compactText(set.version ?? set.version_number, "");
-  return version ? `版本 ${version}` : "未标号版本";
+  return version ? ui("版本 {0}", [version]) : ui("未标号版本");
 }
 
 function derivedRequirementSetId(payload: JsonRecord): string {
@@ -922,6 +923,7 @@ function MatrixInspector({
   onRetryDetail: () => void;
   analysisExecution: RequirementAnalysisNodeExecution | null;
 }) {
+  const ui = useUiCopy();
   const [disposition, setDisposition] =
     useState<RequirementMatrixNodeDisposition>(node?.disposition || "RETAIN");
   const [dispositionReason, setDispositionReason] = useState(
@@ -1035,8 +1037,8 @@ function MatrixInspector({
     return (
       <EmptyState
         icon="requirement"
-        title="选择一项开始检查"
-        description="检查器会集中显示处置、AI 建议和人工结论。"
+        title={ui("选择一项开始检查")}
+        description={ui("检查器会集中显示处置、AI 建议和人工结论。")}
       />
     );
   }
@@ -1079,18 +1081,18 @@ function MatrixInspector({
     <div className="matrix-inspector-content">
       <header className="matrix-inspector-heading">
         <div>
-          <span>{lens === "review" ? "确认清单" : "分析检查器"}</span>
+          <span>{lens === "review" ? ui("确认清单") : ui("分析检查器")}</span>
           <h2>{matrixNodeLabel(node)}</h2>
         </div>
         <StatusBadge tone={matrixAnalysisTone(displayedAnalysisStatus)}>
-          {displayedAnalysisStatus}
+          {ui(displayedAnalysisStatus)}
         </StatusBadge>
       </header>
 
       {lens === "analysis" && analysisExecution?.status === "FAILED" && (
-        <InlineNotice tone="warning" title="本次分析失败">
+        <InlineNotice tone="warning" title={ui("本次分析失败")}>
           {analysisExecution.error_message ||
-            "当前项本次没有生成新结果；如已有历史结果，仍保留为上一版结果。"}
+            ui("当前项本次没有生成新结果；如已有历史结果，仍保留为上一版结果。")}
         </InlineNotice>
       )}
 
@@ -1101,10 +1103,10 @@ function MatrixInspector({
       )}
 
       {detailError && (
-        <InlineNotice title="版本详情读取失败" tone="warning">
+        <InlineNotice title={ui("版本详情读取失败")} tone="warning">
           {detailError}
           <button className="text-button" type="button" onClick={onRetryDetail}>
-            重试
+            {ui("重试")}
           </button>
         </InlineNotice>
       )}
@@ -1112,13 +1114,13 @@ function MatrixInspector({
       {lens === "review" ? (
         <>
           {isContainer ? (
-            <InlineNotice tone="info" title="内容分组无需单独设置">
-              章节、条款和表格分组负责保留层级，其状态由下级条目汇总。展开后可处理具体条目，也可使用清单上方的批量处理一次应用到当前范围。
+            <InlineNotice tone="info" title={ui("内容分组无需单独设置")}>
+              {ui("章节、条款和表格分组负责保留层级，其状态由下级条目汇总。展开后可处理具体条目，也可使用清单上方的批量处理一次应用到当前范围。")}
             </InlineNotice>
           ) : (
             <>
               <section className="matrix-inspector-section">
-                <p className="section-label">在正式清单中的处理方式</p>
+                <p className="section-label">{ui("在正式清单中的处理方式")}</p>
                 <div className="matrix-disposition-options">
                   {dispositionOptions.map((option) => (
                     <label
@@ -1144,22 +1146,22 @@ function MatrixInspector({
                         }}
                       />
                       <span>
-                        <strong>{option.label}</strong>
-                        <small>{option.description}</small>
+                        <strong>{ui(option.label)}</strong>
+                        <small>{ui(option.description)}</small>
                       </span>
                     </label>
                   ))}
                 </div>
               </section>
               <label className="matrix-inspector-field">
-                <span>处置说明（可选）</span>
+                <span>{ui("处置说明（可选）")}</span>
                 <textarea
                   name="matrix-disposition-reason"
                   autoComplete="off"
                   rows={3}
                   value={dispositionReason}
                   disabled={!canEditDisposition}
-                  placeholder="仅在需要说明排除或保留原因时填写"
+                  placeholder={ui("仅在需要说明排除或保留原因时填写")}
                   onChange={(event) => {
                     setDispositionReason(event.target.value);
                     onSaveState("未保存");
@@ -1168,23 +1170,23 @@ function MatrixInspector({
               </label>
             </>
           )}
-          <InlineNotice tone="info" title="正文保持版本原样">
-            确认清单只决定“需分析 / 仅保留 / 排除”。如需修正文档结构或内容边界，请返回结构整理生成新版本。
+          <InlineNotice tone="info" title={ui("正文保持版本原样")}>
+            {ui("确认清单只决定“需分析 / 仅保留 / 排除”。如需修正文档结构或内容边界，请返回结构整理生成新版本。")}
           </InlineNotice>
           {!isContainer && !canEditDisposition && (
             <p className="matrix-form-hint">
-              只有当前激活且未锁定的需求版本可以修改清单处置。
+              {ui("只有当前激活且未锁定的需求版本可以修改清单处置。")}
             </p>
           )}
         </>
       ) : (
         <>
           {conclusionContract.conclusionSource === "STALE_REFERENCE" && (
-            <InlineNotice tone="warning" title="需重新分析">
-              <p>内容或分析上下文已经变化；上版结果仅作历史追溯，不作为当前结论。</p>
+            <InlineNotice tone="warning" title={ui("需重新分析")}>
+              <p>{ui("内容或分析上下文已经变化；上版结果仅作历史追溯，不作为当前结论。")}</p>
               {staleAssessment && (
                 <p>
-                  上版 AI 建议：
+                  {ui("上版 AI 建议：")}
                   {objectText(
                     staleAssessment.decision ||
                       staleAssessment.compliance_status,
@@ -1192,20 +1194,20 @@ function MatrixInspector({
                 </p>
               )}
               {staleDecision && (
-                <p>上版人工结论：{decisionLabel(staleDecision.decision)}</p>
+                <p>{ui("上版人工结论：")}{ui(decisionLabel(staleDecision.decision))}</p>
               )}
             </InlineNotice>
           )}
           <section className="matrix-inspector-section">
             <div className="matrix-section-title">
               <div>
-                <p className="section-label">{aiConclusionLabel}</p>
+                <p className="section-label">{ui(aiConclusionLabel)}</p>
                 <h3>
                   {assessment
                     ? objectText(
                         assessment.decision || assessment.compliance_status,
                       )
-                    : "尚无可采用的当前 AI 结论"}
+                    : ui("尚无可采用的当前 AI 结论")}
                 </h3>
               </div>
               {assessment?.confidence !== null && assessment?.confidence !== undefined && (
@@ -1214,22 +1216,22 @@ function MatrixInspector({
             </div>
             {assessment?.reason && <p>{String(assessment.reason)}</p>}
             {assessment?.assessment_mode && (
-              <small>分析方式：{assessmentModeLabel(assessment.assessment_mode)}</small>
+              <small>{ui("分析方式：")}{ui(assessmentModeLabel(assessment.assessment_mode))}</small>
             )}
           </section>
 
           {detailLoading ? (
-            <LoadingBlock label="正在读取版本证据" />
+            <LoadingBlock label={ui("正在读取版本证据")} />
           ) : (
             <>
               {evidenceFindings.length > 0 && (
                 <section className="matrix-inspector-section">
-                  <p className="section-label">证据判断</p>
+                  <p className="section-label">{ui("证据判断")}</p>
                   <div className="matrix-evidence-list">
                     {evidenceFindings.map((finding, index) => (
                       <article key={String(finding.retrieval_evidence_id || index)}>
-                        <strong>{objectText(finding.finding) || `证据 ${index + 1}`}</strong>
-                        <p>{objectText(finding.rationale) || "已绑定到当前版本。"}</p>
+                        <strong>{objectText(finding.finding) || ui("证据 {0}", [index + 1])}</strong>
+                        <p>{objectText(finding.rationale) || ui("已绑定到当前版本。")}</p>
                       </article>
                     ))}
                   </div>
@@ -1237,7 +1239,7 @@ function MatrixInspector({
               )}
               {subJudgments.length > 0 && (
                 <section className="matrix-inspector-section">
-                  <p className="section-label">分项判断</p>
+                  <p className="section-label">{ui("分项判断")}</p>
                   {subJudgments.map((item, index) => (
                     <p key={String(item.id || index)}>{objectText(item)}</p>
                   ))}
@@ -1245,7 +1247,7 @@ function MatrixInspector({
               )}
               {missingItems.length > 0 && (
                 <section className="matrix-inspector-section is-warning">
-                  <p className="section-label">待补充信息</p>
+                  <p className="section-label">{ui("待补充信息")}</p>
                   {missingItems.map((item, index) => (
                     <p key={String(item.id || index)}>
                       {objectText(item.item || item.required_input || item)}
@@ -1257,9 +1259,9 @@ function MatrixInspector({
           )}
 
           <section className="matrix-inspector-section is-decision">
-            <p className="section-label">人工修改（可选）</p>
+            <p className="section-label">{ui("人工修改（可选）")}</p>
             <label className="matrix-inspector-field">
-              <span>结论</span>
+              <span>{ui("结论")}</span>
               <select
                 name="matrix-manual-decision"
                 autoComplete="off"
@@ -1270,16 +1272,16 @@ function MatrixInspector({
                   onSaveState("未保存");
                 }}
               >
-                <option value="">保持 AI 结论（未修改）</option>
+                <option value="">{ui("保持 AI 结论（未修改）")}</option>
                 {decisionOptions.map(([value, label]) => (
                   <option value={value} key={value}>
-                    {label}
+                    {ui(label)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="matrix-inspector-field">
-              <span>工程师说明</span>
+              <span>{ui("工程师说明")}</span>
               <textarea
                 name="matrix-decision-reason"
                 autoComplete="off"
@@ -1294,12 +1296,12 @@ function MatrixInspector({
             </label>
             {!matrixAnalysisEligible(node) && (
               <p className="matrix-form-hint">
-                当前项是层级或上下文，不进入单独的符合性判定。
+                {ui("当前项是层级或上下文，不进入单独的符合性判定。")}
               </p>
             )}
             {matrixAnalysisEligible(node) && !canWriteDecision && (
               <p className="matrix-form-hint">
-                人工结论只能写入当前已锁定的确认清单。
+                {ui("人工结论只能写入当前已锁定的确认清单。")}
               </p>
             )}
           </section>
@@ -1308,7 +1310,9 @@ function MatrixInspector({
 
       <footer className="matrix-inspector-footer">
         <span aria-live="polite">
-          {saveState || `当前：${dispositionLabel(node.disposition)}`}
+          {saveState.startsWith("已保存 ")
+            ? ui("已保存 {0}", [saveState.slice("已保存 ".length)])
+            : saveState ? ui(saveState) : ui("当前：{0}", [ui(dispositionLabel(node.disposition))])}
         </span>
         <button
           className="button primary"
@@ -1328,10 +1332,10 @@ function MatrixInspector({
             size={15}
           />
           {saveState === "保存中…"
-            ? "保存中…"
+            ? ui("保存中…")
             : saveState === "保存失败，请重试"
-              ? "重试保存"
-              : "保存"}
+              ? ui("重试保存")
+              : ui("保存")}
           <kbd>⌘↵</kbd>
         </button>
       </footer>
@@ -1344,6 +1348,7 @@ export function RequirementMatrixWorkbench({
 }: {
   lens: RequirementMatrixLens;
 }) {
+  const ui = useUiCopy();
   const {
     route,
     updateRoute,
@@ -3455,20 +3460,20 @@ export function RequirementMatrixWorkbench({
     return (
       <EmptyState
         icon="projects"
-        title="先选择项目和来源文件"
-        description="统一需求矩阵严格绑定项目、文档和需求版本。"
+        title={ui("先选择项目和来源文件")}
+        description={ui("统一需求矩阵严格绑定项目、文档和需求版本。")}
       />
     );
   }
   if (requirementSets === null || matrixLoading) {
-    return <LoadingBlock label="正在读取统一需求矩阵" />;
+    return <LoadingBlock label={ui("正在读取统一需求矩阵")} />;
   }
   if (!selectedSetId) {
     return (
       <EmptyState
         icon="matrix"
-        title="尚无确认清单"
-        description="请先从解析核对开始，完成结构整理并生成确认清单。"
+        title={ui("尚无确认清单")}
+        description={ui("请先从解析核对开始，完成结构整理并生成确认清单。")}
         action={
           <button
             className="button primary"
@@ -3482,7 +3487,7 @@ export function RequirementMatrixWorkbench({
               })
             }
           >
-            前往需求提取
+            {ui("前往需求提取")}
           </button>
         }
       />
@@ -3493,8 +3498,8 @@ export function RequirementMatrixWorkbench({
     return (
       <EmptyState
         icon="refresh"
-        title="该历史版本需要重新提取"
-        description="当前版本缺少可证明的冻结结构或证据，不会用后来变化的整理结果猜测补齐。"
+        title={ui("该历史版本需要重新提取")}
+        description={ui("当前版本缺少可证明的冻结结构或证据，不会用后来变化的整理结果猜测补齐。")}
         action={
           <button
             className="button primary"
@@ -3508,7 +3513,7 @@ export function RequirementMatrixWorkbench({
               })
             }
           >
-            前往需求提取
+            {ui("前往需求提取")}
           </button>
         }
       />
@@ -3518,8 +3523,8 @@ export function RequirementMatrixWorkbench({
     return (
       <EmptyState
         icon="tree"
-        title="需求矩阵尚未生成"
-        description="完成结构整理并生成确认清单后，层级内容会在这里出现。"
+        title={ui("需求矩阵尚未生成")}
+        description={ui("完成结构整理并生成确认清单后，层级内容会在这里出现。")}
         action={
           <button
             className="button primary"
@@ -3533,7 +3538,7 @@ export function RequirementMatrixWorkbench({
               })
             }
           >
-            前往需求提取
+            {ui("前往需求提取")}
           </button>
         }
       />
@@ -3544,25 +3549,25 @@ export function RequirementMatrixWorkbench({
     <>
       {(detailError || tableError) && (
         <div className="matrix-detail-error" role="alert">
-          <InlineNotice title="部分版本内容读取失败" tone="warning">
+          <InlineNotice title={ui("部分版本内容读取失败")} tone="warning">
             {[detailError, tableError].filter(Boolean).join(" ")}
             <button
               className="text-button"
               type="button"
               onClick={() => void loadSelectedDetail()}
             >
-              重试
+              {ui("重试")}
             </button>
           </InlineNotice>
         </div>
       )}
       {selectedRecordPresentationState === "loading" ? (
-        <LoadingBlock label="正在还原当前表格条目…" />
+        <LoadingBlock label={ui("正在还原当前表格条目…")} />
       ) : selectedRecordPresentationState === "error" ? (
         <EmptyState
           icon="matrix"
-          title="当前表格条目尚未还原"
-          description="没有取得可验证的当前行和表头，因此不会用整张原表临时替代。"
+          title={ui("当前表格条目尚未还原")}
+          description={ui("没有取得可验证的当前行和表头，因此不会用整张原表临时替代。")}
           action={
             <button
               className="button secondary"
@@ -3570,7 +3575,7 @@ export function RequirementMatrixWorkbench({
               onClick={() => void loadSelectedDetail()}
             >
               <Icon name="refresh" size={14} />
-              重试
+              {ui("重试")}
             </button>
           }
         />
@@ -3600,20 +3605,20 @@ export function RequirementMatrixWorkbench({
     <div className="matrix-pdf-view">
       <header>
         <div>
-          <span>可信原文</span>
-          <strong>原 PDF · 第 {pdfPage} 页</strong>
+          <span>{ui("可信原文")}</span>
+          <strong>{ui("原 PDF · 第 ")}{pdfPage}{ui(" 页")}</strong>
         </div>
         <div className="matrix-pdf-controls">
           <button
             type="button"
-            aria-label="上一页"
+            aria-label={ui("上一页")}
             disabled={pdfPage <= 1}
             onClick={() => setPdfPage(Math.max(1, pdfPage - 1))}
           >
             <Icon name="chevron" size={14} className="is-back" />
           </button>
           <label>
-            <span className="sr-only">PDF 页码</span>
+            <span className="sr-only">{ui("PDF 页码")}</span>
             <input
               type="number"
               name="matrix-pdf-page"
@@ -3635,7 +3640,7 @@ export function RequirementMatrixWorkbench({
           <span>/ {maxPage}</span>
           <button
             type="button"
-            aria-label="下一页"
+            aria-label={ui("下一页")}
             disabled={pdfPage >= maxPage}
             onClick={() => setPdfPage(Math.min(maxPage, pdfPage + 1))}
           >
@@ -3645,7 +3650,7 @@ export function RequirementMatrixWorkbench({
             href={`/pdf-viewer?pdf=${encodeURIComponent(pdfPath)}&page=${pdfPage}`}
             target="_blank"
             rel="noreferrer"
-            aria-label="在新窗口打开 PDF"
+            aria-label={ui("在新窗口打开 PDF")}
           >
             <Icon name="external" size={14} />
           </a>
@@ -3655,7 +3660,7 @@ export function RequirementMatrixWorkbench({
       <iframe
         ref={pdfFrameRef}
         src={pdfViewerUrl}
-        title="带当前内容框选的原 PDF"
+        title={ui("带当前内容框选的原 PDF")}
       />
     </div>
   );
@@ -3702,26 +3707,26 @@ export function RequirementMatrixWorkbench({
       className="requirement-matrix-workbench"
       data-lens={lens}
       data-active-detail={detailPane}
-      aria-label={lens === "review" ? "需求确认清单" : "需求分析矩阵"}
+      aria-label={lens === "review" ? ui("需求确认清单") : ui("需求分析矩阵")}
     >
       <header className="matrix-workbench-toolbar">
         {lens === "review" ? (
-          <div className="matrix-review-summary" aria-label="确认清单统计">
-            {isCandidateReview ? <><strong>{String(candidateMetadata.sourceCount || 0)} 条原文</strong><span>{String(candidateMetadata.derivedCount || 0)} 条派生</span><span>来源与候选分别保留</span></> : <><strong>{businessContentCount} 项清单内容</strong><span>{actualAnalysisCount} 项需分析</span><span>{businessNonAnalysisCount} 项不分析</span></>}
+          <div className="matrix-review-summary" aria-label={ui("确认清单统计")}>
+            {isCandidateReview ? <><strong>{String(candidateMetadata.sourceCount || 0)}{ui(" 条原文")}</strong><span>{String(candidateMetadata.derivedCount || 0)}{ui(" 条派生")}</span><span>{ui("来源与候选分别保留")}</span></> : <><strong>{businessContentCount}{ui(" 项清单内容")}</strong><span>{actualAnalysisCount}{ui(" 项需分析")}</span><span>{businessNonAnalysisCount}{ui(" 项不分析")}</span></>}
           </div>
         ) : (
           <div className="matrix-workbench-title">
-            <span>需求分析</span>
-            <h1>需求合规矩阵</h1>
+            <span>{ui("需求分析")}</span>
+            <h1>{ui("需求合规矩阵")}</h1>
             <p>
-              {businessContentCount} 项可见内容 · {actualAnalysisCount}{" "}
-              项分析范围
+              {businessContentCount}{ui(" 项可见内容 · ")}{actualAnalysisCount}{" "}
+              {ui("项分析范围")}
             </p>
           </div>
         )}
         <div className="matrix-workbench-actions">
           <label className="matrix-version-select">
-            <span>需求版本</span>
+            <span>{ui("需求版本")}</span>
             <select
               name="matrix-requirement-set"
               autoComplete="off"
@@ -3746,14 +3751,14 @@ export function RequirementMatrixWorkbench({
             >
               {sets.map((set) => (
                 <option value={setId(set)} key={setId(set)}>
-                  {requirementSetLabel(set)}
-                  {setId(set) === activeSetId ? " · 当前" : ""}
+                  {requirementSetLabel(set, ui)}
+                  {setId(set) === activeSetId ? ui(" · 当前") : ""}
                 </option>
               ))}
             </select>
           </label>
           <StatusBadge tone={setStatus === "LOCKED" ? "success" : "warning"}>
-            {setStatus === "LOCKED" ? "已锁定" : "确认中"}
+            {setStatus === "LOCKED" ? ui("已锁定") : ui("确认中")}
           </StatusBadge>
           {!isCandidateReview && canBatchDisposition && (
             <button
@@ -3763,7 +3768,7 @@ export function RequirementMatrixWorkbench({
               onClick={() => setBatchOpen((current) => !current)}
             >
               <Icon name="check" size={15} />
-              批量处理
+              {ui("批量处理")}
             </button>
           )}
           {!isCandidateReview && lens === "review" &&
@@ -3778,8 +3783,8 @@ export function RequirementMatrixWorkbench({
             >
               <Icon name="lock" size={15} />
               {actualAnalysisCount > 0
-                ? `锁定 ${actualAnalysisCount} 条需求并进入分析`
-                : "锁定清单并查看矩阵"}
+                ? ui("锁定 {0} 条需求并进入分析", [actualAnalysisCount])
+                : ui("锁定清单并查看矩阵")}
             </button>
           )}
           {lens === "review" &&
@@ -3791,11 +3796,11 @@ export function RequirementMatrixWorkbench({
                 className="button secondary"
                 type="button"
                 disabled={Boolean(busyAction)}
-                title="保留当前已锁定清单，并创建一份可编辑清单"
+                title={ui("保留当前已锁定清单，并创建一份可编辑清单")}
                 onClick={openUnlockConfirmation}
               >
                 <Icon name="refresh" size={15} />
-                解锁并修改
+                {ui("解锁并修改")}
               </button>
             )}
           {lens === "analysis" &&
@@ -3808,12 +3813,12 @@ export function RequirementMatrixWorkbench({
                   disabled={Boolean(busyAction) || !aiCanCancel}
                   title={
                     aiCancelRequested
-                      ? "停止请求已提交，正在等待当前步骤结束"
+                      ? ui("停止请求已提交，正在等待当前步骤结束")
                       : aiPublishing && !recoverableJobModeValid
-                        ? "本次分析正在原子发布，当前不能停止"
+                        ? ui("本次分析正在原子发布，当前不能停止")
                         : aiCanCancel
-                      ? "停止本次分析"
-                      : "当前任务状态不能停止"
+                      ? ui("停止本次分析")
+                      : ui("当前任务状态不能停止")
                   }
                   onClick={() => {
                     setWorkflowError("");
@@ -3822,23 +3827,23 @@ export function RequirementMatrixWorkbench({
                 >
                   <Icon name="stop" size={15} />
                   {aiCancelRequested
-                    ? "正在停止"
+                    ? ui("正在停止")
                     : aiPublishing && !recoverableJobModeValid
-                      ? "正在发布"
+                      ? ui("正在发布")
                       : aiCanCancel
-                        ? "停止分析"
-                        : "暂不可停止"}
+                        ? ui("停止分析")
+                        : ui("暂不可停止")}
                 </button>
               ) : actualAnalysisCount > 0 ? (
                 analysisActionsSupported ? (
-                  <div className="matrix-analysis-actions" role="group" aria-label="启动需求分析">
+                  <div className="matrix-analysis-actions" role="group" aria-label={ui("启动需求分析")}>
                     <button
                       className="button secondary"
                       type="button"
                       disabled={Boolean(busyAction) || !aiProfileReady || !canAnalyzeCurrent}
                       onClick={() => void openAnalysisConfirmation("CURRENT")}
                     >
-                      分析当前项
+                      {ui("分析当前项")}
                     </button>
                     <button
                       className="button secondary"
@@ -3850,7 +3855,7 @@ export function RequirementMatrixWorkbench({
                       }
                       onClick={() => void openAnalysisConfirmation("SELECTED")}
                     >
-                      分析所选 {selectedAnalysisNodes.length} 项
+                      {ui("分析所选 ")}{selectedAnalysisNodes.length}{ui(" 项")}
                     </button>
                     <button
                       className="button primary"
@@ -3859,7 +3864,7 @@ export function RequirementMatrixWorkbench({
                       onClick={() => void openAnalysisConfirmation("ALL")}
                     >
                       <Icon name="spark" size={15} />
-                      分析全部 {actualAnalysisCount} 项
+                      {ui("分析全部 ")}{actualAnalysisCount}{ui(" 项")}
                     </button>
                   </div>
                 ) : recoverableJobMalformed ? (
@@ -3867,46 +3872,46 @@ export function RequirementMatrixWorkbench({
                     className="button primary"
                     type="button"
                     disabled
-                    title="服务端返回的逐项分析状态不完整；为避免重复任务，暂不允许启动"
+                    title={ui("服务端返回的逐项分析状态不完整；为避免重复任务，暂不允许启动")}
                   >
                     <Icon name="refresh" size={15} />
-                    分析状态需要刷新
+                    {ui("分析状态需要刷新")}
                   </button>
                 ) : legacyAnalysisSupported ? (
                   <button
                     className="button primary"
                     type="button"
                     disabled={Boolean(busyAction) || !aiProfileReady}
-                    title="当前服务端未回显精确范围能力，将沿用安全的全部分析确认流程"
+                    title={ui("当前服务端未回显精确范围能力，将沿用安全的全部分析确认流程")}
                     onClick={openLegacyAnalysisConfirmation}
                   >
                     <Icon name="spark" size={15} />
-                    分析全部 {actualAnalysisCount} 项
+                    {ui("分析全部 ")}{actualAnalysisCount}{ui(" 项")}
                   </button>
                 ) : (
                   <button
                     className="button primary"
                     type="button"
                     disabled
-                    title="服务端分析能力尚未确认，暂不允许启动任务"
+                    title={ui("服务端分析能力尚未确认，暂不允许启动任务")}
                   >
                     <Icon name="spark" size={15} />
-                    分析能力尚未确认
+                    {ui("分析能力尚未确认")}
                   </button>
                 )
               ) : null
           )}
           {selectedSetId !== activeSetId && (
-            <span className="matrix-readonly-note">历史清单只读</span>
+            <span className="matrix-readonly-note">{ui("历史清单只读")}</span>
           )}
         </div>
       </header>
 
       {isCandidateReview && <div className="matrix-workflow-notice"><p>{String(candidateMetadata.scope || "")}</p></div>}
       {(isCandidateReview || matrix?.nodes.some(node => node.classification_paths?.length)) && <div className="matrix-facet-toolbar">
-        <label>需求类别<select aria-label="筛选需求类别" value={category} onChange={event => setCategory(event.target.value)}>{CLASSIFICATION_OPTIONS.map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-        <label>主题标签<select aria-label="筛选主题标签" value={topic} onChange={event => setTopic(event.target.value)}><option value="">全部主题</option>{Object.entries(topicLabels).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-        {(category || topic) && <button type="button" className="text-button" onClick={() => { setCategory(""); setTopic(""); }}>清除分类筛选</button>}
+        <label>{ui("需求类别")}<select aria-label={ui("筛选需求类别")} value={category} onChange={event => setCategory(event.target.value)}>{CLASSIFICATION_OPTIONS.map(([value,label]) => <option value={value} key={value}>{ui(label)}</option>)}</select></label>
+        <label>{ui("主题标签")}<select aria-label={ui("筛选主题标签")} value={topic} onChange={event => setTopic(event.target.value)}><option value="">{ui("全部主题")}</option>{Object.entries(topicLabels).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+        {(category || topic) && <button type="button" className="text-button" onClick={() => { setCategory(""); setTopic(""); }}>{ui("清除分类筛选")}</button>}
         {isCandidateReview && <button type="button" className="button secondary" disabled={exportState === "正在导出…"} onClick={async () => {
           setExportState("正在导出…");
           try {
@@ -3919,7 +3924,7 @@ export function RequirementMatrixWorkbench({
             if (!response.ok) throw new Error("导出未完成，请刷新后重试。");
             const url = URL.createObjectURL(await response.blob()); const link = document.createElement("a"); link.href = url; link.download = "ReqPilotX-原文核对清单.xlsx"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); setExportState(completeSource ? "已导出完整原文矩阵" : "已导出当前命中条目");
           } catch (cause) { setExportState(cause instanceof Error ? cause.message : String(cause)); }
-        }}>{candidateMetadata.exportScope === "COMPLETE_SOURCE" ? "导出完整原文矩阵" : "导出筛选结果"}</button>}
+        }}>{candidateMetadata.exportScope === "COMPLETE_SOURCE" ? ui("导出完整原文矩阵") : ui("导出筛选结果")}</button>}
         <span role="status" aria-live="polite">{exportState}</span>
       </div>}
       {lens === "review" &&
@@ -3929,13 +3934,13 @@ export function RequirementMatrixWorkbench({
               tone={staleAnalysisTargetCount > 0 ? "warning" : "success"}
               title={
                 staleAnalysisTargetCount > 0
-                  ? `本次修改后有 ${staleAnalysisTargetCount} 条分析结果需要重跑`
-                  : "本次修改后没有分析结果需要重跑"
+                  ? ui("本次修改后有 {0} 条分析结果需要重跑", [staleAnalysisTargetCount])
+                  : ui("本次修改后没有分析结果需要重跑")
               }
             >
               {staleAnalysisTargetCount > 0
-                ? "这些结果已标记为历史参考；未受影响的分析与人工结论继续保留。"
-                : "当前没有仍处于分析范围且需要重跑的结果；未受影响结果继续有效。"}
+                ? ui("这些结果已标记为历史参考；未受影响的分析与人工结论继续保留。")
+                : ui("当前没有仍处于分析范围且需要重跑的结果；未受影响结果继续有效。")}
             </InlineNotice>
           </div>
         )}
@@ -3945,15 +3950,15 @@ export function RequirementMatrixWorkbench({
         (zeroAnalysisLocked ||
           (actualAnalysisCount === 0 && setStatus === "LOCKED")) && (
         <div className="matrix-workflow-notice" role="status" aria-live="polite">
-          <InlineNotice tone="success" title="清单已锁定，没有待分析项">
-            <p>全部内容继续保留在当前矩阵中；本次没有启动 AI，也没有进入空分析页面。</p>
+          <InlineNotice tone="success" title={ui("清单已锁定，没有待分析项")}>
+            <p>{ui("全部内容继续保留在当前矩阵中；本次没有启动 AI，也没有进入空分析页面。")}</p>
             <div className="matrix-workflow-notice-actions">
               <button
                 className="button secondary"
                 type="button"
                 onClick={openUnlockConfirmation}
               >
-                解锁并修改
+                {ui("解锁并修改")}
               </button>
               <button
                 className="button secondary"
@@ -3965,7 +3970,7 @@ export function RequirementMatrixWorkbench({
                     })
                 }
               >
-                前往矩阵导出
+                {ui("前往矩阵导出")}
               </button>
             </div>
           </InlineNotice>
@@ -3977,8 +3982,8 @@ export function RequirementMatrixWorkbench({
         setStatus === "LOCKED" &&
         actualAnalysisCount === 0 && (
           <div className="matrix-workflow-notice" role="status" aria-live="polite">
-            <InlineNotice tone="info" title="当前清单没有需要分析的内容">
-              <p>全部业务内容仍保留在矩阵中；这里不会创建空分析任务。</p>
+            <InlineNotice tone="info" title={ui("当前清单没有需要分析的内容")}>
+              <p>{ui("全部业务内容仍保留在矩阵中；这里不会创建空分析任务。")}</p>
               <div className="matrix-workflow-notice-actions">
                 <button
                   className="button secondary"
@@ -3990,7 +3995,7 @@ export function RequirementMatrixWorkbench({
                     })
                   }
                 >
-                  前往矩阵导出
+                  {ui("前往矩阵导出")}
                 </button>
                 <button
                   className="button ghost"
@@ -4002,7 +4007,7 @@ export function RequirementMatrixWorkbench({
                     })
                   }
                 >
-                  返回确认清单
+                  {ui("返回确认清单")}
                 </button>
               </div>
             </InlineNotice>
@@ -4010,34 +4015,34 @@ export function RequirementMatrixWorkbench({
         )}
 
       {lens === "analysis" && currentAiJobId && (
-        <section className="matrix-ai-progress" aria-label="需求分析进度">
+        <section className="matrix-ai-progress" aria-label={ui("需求分析进度")}>
           {recoverableJobMalformed ? (
-            <InlineNotice tone="warning" title="逐项分析状态暂时不完整">
-              为避免重复启动或误重试，当前操作已暂停。请刷新后查看最新状态。
+            <InlineNotice tone="warning" title={ui("逐项分析状态暂时不完整")}>
+              {ui("为避免重复启动或误重试，当前操作已暂停。请刷新后查看最新状态。")}
             </InlineNotice>
           ) : (
             <>
               <span className="sr-only" role="status" aria-live="polite">
-                {aiStageLabel(aiCurrentStage)}，
+                {ui(aiStageLabel(aiCurrentStage))}，
                 {recoverableExecutionStatusValid
-                  ? `已处理 ${aiCompletedCount}/${aiTotalCount}，成功 ${aiSucceededCount ?? 0}，失败 ${aiFailedCount ?? 0}，运行 ${aiActiveCount}，等待 ${aiWaitingCount}，已发布 ${aiPublishedCount}`
-                  : `本次已计算 ${aiCompletedCount}/${aiTotalCount}，本次已发布 ${aiPublishedCount}/${aiTotalCount}`}
+                  ? ui("已处理 {0}/{1}，成功 {2}，失败 {3}，运行 {4}，等待 {5}，已发布 {6}", [aiCompletedCount, aiTotalCount, aiSucceededCount ?? 0, aiFailedCount ?? 0, aiActiveCount, aiWaitingCount, aiPublishedCount])
+                  : ui("本次已计算 {0}/{1}，本次已发布 {2}/{3}", [aiCompletedCount, aiTotalCount, aiPublishedCount, aiTotalCount])}
               </span>
               <div className="matrix-ai-progress-heading">
                 <div>
-                  <strong>{aiStageLabel(aiCurrentStage)}</strong>
+                  <strong>{ui(aiStageLabel(aiCurrentStage))}</strong>
                   <span>
-                    {analysisScopeLabel(aiScope || "ALL")} ·{" "}
+                    {ui(analysisScopeLabel(aiScope || "ALL"))} ·{" "}
                     {recoverableExecutionStatusValid
-                      ? `已处理 ${aiCompletedCount}/${aiTotalCount}`
-                      : `本次已计算 ${aiCompletedCount}/${aiTotalCount}`}
+                      ? ui("已处理 {0}/{1}", [aiCompletedCount, aiTotalCount])
+                      : ui("本次已计算 {0}/{1}", [aiCompletedCount, aiTotalCount])}
                   </span>
                 </div>
                 <div className="matrix-ai-progress-actions">
                   <span className="matrix-ai-publish-mode">
                     {recoverableExecutionStatusValid
-                      ? `逐项发布 · 已发布 ${aiPublishedCount}/${aiTotalCount}`
-                      : `本次已发布 ${aiPublishedCount}/${aiTotalCount}`}
+                      ? ui("逐项发布 · 已发布 {0}/{1}", [aiPublishedCount, aiTotalCount])
+                      : ui("本次已发布 {0}/{1}", [aiPublishedCount, aiTotalCount])}
                   </span>
                   {canRetryFailedAnalysis && (
                     <button
@@ -4052,7 +4057,7 @@ export function RequirementMatrixWorkbench({
                       }
                     >
                       <Icon name="refresh" size={14} />
-                      重试失败 {aiRetryableFailedCount} 项
+                      {ui("重试失败 ")}{aiRetryableFailedCount}{ui(" 项")}
                     </button>
                   )}
                 </div>
@@ -4062,8 +4067,8 @@ export function RequirementMatrixWorkbench({
                 value={aiCompletedCount}
                 aria-label={
                   recoverableExecutionStatusValid
-                    ? `已处理 ${aiCompletedCount} 项，共 ${aiTotalCount} 项`
-                    : `本次已计算 ${aiCompletedCount} 项，共 ${aiTotalCount} 项`
+                    ? ui("已处理 {0} 项，共 {1} 项", [aiCompletedCount, aiTotalCount])
+                    : ui("本次已计算 {0} 项，共 {1} 项", [aiCompletedCount, aiTotalCount])
                 }
                 aria-valuetext={
                   recoverableExecutionStatusValid
@@ -4074,38 +4079,38 @@ export function RequirementMatrixWorkbench({
               <div className="matrix-ai-progress-counts">
                 {recoverableExecutionStatusValid ? (
                   <>
-                    <span>已处理 {aiCompletedCount}</span>
-                    <span>成功 {aiSucceededCount ?? 0}</span>
-                    <span>失败 {aiFailedCount ?? 0}</span>
-                    <span>运行中 {aiActiveCount}</span>
+                    <span>{ui("已处理 ")}{aiCompletedCount}</span>
+                    <span>{ui("成功 ")}{aiSucceededCount ?? 0}</span>
+                    <span>{ui("失败 ")}{aiFailedCount ?? 0}</span>
+                    <span>{ui("运行中 ")}{aiActiveCount}</span>
                     {aiPublishingCount > 0 && (
-                      <span>发布中 {aiPublishingCount}</span>
+                      <span>{ui("发布中 ")}{aiPublishingCount}</span>
                     )}
                     <span>
-                      {aiRemainingLabel} {aiWaitingCount}
+                      {ui(aiRemainingLabel)} {aiWaitingCount}
                     </span>
-                    <span>已发布 {aiPublishedCount}</span>
+                    <span>{ui("已发布 ")}{aiPublishedCount}</span>
                     {aiCancelledCount !== null && aiCancelledCount > 0 && (
-                      <span>未完成 {aiCancelledCount}</span>
+                      <span>{ui("未完成 ")}{aiCancelledCount}</span>
                     )}
                   </>
                 ) : (
                   <>
-                    <span>{aiRemainingLabel} {aiWaitingCount}</span>
-                    <span>运行中 {aiActiveCount}</span>
-                    <span>本次已计算 {aiCompletedCount}</span>
-                    <span>本次已发布 {aiPublishedCount}</span>
+                    <span>{ui(aiRemainingLabel)} {aiWaitingCount}</span>
+                    <span>{ui("运行中 ")}{aiActiveCount}</span>
+                    <span>{ui("本次已计算 ")}{aiCompletedCount}</span>
+                    <span>{ui("本次已发布 ")}{aiPublishedCount}</span>
                     {aiFailedCount !== null && (
-                      <span>失败 {aiFailedCount}</span>
+                      <span>{ui("失败 ")}{aiFailedCount}</span>
                     )}
-                    {currentAiStatus === "FAILED" && <span>任务失败</span>}
+                    {currentAiStatus === "FAILED" && <span>{ui("任务失败")}</span>}
                   </>
                 )}
               </div>
               {(aiCurrentRequirement || aiLastMessage) && (
                 <p>
                   {aiCurrentRequirement && (
-                    <strong>当前 {aiCurrentRequirement}</strong>
+                    <strong>{ui("当前 ")}{aiCurrentRequirement}</strong>
                   )}
                   {aiLastMessage && <span>{aiLastMessage}</span>}
                 </p>
@@ -4117,26 +4122,26 @@ export function RequirementMatrixWorkbench({
 
       <Dialog
         open={workflowDialog === "lock"}
-        title="锁定确认清单"
+        title={ui("锁定确认清单")}
         className="confirm-action-dialog matrix-workflow-dialog"
         busy={workflowPending === "lock"}
         onClose={closeWorkflowDialog}
       >
         <header>
           <div>
-            <p className="section-label">锁定确认清单</p>
+            <p className="section-label">{ui("锁定确认清单")}</p>
             <h2>
               {lockReadinessLoading
-                ? "正在检查锁定范围"
+                ? ui("正在检查锁定范围")
                 : lockWillEnterAnalysis
-                ? `锁定 ${lockAnalysisCount} 条需求并进入分析`
-                : "锁定清单并查看矩阵"}
+                ? ui("锁定 {0} 条需求并进入分析", [lockAnalysisCount])
+                : ui("锁定清单并查看矩阵")}
             </h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭锁定确认"
+            aria-label={ui("关闭锁定确认")}
             disabled={workflowPending === "lock"}
             onClick={closeWorkflowDialog}
           >
@@ -4145,7 +4150,7 @@ export function RequirementMatrixWorkbench({
         </header>
         <div className="matrix-workflow-dialog-body">
           {lockReadinessLoading && (
-            <LoadingBlock label="正在读取清单数量和风险…" />
+            <LoadingBlock label={ui("正在读取清单数量和风险…")} />
           )}
           {workflowDialog === "lock" && workflowError && (
             <div
@@ -4155,7 +4160,7 @@ export function RequirementMatrixWorkbench({
               tabIndex={-1}
             >
               <div>
-                <strong>{workflowConflict ? "锁定范围需要更新" : "暂时无法锁定"}</strong>
+                <strong>{workflowConflict ? ui("锁定范围需要更新") : ui("暂时无法锁定")}</strong>
                 <p>{workflowError}</p>
               </div>
               <button
@@ -4165,7 +4170,7 @@ export function RequirementMatrixWorkbench({
                 onClick={() => void loadLockReadiness(true)}
               >
                 <Icon name="refresh" size={15} />
-                重新读取摘要
+                {ui("重新读取摘要")}
               </button>
             </div>
           )}
@@ -4173,87 +4178,87 @@ export function RequirementMatrixWorkbench({
             <>
               <dl className="matrix-action-receipt matrix-lock-receipt">
                 <div>
-                  <dt>清单内容</dt>
+                  <dt>{ui("清单内容")}</dt>
                   <dd>{lockReadiness.counts.visible_content}</dd>
                 </div>
                 <div>
-                  <dt>需分析</dt>
+                  <dt>{ui("需分析")}</dt>
                   <dd>{lockReadiness.counts.analysis_targets}</dd>
                 </div>
                 <div>
-                  <dt>仅保留</dt>
+                  <dt>{ui("仅保留")}</dt>
                   <dd>{lockReadiness.counts.retained_visible}</dd>
                 </div>
                 <div>
-                  <dt>排除分析</dt>
+                  <dt>{ui("排除分析")}</dt>
                   <dd>{lockReadiness.counts.excluded_visible}</dd>
                 </div>
               </dl>
-              <section className="matrix-lock-readiness-details" aria-label="锁定清单明细">
+              <section className="matrix-lock-readiness-details" aria-label={ui("锁定清单明细")}>
                 <div>
-                  <strong>内容分类</strong>
+                  <strong>{ui("内容分类")}</strong>
                   {lockClassificationCountsAvailable ? (
                     <>
                       <span>
-                        技术内容 {lockReadiness.counts.technical_source_entries}
+                        {ui("技术内容 ")}{lockReadiness.counts.technical_source_entries}
                       </span>
                       <span>
-                        非技术内容{" "}
+                        {ui("非技术内容")}{" "}
                         {lockReadiness.counts.non_technical_source_entries}
                       </span>
                       <span>
-                        信息内容{" "}
+                        {ui("信息内容")}{" "}
                         {lockReadiness.counts.information_source_entries}
                       </span>
                     </>
                   ) : (
-                    <span>未记录</span>
+                    <span>{ui("未记录")}</span>
                   )}
                 </div>
                 <div>
-                  <strong>条目构成</strong>
+                  <strong>{ui("条目构成")}</strong>
                   {lockCompositionCountsAvailable ? (
                     <>
                       <span>
-                        原文条目 {lockReadiness.counts.source_entries}
+                        {ui("原文条目 ")}{lockReadiness.counts.source_entries}
                       </span>
                       <span>
-                        拆分后需求 {lockReadiness.counts.atomic_requirements}
+                        {ui("拆分后需求 ")}{lockReadiness.counts.atomic_requirements}
                       </span>
                       <span>
-                        不单独分析 {lockReadiness.counts.skipped_visible}
+                        {ui("不单独分析 ")}{lockReadiness.counts.skipped_visible}
                       </span>
                     </>
                   ) : (
-                    <span>未记录</span>
+                    <span>{ui("未记录")}</span>
                   )}
                 </div>
               </section>
               {lockCountMetadataUnavailable && (
-                <InlineNotice tone="info" title="明细来源未证明">
-                  当前版本没有提供可验证的分类与条目构成来源；系统不会把兼容数值冒充真实统计，也不会据此改变锁定资格。
+                <InlineNotice tone="info" title={ui("明细来源未证明")}>
+                  {ui("当前版本没有提供可验证的分类与条目构成来源；系统不会把兼容数值冒充真实统计，也不会据此改变锁定资格。")}
                 </InlineNotice>
               )}
               {lockReadiness.hard_blockers.length > 0 && (
-                <InlineNotice tone="danger" title="需要先处理以下问题">
+                <InlineNotice tone="danger" title={ui("需要先处理以下问题")}>
                   <ul className="matrix-readiness-messages">
                     {lockReadiness.hard_blockers.map((item, index) => (
-                      <li key={`blocker-${index}`}>{lockReadinessItemMessage(item)}</li>
+                      <li key={`blocker-${index}`}>{ui(lockReadinessItemMessage(item))}</li>
                     ))}
                   </ul>
                 </InlineNotice>
               )}
               {!lockReadiness.can_lock &&
                 lockReadiness.hard_blockers.length === 0 && (
-                  <InlineNotice tone="danger" title="当前清单暂时不能锁定">
-                    请重新读取摘要；如果问题持续，请返回清单检查内容。
+                  <InlineNotice tone="danger" title={ui("当前清单暂时不能锁定")}>
+                    {ui("请重新读取摘要；如果问题持续，请返回清单检查内容。")}
                   </InlineNotice>
                 )}
               {lockReadiness.warnings.length > 0 && (
-                <InlineNotice tone="warning" title="可带风险继续">
+                <InlineNotice tone="warning" title={ui("可带风险继续")}>
                   <ul className="matrix-readiness-messages">
                     {lockReadiness.warnings.map((item, index) => (
-                      <li key={`warning-${index}`}>{lockReadinessItemMessage(item)}</li>
+                      <li key={`warning-${index}`}>{ui(lockReadinessItemMessage(item))}</li>
                     ))}
                   </ul>
                 </InlineNotice>
@@ -4262,13 +4267,13 @@ export function RequirementMatrixWorkbench({
                 tone={lockWillEnterAnalysis ? "info" : "warning"}
                 title={
                   lockWillEnterAnalysis
-                    ? "锁定不会自动运行分析"
-                    : "当前没有需要分析的内容"
+                    ? ui("锁定不会自动运行分析")
+                    : ui("当前没有需要分析的内容")
                 }
               >
                 {lockWillEnterAnalysis
-                  ? "锁定后进入分析页面，仍需再次确认才会启动；进入页面本身不会运行 AI。"
-                  : "锁定后停留在当前矩阵，不调用 AI；你可以直接导出，或解锁并修改处理方式。"}
+                  ? ui("锁定后进入分析页面，仍需再次确认才会启动；进入页面本身不会运行 AI。")
+                  : ui("锁定后停留在当前矩阵，不调用 AI；你可以直接导出，或解锁并修改处理方式。")}
               </InlineNotice>
             </>
           )}
@@ -4280,7 +4285,7 @@ export function RequirementMatrixWorkbench({
             disabled={workflowPending === "lock"}
             onClick={closeWorkflowDialog}
           >
-            返回检查
+            {ui("返回检查")}
           </button>
           <button
             ref={lockConfirmButtonRef}
@@ -4298,30 +4303,30 @@ export function RequirementMatrixWorkbench({
           >
             <Icon name="lock" size={15} />
             {workflowPending === "lock"
-              ? "正在锁定…"
+              ? ui("正在锁定…")
               : lockWillEnterAnalysis
-              ? `锁定并进入分析 · ${lockAnalysisCount} 项`
-              : "锁定清单"}
+              ? ui("锁定并进入分析 · {0} 项", [lockAnalysisCount])
+              : ui("锁定清单")}
           </button>
         </footer>
       </Dialog>
 
       <Dialog
         open={workflowDialog === "unlock"}
-        title="解锁并修改"
+        title={ui("解锁并修改")}
         className="confirm-action-dialog matrix-workflow-dialog"
         busy={workflowPending === "unlock"}
         onClose={closeWorkflowDialog}
       >
         <header>
           <div>
-            <p className="section-label">确认清单</p>
-            <h2>解锁并修改</h2>
+            <p className="section-label">{ui("确认清单")}</p>
+            <h2>{ui("解锁并修改")}</h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭解锁确认"
+            aria-label={ui("关闭解锁确认")}
             disabled={workflowPending === "unlock"}
             onClick={closeWorkflowDialog}
           >
@@ -4329,11 +4334,11 @@ export function RequirementMatrixWorkbench({
           </button>
         </header>
         <div className="matrix-workflow-dialog-body">
-          <InlineNotice tone="info" title="当前已锁定清单会继续保留">
-            系统会创建一份可编辑清单并切换过去，不会改写当前已锁定清单。
+          <InlineNotice tone="info" title={ui("当前已锁定清单会继续保留")}>
+            {ui("系统会创建一份可编辑清单并切换过去，不会改写当前已锁定清单。")}
           </InlineNotice>
           <p className="matrix-workflow-explanation">
-            未修改内容的分析结果会继续使用；修改后，系统只提示实际需要重新分析的内容。
+            {ui("未修改内容的分析结果会继续使用；修改后，系统只提示实际需要重新分析的内容。")}
           </p>
           {workflowDialog === "unlock" && workflowError && (
             <div
@@ -4343,7 +4348,7 @@ export function RequirementMatrixWorkbench({
               tabIndex={-1}
             >
               <div>
-                <strong>{workflowConflict ? "清单需要重新检查" : "暂时无法解锁"}</strong>
+                <strong>{workflowConflict ? ui("清单需要重新检查") : ui("暂时无法解锁")}</strong>
                 <p>{workflowError}</p>
               </div>
             </div>
@@ -4359,7 +4364,7 @@ export function RequirementMatrixWorkbench({
               else closeWorkflowDialog();
             }}
           >
-            {workflowConflict ? "关闭并重新检查" : "保持锁定"}
+            {workflowConflict ? ui("关闭并重新检查") : ui("保持锁定")}
           </button>
           <button
             className="button primary"
@@ -4372,7 +4377,7 @@ export function RequirementMatrixWorkbench({
             onClick={() => void deriveEditableConfirmation()}
           >
             <Icon name="refresh" size={15} />
-            {workflowPending === "unlock" ? "正在解锁…" : "解锁并继续修改"}
+            {workflowPending === "unlock" ? ui("正在解锁…") : ui("解锁并继续修改")}
           </button>
         </footer>
       </Dialog>
@@ -4384,7 +4389,7 @@ export function RequirementMatrixWorkbench({
             ? legacyAnalysisSupported
             : analysisRequestCapabilityAvailable)
         }
-        title={legacyAnalysisConfirmation ? "分析全部需求" : "确认分析范围"}
+        title={legacyAnalysisConfirmation ? ui("分析全部需求") : ui("确认分析范围")}
         className="confirm-action-dialog matrix-workflow-dialog"
         busy={
           analysisPreviewLoading || workflowPending === "analysis"
@@ -4393,19 +4398,19 @@ export function RequirementMatrixWorkbench({
       >
         <header>
           <div>
-            <p className="section-label">需求分析范围</p>
+            <p className="section-label">{ui("需求分析范围")}</p>
             <h2>
               {analysisPreviewLoading
-                ? "正在核对实际目标"
+                ? ui("正在核对实际目标")
                 : legacyAnalysisConfirmation
-                  ? `分析全部 ${actualAnalysisCount} 项`
-                : `${analysisScopeLabel(analysisScopeRequest?.scope || "ALL")} · ${analysisScopePreview?.target_count ?? 0} 项`}
+                  ? ui("分析全部 {0} 项", [actualAnalysisCount])
+                : ui("{0} · {1} 项", [ui(analysisScopeLabel(analysisScopeRequest?.scope || "ALL")), analysisScopePreview?.target_count ?? 0])}
             </h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭分析确认"
+            aria-label={ui("关闭分析确认")}
             disabled={workflowPending === "analysis"}
             onClick={closeWorkflowDialog}
           >
@@ -4414,7 +4419,7 @@ export function RequirementMatrixWorkbench({
         </header>
         <div className="matrix-workflow-dialog-body">
           {analysisPreviewLoading && (
-            <LoadingBlock label="正在从锁定清单核对范围…" />
+            <LoadingBlock label={ui("正在从锁定清单核对范围…")} />
           )}
           {analysisPreviewError && (
             <div
@@ -4424,7 +4429,7 @@ export function RequirementMatrixWorkbench({
               tabIndex={-1}
             >
               <div>
-                <strong>分析范围需要重新核对</strong>
+                <strong>{ui("分析范围需要重新核对")}</strong>
                 <p>{analysisPreviewError}</p>
               </div>
             </div>
@@ -4433,16 +4438,16 @@ export function RequirementMatrixWorkbench({
             <>
               <dl className="matrix-action-receipt">
                 <div>
-                  <dt>实际目标</dt>
+                  <dt>{ui("实际目标")}</dt>
                   <dd>{actualAnalysisCount}</dd>
                 </div>
                 <div>
-                  <dt>范围</dt>
-                  <dd>全部需分析项</dd>
+                  <dt>{ui("范围")}</dt>
+                  <dd>{ui("全部需分析项")}</dd>
                 </div>
                 <div>
-                  <dt>分析方案</dt>
-                  <dd>{selectedAiProfile?.label || selectedAiProfileId || "默认方案"}</dd>
+                  <dt>{ui("分析方案")}</dt>
+                  <dd>{selectedAiProfile?.label || selectedAiProfileId || ui("默认方案")}</dd>
                 </div>
               </dl>
               {workflowError && (
@@ -4453,16 +4458,16 @@ export function RequirementMatrixWorkbench({
                   tabIndex={-1}
                 >
                   <div>
-                    <strong>分析任务没有创建</strong>
+                    <strong>{ui("分析任务没有创建")}</strong>
                     <p>{workflowError}</p>
                   </div>
                 </div>
               )}
-              <InlineNotice tone="info" title="打开窗口不会启动分析">
-                当前服务端未回显精确范围能力，因此只提供安全的“全部分析”兼容流程；点击下方确认后才会创建任务。
+              <InlineNotice tone="info" title={ui("打开窗口不会启动分析")}>
+                {ui("当前服务端未回显精确范围能力，因此只提供安全的“全部分析”兼容流程；点击下方确认后才会创建任务。")}
               </InlineNotice>
-              <InlineNotice tone="warning" title="更新服务端后可使用精确范围">
-                服务端回显范围预览能力后，这里会显示“当前项、所选项、全部”三个动作和实际跳过原因。
+              <InlineNotice tone="warning" title={ui("更新服务端后可使用精确范围")}>
+                {ui("服务端回显范围预览能力后，这里会显示“当前项、所选项、全部”三个动作和实际跳过原因。")}
               </InlineNotice>
             </>
           )}
@@ -4470,18 +4475,18 @@ export function RequirementMatrixWorkbench({
             <>
               <dl className="matrix-action-receipt">
                 <div>
-                  <dt>实际目标</dt>
+                  <dt>{ui("实际目标")}</dt>
                   <dd>{analysisScopePreview.target_count}</dd>
                 </div>
                 <div>
-                  <dt>跳过内容</dt>
+                  <dt>{ui("跳过内容")}</dt>
                   <dd>{analysisScopePreview.skipped_count}</dd>
                 </div>
                 {analysisScopePreview.schema_version ===
                   "requirement-analysis-scope-preview/v2" &&
                   analysisScopePreview.scope === "FAILED_ONLY" && (
                     <div>
-                      <dt>原失败项</dt>
+                      <dt>{ui("原失败项")}</dt>
                       <dd>{analysisScopePreview.source_failed_count}</dd>
                     </div>
                   )}
@@ -4489,7 +4494,7 @@ export function RequirementMatrixWorkbench({
                   "requirement-analysis-scope-preview/v2" &&
                   analysisScopePreview.already_current_count > 0 && (
                     <div>
-                      <dt>已是最新结果</dt>
+                      <dt>{ui("已是最新结果")}</dt>
                       <dd>{analysisScopePreview.already_current_count}</dd>
                     </div>
                   )}
@@ -4498,18 +4503,18 @@ export function RequirementMatrixWorkbench({
                   analysisScopePreview.scope === "FAILED_ONLY" &&
                   analysisScopePreview.retry_skipped_count > 0 && (
                     <div>
-                      <dt>已不再适用</dt>
+                      <dt>{ui("已不再适用")}</dt>
                       <dd>{analysisScopePreview.retry_skipped_count}</dd>
                     </div>
                   )}
                 <div>
-                  <dt>分析方案</dt>
-                  <dd>{selectedAiProfile?.label || selectedAiProfileId || "默认方案"}</dd>
+                  <dt>{ui("分析方案")}</dt>
+                  <dd>{selectedAiProfile?.label || selectedAiProfileId || ui("默认方案")}</dd>
                 </div>
               </dl>
               {analysisScopePreview.target_examples.length > 0 && (
-                <section className="matrix-analysis-preview-list" aria-label="分析目标示例">
-                  <strong>目标示例</strong>
+                <section className="matrix-analysis-preview-list" aria-label={ui("分析目标示例")}>
+                  <strong>{ui("目标示例")}</strong>
                   <ul>
                     {analysisScopePreview.target_examples.slice(0, 5).map((item) => (
                       <li key={item.node_id}>
@@ -4523,28 +4528,28 @@ export function RequirementMatrixWorkbench({
                 </section>
               )}
               {Object.keys(analysisScopePreview.skipped_reason_counts).length > 0 && (
-                <section className="matrix-analysis-preview-list" aria-label="跳过原因">
-                  <strong>跳过原因</strong>
+                <section className="matrix-analysis-preview-list" aria-label={ui("跳过原因")}>
+                  <strong>{ui("跳过原因")}</strong>
                   <ul>
                     {Object.entries(
                       analysisScopePreview.skipped_reason_counts,
                     ).map(([reason, count]) => (
                         <li key={reason}>
-                          {analysisSkipReasonLabel(reason)} · {count} 项
+                          {ui(analysisSkipReasonLabel(reason))} · {count}{ui(" 项")}
                         </li>
                     ))}
                   </ul>
                 </section>
               )}
               {analysisScopePreview.target_count === 0 && (
-                <InlineNotice tone="warning" title="当前范围没有可分析需求">
+                <InlineNotice tone="warning" title={ui("当前范围没有可分析需求")}>
                   {analysisScopePreview.scope === "FAILED_ONLY"
-                    ? "这些失败项已不再需要重试，或已由其他任务生成最新结果。"
-                    : "请选择标记为“需分析”的需求叶节点，或改用“分析全部”。"}
+                    ? ui("这些失败项已不再需要重试，或已由其他任务生成最新结果。")
+                    : ui("请选择标记为“需分析”的需求叶节点，或改用“分析全部”。")}
                 </InlineNotice>
               )}
-              <InlineNotice tone="info" title="打开窗口不会启动分析">
-                只有点击下方确认按钮才会创建任务。
+              <InlineNotice tone="info" title={ui("打开窗口不会启动分析")}>
+                {ui("只有点击下方确认按钮才会创建任务。")}
               </InlineNotice>
               {analysisScopePreview.schema_version ===
               "requirement-analysis-scope-preview/v2" ? (
@@ -4552,17 +4557,17 @@ export function RequirementMatrixWorkbench({
                   tone="info"
                   title={
                     analysisScopePreview.scope === "FAILED_ONLY"
-                      ? "只重试仍失败的项目"
-                      : "成功结果会逐项保留"
+                      ? ui("只重试仍失败的项目")
+                      : ui("成功结果会逐项保留")
                   }
                 >
                   {analysisScopePreview.scope === "FAILED_ONLY"
-                    ? "已成功并发布的项目不会重复分析；本次只处理预览中的失败项。"
-                    : "每项成功后会独立发布；其他项目失败或停止，不会撤回已经发布的成功结果。"}
+                    ? ui("已成功并发布的项目不会重复分析；本次只处理预览中的失败项。")
+                    : ui("每项成功后会独立发布；其他项目失败或停止，不会撤回已经发布的成功结果。")}
                 </InlineNotice>
               ) : (
-                <InlineNotice tone="warning" title="本阶段按整批原子发布">
-                  只有本次范围全部完成后才统一发布；停止或失败时，本次已计算项仍记为已发布 0 项。
+                <InlineNotice tone="warning" title={ui("本阶段按整批原子发布")}>
+                  {ui("只有本次范围全部完成后才统一发布；停止或失败时，本次已计算项仍记为已发布 0 项。")}
                 </InlineNotice>
               )}
             </>
@@ -4575,7 +4580,7 @@ export function RequirementMatrixWorkbench({
             disabled={workflowPending === "analysis"}
             onClick={closeWorkflowDialog}
           >
-            取消
+            {ui("取消")}
           </button>
           <button
             className="button primary"
@@ -4612,40 +4617,40 @@ export function RequirementMatrixWorkbench({
               size={15}
             />
             {workflowPending === "analysis"
-              ? "正在启动…"
+              ? ui("正在启动…")
               : legacyAnalysisConfirmation
-                ? `开始分析全部 ${actualAnalysisCount} 项`
+                ? ui("开始分析全部 {0} 项", [actualAnalysisCount])
                 : analysisRetryKind === "preview"
-                  ? "重新核对范围"
+                  ? ui("重新核对范围")
                   : analysisRetryKind === "start"
-                    ? `重试启动 ${analysisScopePreview?.target_count ?? 0} 项`
+                    ? ui("重试启动 {0} 项", [analysisScopePreview?.target_count ?? 0])
                     : analysisScopeRequest?.scope === "FAILED_ONLY"
-                      ? `开始重试 ${analysisScopePreview?.target_count ?? 0} 项`
-                      : `开始分析 ${analysisScopePreview?.target_count ?? 0} 项`}
+                      ? ui("开始重试 {0} 项", [analysisScopePreview?.target_count ?? 0])
+                      : ui("开始分析 {0} 项", [analysisScopePreview?.target_count ?? 0])}
           </button>
         </footer>
       </Dialog>
 
       <Dialog
         open={workflowDialog === "stop"}
-        title="停止需求分析"
+        title={ui("停止需求分析")}
         className="confirm-action-dialog matrix-workflow-dialog"
         busy={workflowPending === "stop"}
         onClose={closeWorkflowDialog}
       >
         <header>
           <div>
-            <p className="section-label">需求分析运行中</p>
+            <p className="section-label">{ui("需求分析运行中")}</p>
             <h2>
               {recoverableExecutionStatusValid
-                ? "停止本次分析？"
-                : "停止本次整批分析？"}
+                ? ui("停止本次分析？")
+                : ui("停止本次整批分析？")}
             </h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭停止分析确认"
+            aria-label={ui("关闭停止分析确认")}
             disabled={workflowPending === "stop"}
             onClick={closeWorkflowDialog}
           >
@@ -4656,30 +4661,30 @@ export function RequirementMatrixWorkbench({
           <dl className="matrix-action-receipt">
             <div>
               <dt>
-                {recoverableExecutionStatusValid ? "已处理" : "本次已计算"}
+                {recoverableExecutionStatusValid ? ui("已处理") : ui("本次已计算")}
               </dt>
               <dd>{aiCompletedCount}</dd>
             </div>
             <div>
-              <dt>本次已发布</dt>
+              <dt>{ui("本次已发布")}</dt>
               <dd>{aiPublishedCount}</dd>
             </div>
             <div>
-              <dt>当前运行</dt>
+              <dt>{ui("当前运行")}</dt>
               <dd>{aiActiveCount}</dd>
             </div>
             <div>
-              <dt>尚未开始</dt>
+              <dt>{ui("尚未开始")}</dt>
               <dd>{aiWaitingCount}</dd>
             </div>
           </dl>
           {recoverableExecutionStatusValid ? (
-            <InlineNotice tone="warning" title="已发布成功项会保留">
-              停止后，等待中的项目不会再启动；可取消的运行项会停止。已经成功并发布的结果不会回退，失败项仍可稍后单独重试。
+            <InlineNotice tone="warning" title={ui("已发布成功项会保留")}>
+              {ui("停止后，等待中的项目不会再启动；可取消的运行项会停止。已经成功并发布的结果不会回退，失败项仍可稍后单独重试。")}
             </InlineNotice>
           ) : (
-            <InlineNotice tone="warning" title="部分计算结果不会发布">
-              当前仍按整批原子发布。停止后会保留任务回执，但本次已经计算的部分不会写成已发布分析结论。
+            <InlineNotice tone="warning" title={ui("部分计算结果不会发布")}>
+              {ui("当前仍按整批原子发布。停止后会保留任务回执，但本次已经计算的部分不会写成已发布分析结论。")}
             </InlineNotice>
           )}
           {workflowDialog === "stop" && workflowError && (
@@ -4690,7 +4695,7 @@ export function RequirementMatrixWorkbench({
               tabIndex={-1}
             >
               <div>
-                <strong>停止请求没有提交</strong>
+                <strong>{ui("停止请求没有提交")}</strong>
                 <p>{workflowError}</p>
               </div>
             </div>
@@ -4703,7 +4708,7 @@ export function RequirementMatrixWorkbench({
             disabled={workflowPending === "stop"}
             onClick={closeWorkflowDialog}
           >
-            继续运行
+            {ui("继续运行")}
           </button>
           <button
             className="button danger"
@@ -4712,22 +4717,22 @@ export function RequirementMatrixWorkbench({
             onClick={() => void stopAnalysis()}
           >
             <Icon name="stop" size={15} />
-            {workflowPending === "stop" ? "正在提交…" : "确认停止分析"}
+            {workflowPending === "stop" ? ui("正在提交…") : ui("确认停止分析")}
           </button>
         </footer>
       </Dialog>
 
       {lens === "review" && batchOpen && (
-        <section className="matrix-batch-panel" aria-label="批量处理正式清单">
+        <section className="matrix-batch-panel" aria-label={ui("批量处理正式清单")}>
           <div className="matrix-batch-heading">
             <div>
-              <strong>批量处理例外</strong>
-              <span>只处理叶节点；章节和表格容器继续保留完整层级。</span>
+              <strong>{ui("批量处理例外")}</strong>
+              <span>{ui("只处理叶节点；章节和表格容器继续保留完整层级。")}</span>
             </div>
             <button
               className="icon-button"
               type="button"
-              aria-label="关闭批量处理"
+              aria-label={ui("关闭批量处理")}
               onClick={() => setBatchOpen(false)}
             >
               <Icon name="close" size={16} />
@@ -4735,7 +4740,7 @@ export function RequirementMatrixWorkbench({
           </div>
           <div className="matrix-batch-controls">
             <label>
-              <span>作用范围</span>
+              <span>{ui("作用范围")}</span>
               <select
                 name="matrix-batch-scope"
                 value={batchScope}
@@ -4743,13 +4748,13 @@ export function RequirementMatrixWorkbench({
                   setBatchScope(event.target.value as BatchScope)
                 }
               >
-                <option value="branch">当前分支</option>
-                <option value="filter">当前筛选结果</option>
-                <option value="all">全部清单</option>
+                <option value="branch">{ui("当前分支")}</option>
+                <option value="filter">{ui("当前筛选结果")}</option>
+                <option value="all">{ui("全部清单")}</option>
               </select>
             </label>
             <label>
-              <span>统一处理为</span>
+              <span>{ui("统一处理为")}</span>
               <select
                 name="matrix-batch-disposition"
                 value={batchDisposition}
@@ -4761,19 +4766,19 @@ export function RequirementMatrixWorkbench({
               >
                 {dispositionOptions.map((option) => (
                   <option value={option.value} key={option.value}>
-                    {isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label}
+                    {ui(isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="matrix-batch-reason">
-              <span>统一说明（可选）</span>
+              <span>{ui("统一说明（可选）")}</span>
               <input
                 type="text"
                 name="matrix-batch-reason"
                 autoComplete="off"
                 value={batchReason}
-                placeholder="仅在需要解释本次批量决定时填写"
+                placeholder={ui("仅在需要解释本次批量决定时填写")}
                 onChange={(event) => setBatchReason(event.target.value)}
               />
             </label>
@@ -4781,11 +4786,11 @@ export function RequirementMatrixWorkbench({
           <div className="matrix-batch-preview" role="status" aria-live="polite">
             <div>
               <strong>{batchCandidateNodes.length}</strong>
-              <span>项将改为“{dispositionLabel(batchDisposition)}”</span>
+              <span>{ui("项将改为“")}{ui(dispositionLabel(batchDisposition))}”</span>
             </div>
             <p>
               {batchSkippedCount}{" "}
-              项保持不变或因容器/分析资格不适用而跳过。提交前不会修改清单。
+              {ui("项保持不变或因容器/分析资格不适用而跳过。提交前不会修改清单。")}
             </p>
             <button
               className="button primary"
@@ -4793,7 +4798,7 @@ export function RequirementMatrixWorkbench({
               disabled={!batchCandidateNodes.length || batchState === "保存中…"}
               onClick={() => void applyBatchDisposition()}
             >
-              {batchState === "保存中…" ? "正在应用…" : "确认批量应用"}
+              {batchState === "保存中…" ? ui("正在应用…") : ui("确认批量应用")}
             </button>
           </div>
         </section>
@@ -4808,7 +4813,7 @@ export function RequirementMatrixWorkbench({
               type="button"
               onClick={() => void undoBatchDisposition()}
             >
-              撤销本次批量处理
+              {ui("撤销本次批量处理")}
             </button>
           )}
         </div>
@@ -4822,14 +4827,14 @@ export function RequirementMatrixWorkbench({
             ref={searchInputRef}
             type="search"
             name={`matrix-search-${lens}`}
-            aria-label="搜索需求矩阵"
+            aria-label={ui("搜索需求矩阵")}
             autoComplete="off"
             value={query}
-            placeholder="搜索编号、正文、状态或结论（/）"
+            placeholder={ui("搜索编号、正文、状态或结论（/）")}
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        <div className="matrix-filter-tabs" role="group" aria-label="矩阵主筛选">
+        <div className="matrix-filter-tabs" role="group" aria-label={ui("矩阵主筛选")}>
           {primaryFilterOptions.map((option) => (
             <button
               type="button"
@@ -4838,19 +4843,19 @@ export function RequirementMatrixWorkbench({
               aria-pressed={filter === option.value}
               onClick={() => setFilter(option.value)}
             >
-              {isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label}
+              {ui(isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label)}
             </button>
           ))}
         </div>
         <details className="matrix-more-filters">
           <summary>
             {filter === "tables"
-              ? "更多筛选 · 表格"
+              ? ui("更多筛选 · 表格")
               : filter === "excluded"
-                ? "更多筛选 · 已排除"
-                : "更多筛选"}
+                ? ui("更多筛选 · 已排除")
+                : ui("更多筛选")}
           </summary>
-          <div role="group" aria-label="更多矩阵筛选">
+          <div role="group" aria-label={ui("更多矩阵筛选")}>
             {availableSecondaryFilterOptions.map((option) => (
               <button
                 type="button"
@@ -4862,21 +4867,21 @@ export function RequirementMatrixWorkbench({
                   event.currentTarget.closest("details")?.removeAttribute("open");
                 }}
               >
-                {isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label}
+                {ui(isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label)}
               </button>
             ))}
           </div>
         </details>
         {scopedAnalysisSupported && (
           <div className="matrix-analysis-selection" role="status" aria-live="polite">
-            <span>已选 {selectedAnalysisNodes.length} 项</span>
+            <span>{ui("已选 ")}{selectedAnalysisNodes.length}{ui(" 项")}</span>
             {selectedAnalysisNodes.length > 0 && !aiRunning && (
               <button
                 className="text-button"
                 type="button"
                 onClick={() => setAnalysisSelectionList([])}
               >
-                清除
+                {ui("清除")}
               </button>
             )}
           </div>
@@ -4886,7 +4891,7 @@ export function RequirementMatrixWorkbench({
           selectedNode &&
           !matrixAnalysisEligible(selectedNode) && (
           <span className="matrix-analysis-current-note" role="status">
-            当前内容不单独分析，请选择需求叶节点
+            {ui("当前内容不单独分析，请选择需求叶节点")}
           </span>
         )}
         {lens === "analysis" &&
@@ -4895,7 +4900,7 @@ export function RequirementMatrixWorkbench({
           !aiRunning &&
           !aiProfileReady && (
             <span className="matrix-ai-readiness-note" role="status">
-              智能分析未配置，可继续人工处理与导出；需要 AI 建议时，请在右上角“管理员设置”完成连接。
+              {ui("智能分析未配置，可继续人工处理与导出；需要 AI 建议时，请在右上角“管理员设置”完成连接。")}
             </span>
           )}
         {(query.trim() || filter !== "all" || category || topic) && (
@@ -4904,36 +4909,36 @@ export function RequirementMatrixWorkbench({
               role="status"
               aria-live="polite"
             >
-              {matchCounts.matched} 项命中 · 保留{" "}
-              {matchCounts.retainedAncestors} 个父级路径
+              {matchCounts.matched}{ui(" 项命中 · 保留")}{" "}
+              {matchCounts.retainedAncestors}{ui(" 个父级路径")}
           </span>
         )}
         {matrixRefreshPending && (
           <span className="matrix-refresh-notice" role="status">
-            AI 分析已完成；保存或撤销当前修改后刷新结果
+            {ui("AI 分析已完成；保存或撤销当前修改后刷新结果")}
           </span>
         )}
-        <div className="matrix-detail-switch" role="group" aria-label="详情视图">
+        <div className="matrix-detail-switch" role="group" aria-label={ui("详情视图")}>
           <button
             type="button"
             className={detailPane === "source" ? "is-active" : ""}
             onClick={() => setDetailPane("source")}
           >
-            完整内容
+            {ui("完整内容")}
           </button>
           <button
             type="button"
             className={detailPane === "pdf" ? "is-active" : ""}
             onClick={() => setDetailPane("pdf")}
           >
-            原 PDF
+            {ui("原 PDF")}
           </button>
           <button
             type="button"
             className={detailPane === "inspector" ? "is-active" : ""}
             onClick={() => setDetailPane("inspector")}
           >
-            分析
+            {ui("分析")}
           </button>
         </div>
       </div>
@@ -4947,7 +4952,7 @@ export function RequirementMatrixWorkbench({
           <section
             ref={setTreePaneElement}
             className="matrix-tree-pane matrix-review-tree-pane"
-            aria-label="确认需求结构树"
+            aria-label={ui("确认需求结构树")}
           >
             <div className="tree-tools matrix-review-tree-tools">
               <label className="search-field">
@@ -4956,15 +4961,15 @@ export function RequirementMatrixWorkbench({
                   ref={searchInputRef}
                   type="search"
                   name="matrix-search-review"
-                  aria-label="搜索确认需求"
+                  aria-label={ui("搜索确认需求")}
                   autoComplete="off"
                   value={query}
-                  placeholder="搜索编号、章节、条款或表格"
+                  placeholder={ui("搜索编号、章节、条款或表格")}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
               <div className="tree-tool-row">
-                <div className="tree-filter-chips" role="group" aria-label="确认需求筛选">
+                <div className="tree-filter-chips" role="group" aria-label={ui("确认需求筛选")}>
                   {primaryFilterOptions.map((option) => (
                     <button
                       type="button"
@@ -4973,12 +4978,12 @@ export function RequirementMatrixWorkbench({
                       aria-pressed={filter === option.value}
                       onClick={() => setFilter(option.value)}
                     >
-                      {isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label}
+                      {ui(isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label)}
                     </button>
                   ))}
                   <details className="matrix-review-more-filters">
-                    <summary>更多</summary>
-                    <div role="group" aria-label="更多确认需求筛选">
+                    <summary>{ui("更多")}</summary>
+                    <div role="group" aria-label={ui("更多确认需求筛选")}>
                       {availableSecondaryFilterOptions.map((option) => (
                         <button
                           type="button"
@@ -4992,7 +4997,7 @@ export function RequirementMatrixWorkbench({
                               ?.removeAttribute("open");
                           }}
                         >
-                          {isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label}
+                          {ui(isCandidateReview ? ({ analysis: "仅需求", pending: "待核对", attention: "需关注" } as Record<string, string>)[option.value] || option.label : option.label)}
                         </button>
                       ))}
                     </div>
@@ -5000,24 +5005,24 @@ export function RequirementMatrixWorkbench({
                 </div>
                 <div className="tree-view-actions">
                   <details ref={treeExpandMenuRef} className="tree-expand-menu">
-                    <summary title="选择确认树展开范围">
-                      展开
+                    <summary title={ui("选择确认树展开范围")}>
+                      {ui("展开")}
                       <Icon name="chevron-down" size={14} />
                     </summary>
                     <div className="tree-expand-menu-popover">
                       <button type="button" onClick={() => expandToDepth(2)}>
-                        展开 2 层
+                        {ui("展开 2 层")}
                       </button>
                       <button type="button" onClick={() => expandToDepth(3)}>
-                        展开 3 层
+                        {ui("展开 3 层")}
                       </button>
                       <button type="button" onClick={expandAll}>
                         {query.trim() || filter !== "all" || category || topic
-                          ? "展开全部筛选结果"
-                          : "全部展开"}
+                          ? ui("展开全部筛选结果")
+                          : ui("全部展开")}
                       </button>
                       <button type="button" onClick={collapseToCurrentPath}>
-                        只保留当前路径
+                        {ui("只保留当前路径")}
                       </button>
                     </div>
                   </details>
@@ -5025,18 +5030,18 @@ export function RequirementMatrixWorkbench({
                     type="button"
                     className="tree-view-action"
                     onClick={collapseAll}
-                    title="将确认树收起到根节点"
+                    title={ui("将确认树收起到根节点")}
                   >
-                    全部收起
+                    {ui("全部收起")}
                   </button>
                   <button
                     type="button"
                     className="tree-view-action is-locate"
                     onClick={revealCurrentNode}
                     disabled={!selectedId}
-                    title="重新展开并定位当前内容"
+                    title={ui("重新展开并定位当前内容")}
                   >
-                    定位当前
+                    {ui("定位当前")}
                   </button>
                 </div>
               </div>
@@ -5044,15 +5049,15 @@ export function RequirementMatrixWorkbench({
             <div className="tree-keyboard-hint">
               <span>{isCandidateReview
                 ? (category || topic || query.trim() || filter !== "all"
-                  ? `命中 ${matchCounts.matched} · 上级背景 ${matchCounts.retainedAncestors}`
-                  : `${rows.length} 项层级/条目`)
-                : `${rows.length} 项`}</span>
-              <span>↑↓ 选择 · ←→ 层级</span>
+                  ? ui("命中 {0} · 上级背景 {1}", [matchCounts.matched, matchCounts.retainedAncestors])
+                  : ui("{0} 项层级/条目", [rows.length]))
+                : ui("{0} 项", [rows.length])}</span>
+              <span>{ui("↑↓ 选择 · ←→ 层级")}</span>
             </div>
             <div
               className="matrix-treegrid-scroll matrix-review-tree-scroll"
               role="tree"
-              aria-label="确认需求层级树"
+              aria-label={ui("确认需求层级树")}
               aria-setsize={rows.length}
               ref={treeScrollRef}
               onScroll={(event) => handleTreeScroll(event.currentTarget)}
@@ -5077,7 +5082,7 @@ export function RequirementMatrixWorkbench({
                         key={row.node.node_id}
                         role="treeitem"
                         data-review-target={isCandidateReview ? row.node.node_id : undefined}
-                        aria-label={isCandidateReview ? `${String(row.node.candidate_review?.sourceId || "")} ${row.node.requirement_code} ${sourceNumber}，${matrixNodeLabel(row.node)}，${classificationLabels(row.node).join("、") || matrixHierarchyLabel(row.node)}` : matrixRowAccessibleName(row)}
+                        aria-label={isCandidateReview ? `${String(row.node.candidate_review?.sourceId || "")} ${row.node.requirement_code} ${sourceNumber}，${matrixNodeLabel(row.node)}，${classificationLabels(row.node).map(label => ui(label)).join("、") || matrixHierarchyLabel(row.node)}` : matrixRowAccessibleName(row)}
                         aria-level={row.depth + 1}
                         aria-posinset={absoluteIndex + 1}
                         aria-setsize={rows.length}
@@ -5102,7 +5107,7 @@ export function RequirementMatrixWorkbench({
                             className="matrix-review-tree-expander"
                             type="button"
                             tabIndex={-1}
-                            aria-label={row.expanded ? "收起" : "展开"}
+                            aria-label={row.expanded ? ui("收起") : ui("展开")}
                             onClick={(event) => {
                               event.stopPropagation();
                               setExpanded(row.node.node_id, !row.expanded);
@@ -5132,9 +5137,9 @@ export function RequirementMatrixWorkbench({
                             {isCandidateReview
                               ? [String(row.node.candidate_review?.sourceId || ""), row.node.requirement_code,
                                  row.node.source_title_role === "AGENT_ASSIGNED" ? "Agent 拟名/编号" : "",
-                                 classificationLabels(row.node).join("；") || String(row.node.candidate_review?.contentRole || matrixHierarchyLabel(row.node)),
+                                 classificationLabels(row.node).map(label => ui(label)).join("；") || String(row.node.candidate_review?.contentRole || matrixHierarchyLabel(row.node)),
                                  (row.node.topic_tags || []).map(tag => topicLabels[tag] || tag).join("、")].filter(Boolean).join(" · ")
-                              : <>{matrixHierarchyLabel(row.node)} · {row.analysisStatus}</>}
+                              : <>{ui(matrixHierarchyLabel(row.node))} · {ui(row.analysisStatus)}</>}
                           </small>
                         </span>
                       </div>
@@ -5144,22 +5149,22 @@ export function RequirementMatrixWorkbench({
               ) : (
                 <EmptyState
                   icon="search"
-                  title="没有符合条件的内容"
-                  description="调整搜索词或筛选条件，父级路径会随匹配项一起保留。"
+                  title={ui("没有符合条件的内容")}
+                  description={ui("调整搜索词或筛选条件，父级路径会随匹配项一起保留。")}
                 />
               )}
             </div>
           </section>
 
           <div className="matrix-review-detail-bar">
-            <span>当前内容</span>
-            <div className="matrix-detail-switch" role="group" aria-label="确认详情视图">
+            <span>{ui("当前内容")}</span>
+            <div className="matrix-detail-switch" role="group" aria-label={ui("确认详情视图")}>
               <button
                 type="button"
                 className={detailPane === "source" ? "is-active" : ""}
                 onClick={() => setDetailPane("source")}
               >
-                完整内容
+                {ui("完整内容")}
               </button>
               {compactReviewLayout && (
                 <button
@@ -5167,7 +5172,7 @@ export function RequirementMatrixWorkbench({
                   className={detailPane === "pdf" ? "is-active" : ""}
                   onClick={() => setDetailPane("pdf")}
                 >
-                  原 PDF
+                  {ui("原 PDF")}
                 </button>
               )}
               <button
@@ -5175,14 +5180,14 @@ export function RequirementMatrixWorkbench({
                 className={detailPane === "inspector" ? "is-active" : ""}
                 onClick={() => setDetailPane("inspector")}
               >
-                {isCandidateReview ? "核对反馈" : "确认处置"}
+                {isCandidateReview ? ui("核对反馈") : ui("确认处置")}
               </button>
             </div>
           </div>
 
           <section
             className="matrix-review-center-pane"
-            aria-label="确认需求完整内容"
+            aria-label={ui("确认需求完整内容")}
           >
             <div className="matrix-review-center-scroll">
               {detailPane === "inspector" ? inspectorSurface : sourceSurface}
@@ -5191,7 +5196,7 @@ export function RequirementMatrixWorkbench({
 
           <aside
             className="matrix-review-pdf-pane"
-            aria-label="确认需求原 PDF"
+            aria-label={ui("确认需求原 PDF")}
           >
             {pdfSurface}
           </aside>
@@ -5201,7 +5206,7 @@ export function RequirementMatrixWorkbench({
         <section
           ref={setTreePaneElement}
           className="matrix-tree-pane"
-          aria-label="需求层级矩阵"
+          aria-label={ui("需求层级矩阵")}
         >
           <div
               className={cx(
@@ -5209,19 +5214,19 @@ export function RequirementMatrixWorkbench({
                 compactMatrixColumns && "is-compact",
               )}
             role="treegrid"
-            aria-label="需求层级与分析状态"
+            aria-label={ui("需求层级与分析状态")}
             aria-colcount={compactMatrixColumns ? 3 : 6}
             aria-rowcount={rows.length + 1}
           >
             <div className="matrix-treegrid-head" role="row">
-              <span role="columnheader">编号</span>
-              <span role="columnheader">内容</span>
-              <span role="columnheader">层级</span>
+              <span role="columnheader">{ui("编号")}</span>
+              <span role="columnheader">{ui("内容")}</span>
+              <span role="columnheader">{ui("层级")}</span>
               {!compactMatrixColumns && (
                 <>
-                  <span role="columnheader">分析状态</span>
-                  <span role="columnheader">AI 结论</span>
-                  <span role="columnheader">人工修改</span>
+                  <span role="columnheader">{ui("分析状态")}</span>
+                  <span role="columnheader">{ui("AI 结论")}</span>
+                  <span role="columnheader">{ui("人工修改")}</span>
                 </>
               )}
             </div>
@@ -5255,7 +5260,7 @@ export function RequirementMatrixWorkbench({
                         role="row"
                         aria-label={matrixRowAccessibleName({
                           ...row,
-                          analysisStatus: displayedAnalysisStatus,
+                          analysisStatus: ui(displayedAnalysisStatus),
                         })}
                         aria-level={row.depth + 1}
                         aria-expanded={row.hasChildren ? row.expanded : undefined}
@@ -5291,7 +5296,7 @@ export function RequirementMatrixWorkbench({
                             <button
                               type="button"
                               tabIndex={-1}
-                              aria-label={row.expanded ? "收起" : "展开"}
+                              aria-label={row.expanded ? ui("收起") : ui("展开")}
                               onClick={(event) => {
                                 event.stopPropagation();
                                 setExpanded(row.node.node_id, !row.expanded);
@@ -5313,7 +5318,7 @@ export function RequirementMatrixWorkbench({
                               <input
                                 className="matrix-analysis-checkbox"
                                 type="checkbox"
-                                aria-label={`选择分析 ${row.node.requirement_code || matrixNodeLabel(row.node)}`}
+                                aria-label={ui("选择分析 {0}", [row.node.requirement_code || matrixNodeLabel(row.node)])}
                                   checked={analysisSelectionIds.has(
                                     row.node.node_id,
                                   )}
@@ -5340,7 +5345,7 @@ export function RequirementMatrixWorkbench({
                           </span>
                         </span>
                         <span role="gridcell">
-                          <em>{matrixHierarchyLabel(row.node)}</em>
+                          <em>{ui(matrixHierarchyLabel(row.node))}</em>
                         </span>
                         {!compactMatrixColumns && (
                           <>
@@ -5350,7 +5355,7 @@ export function RequirementMatrixWorkbench({
                                     displayedAnalysisStatus,
                                   )}
                                 >
-                                {displayedAnalysisStatus}
+                                {ui(displayedAnalysisStatus)}
                               </StatusBadge>
                             </span>
                             <span role="gridcell">{row.aiSuggestion}</span>
@@ -5366,8 +5371,8 @@ export function RequirementMatrixWorkbench({
               ) : (
                 <EmptyState
                   icon="search"
-                  title="没有符合条件的内容"
-                  description="调整搜索词或筛选条件，层级祖先会随匹配项一起保留。"
+                  title={ui("没有符合条件的内容")}
+                  description={ui("调整搜索词或筛选条件，层级祖先会随匹配项一起保留。")}
                 />
               )}
             </div>
@@ -5379,18 +5384,18 @@ export function RequirementMatrixWorkbench({
             "matrix-evidence-pane",
             detailPane === "pdf" ? "is-pdf" : "is-source",
           )}
-          aria-label={detailPane === "pdf" ? "原 PDF 证据" : "完整来源内容"}
+          aria-label={detailPane === "pdf" ? ui("原 PDF 证据") : ui("完整来源内容")}
         >
           {detailPane === "pdf" ? pdfSurface : sourceSurface}
         </section>
 
-        <aside className="matrix-inspector" aria-label="集中式检查器">
+        <aside className="matrix-inspector" aria-label={ui("集中式检查器")}>
           {inspectorSurface}
         </aside>
       </div>
       )}
       <p className="matrix-keyboard-hint">
-        / 搜索 · ↑↓ 选择 · ←→ 展开与返回 · Home/End 首尾 · Enter 打开 · ⌘/Ctrl + Enter 保存并到下一项 · Esc 撤销未保存输入
+        {ui("/ 搜索 · ↑↓ 选择 · ←→ 展开与返回 · Home/End 首尾 · Enter 打开 · ⌘/Ctrl + Enter 保存并到下一项 · Esc 撤销未保存输入")}
       </p>
     </section>
   );

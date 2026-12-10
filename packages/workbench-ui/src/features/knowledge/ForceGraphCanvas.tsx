@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { KnowledgeNode, KnowledgeLink } from "./knowledgeData";
 
@@ -67,6 +68,7 @@ export function ForceGraphCanvas({
   highlightedPath = [],
   isLocalGraph = false,
 }: ForceGraphCanvasProps) {
+  const ui = useUiCopy();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -612,7 +614,7 @@ export function ForceGraphCanvas({
             cursor: "pointer",
           }}
         >
-          重置视角
+          {ui("重置视角")}
         </button>
       )}
     </div>

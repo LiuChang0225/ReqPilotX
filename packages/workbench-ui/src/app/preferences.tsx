@@ -7,48 +7,40 @@ import {
   useMemo,
   useState,
 } from "react";
+import { UiLocaleProvider } from "../shared/i18n/locale";
 
 export type Theme = "light" | "dark";
-
-const copy = {
-  workspace: "需求工作台",
-  projects: "项目管理",
-  documents: "项目管理",
-  prepare: "需求提取",
-  review: "审阅确认",
-  ai: "需求分析",
-  matrix: "矩阵导出",
-  exports: "矩阵导出",
-  settings: "管理员设置",
-} as const;
-
-type CopyKey = keyof typeof copy;
 
 interface PreferencesContextValue {
   theme: Theme;
   toggleTheme: () => void;
-  t: (key: CopyKey) => string;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 function initialTheme(): Theme {
-  return localStorage.getItem("reqx-theme") === "dark" ? "dark" : "light";
+  try {
+    return localStorage.getItem("reqx-theme") === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 
 export function PreferencesProvider({ children }: PropsWithChildren) {
   const [theme, updateTheme] = useState<Theme>(initialTheme);
 
   useEffect(() => {
-    document.documentElement.lang = "zh-CN";
     document.documentElement.dataset.theme = theme;
-    localStorage.removeItem("reqx-language");
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
     updateTheme((current) => {
       const next = current === "light" ? "dark" : "light";
-      localStorage.setItem("reqx-theme", next);
+      try {
+        localStorage.setItem("reqx-theme", next);
+      } catch {
+        // Theme changes still apply when storage is unavailable.
+      }
       document.documentElement.dataset.theme = next;
       return next;
     });
@@ -58,14 +50,13 @@ export function PreferencesProvider({ children }: PropsWithChildren) {
     () => ({
       theme,
       toggleTheme,
-      t: (key) => copy[key],
     }),
     [theme, toggleTheme],
   );
 
   return (
     <PreferencesContext.Provider value={value}>
-      {children}
+      <UiLocaleProvider>{children}</UiLocaleProvider>
     </PreferencesContext.Provider>
   );
 }

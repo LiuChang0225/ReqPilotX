@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useState, useMemo } from "react";
 import { KNOWLEDGE_GRAPH_DATA, type KnowledgeNode } from "./knowledgeData";
 import { Icon } from "../../shared/ui/Icon";
@@ -39,6 +40,7 @@ export function KnowledgeFileTree({
   width = 250,
   nodes: propNodes,
 }: KnowledgeFileTreeProps) {
+  const ui = useUiCopy();
   const [searchFilter, setSearchFilter] = useState("");
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
 
@@ -113,13 +115,13 @@ export function KnowledgeFileTree({
             <Icon name="tree" size={16} />
           </span>
           <span style={{ fontWeight: 600, color: "var(--ink, #18211c)" }}>
-            知识库文档树
+            {ui("知识库文档树")}
           </span>
         </div>
         <button
           type="button"
           onClick={onOpenUpload}
-          title="添加本次预览资料" aria-label="添加本次预览资料"
+          title={ui("添加本次预览资料")} aria-label={ui("添加本次预览资料")}
           style={{
             background: "none",
             border: "none",
@@ -153,7 +155,7 @@ export function KnowledgeFileTree({
           </span>
           <input
             type="text"
-            placeholder="过滤词条或标签..." aria-label="过滤知识词条"
+            placeholder={ui("过滤词条或标签...")} aria-label={ui("过滤知识词条")}
             value={searchFilter}
             onChange={(e) => setSearchFilter(e.target.value)}
             style={{
@@ -170,7 +172,7 @@ export function KnowledgeFileTree({
 
       {/* Tree Content */}
       <div style={{ flex: 1, overflowY: "auto", padding: "4px 6px" }}>
-        {groups.length === 0 && <p role="status" style={{ padding: 8, fontSize: 12 }}>没有匹配词条，请修改过滤条件。</p>}
+        {groups.length === 0 && <p role="status" style={{ padding: 8, fontSize: 12 }}>{ui("没有匹配词条，请修改过滤条件。")}</p>}
         {groups.map((group) => {
           const isCollapsed = collapsedCategories[group.key];
           return (
@@ -207,7 +209,7 @@ export function KnowledgeFileTree({
                       display: "inline-block",
                     }}
                   />
-                  <span>{group.label}</span>
+                  <span>{ui(group.label)}</span>
                 </div>
                 <span
                   style={{
@@ -290,7 +292,7 @@ export function KnowledgeFileTree({
           backgroundColor: "var(--canvas, #f3f5f2)",
         }}
       >
-        <span>当前 {activeNodes.length} 篇词条</span>
+        <span>{ui("当前 ")}{activeNodes.length}{ui(" 篇词条")}</span>
       </div>
     </nav>
   );

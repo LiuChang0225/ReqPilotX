@@ -1,3 +1,4 @@
+import { LanguageSwitch, useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useState } from "react";
 import { AppLink } from "../../shared/navigation";
 import { api } from "../../shared/api/client";
@@ -63,17 +64,21 @@ const capabilities: Array<{
 ];
 
 export function HomePage() {
+  const ui = useUiCopy();
   const loadReadiness = useCallback(() => api.readiness(), []);
   const readiness = useAsync(loadReadiness, []);
   const [headerSolid, setHeaderSolid] = useState(false);
 
   useEffect(() => {
-    document.title = "ReqPilotX · 可追溯需求智能工作台";
     const onScroll = () => setHeaderSolid(window.scrollY > 24);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  useEffect(() => {
+    document.title = ui("ReqPilotX · 可追溯需求智能工作台");
+  }, [ui]);
 
   const runtimeReady = readiness.data?.runtime_ready === true;
   const aiReady = readiness.data?.ready === true;
@@ -82,64 +87,66 @@ export function HomePage() {
     <div className="home-page">
       <header className={cx("home-header", headerSolid && "is-solid")}>
         <Brand />
-        <nav aria-label="首页导航">
-          <a href="#workflow">工作流</a>
-          <a href="#capabilities">产品原则</a>
-          <a href="#delivery">交付边界</a>
+        <nav aria-label={ui("首页导航")}>
+          <a href="#workflow">{ui("工作流")}</a>
+          <a href="#capabilities">{ui("产品原则")}</a>
+          <a href="#delivery">{ui("交付边界")}</a>
         </nav>
-        <AppLink className="button primary compact" to="/workspace">
-          进入工作台
+        <div className="home-header-actions">
+          <LanguageSwitch />
+          <AppLink className="button primary compact" to="/workspace">
+          {ui("进入工作台")}
           <Icon name="arrow" />
-        </AppLink>
+          </AppLink>
+        </div>
       </header>
 
       <main>
         <section className="home-hero">
           <div className="hero-copy">
-            <p className="eyebrow">ReqPilotX · 需求工程工作台</p>
+            <p className="eyebrow">{ui("ReqPilotX · 需求工程工作台")}</p>
             <h1>
-              从客户 SOR，
-              <span>到有来源、有判断、能交付的工程结论。</span>
+              {ui("从客户 SOR，")}
+              <span>{ui("到有来源、有判断、能交付的工程结论。")}</span>
             </h1>
             <p className="hero-lede">
-              默认自动完成，异常只局部打断。工程师始终看得到来源，草稿在工作面切换时不会消失，AI
-              只提供证据与建议。
+              {ui("默认自动完成，异常只局部打断。工程师始终看得到来源，草稿在工作面切换时不会消失，AI 只提供证据与建议。")}
             </p>
             <div className="hero-actions">
               <AppLink className="button primary large" to="/workspace">
-                开始处理 SOR
+                {ui("开始处理 SOR")}
                 <Icon name="arrow" />
               </AppLink>
               <a className="button ghost large" href="#workflow">
-                查看工作流
+                {ui("查看工作流")}
               </a>
             </div>
             <div className="hero-runtime" aria-live="polite">
               <span className={cx("runtime-dot", runtimeReady && "is-ready")} />
-              {readiness.loading && "正在检查本地服务"}
-              {readiness.error && "服务状态暂不可用"}
+              {readiness.loading && ui("正在检查本地服务")}
+              {readiness.error && ui("服务状态暂不可用")}
               {runtimeReady && (
                 <>
-                  基础服务就绪
+                  {ui("基础服务就绪")}
                   <StatusBadge tone={aiReady ? "success" : "warning"}>
-                    {aiReady ? "AI 就绪" : "AI 可稍后配置"}
+                    {aiReady ? ui("AI 就绪") : ui("AI 可稍后配置")}
                   </StatusBadge>
                 </>
               )}
-              {readiness.data && !runtimeReady && "基础服务需要处理"}
+              {readiness.data && !runtimeReady && ui("基础服务需要处理")}
             </div>
           </div>
 
-          <div className="hero-instrument" aria-label="ReqPilotX 分析链路示意">
+          <div className="hero-instrument" aria-label={ui("ReqPilotX 分析链路示意")}>
             <div className="instrument-top">
-              <span>当前需求</span>
-              <strong>来源与分析</strong>
+              <span>{ui("当前需求")}</span>
+              <strong>{ui("来源与分析")}</strong>
               <i />
             </div>
             <div className="instrument-source">
               <span className="instrument-tag">SOR · PDF</span>
-              <strong>5.3.9 盐雾试验</strong>
-              <p>客户原文 · 第 47 页</p>
+              <strong>{ui("5.3.9 盐雾试验")}</strong>
+              <p>{ui("客户原文 · 第 47 页")}</p>
               <div className="source-lines">
                 <i />
                 <i />
@@ -153,44 +160,43 @@ export function HomePage() {
             </div>
             <div className="instrument-decision">
               <div>
-                <small>需求提取</small>
-                <strong>边界已核对</strong>
-                <em>已完成</em>
+                <small>{ui("需求提取")}</small>
+                <strong>{ui("边界已核对")}</strong>
+                <em>{ui("已完成")}</em>
               </div>
               <div>
-                <small>证据</small>
+                <small>{ui("证据")}</small>
                 <strong>ISO 16750-5</strong>
-                <em>已关联</em>
+                <em>{ui("已关联")}</em>
               </div>
               <div className="is-accent">
-                <small>人工结论</small>
-                <strong>需澄清</strong>
-                <em>等待工程师确认</em>
+                <small>{ui("人工结论")}</small>
+                <strong>{ui("需澄清")}</strong>
+                <em>{ui("等待工程师确认")}</em>
               </div>
             </div>
             <div className="instrument-footer">
-              <span>来源</span>
-              <span>证据</span>
-              <span>人工结论</span>
+              <span>{ui("来源")}</span>
+              <span>{ui("证据")}</span>
+              <span>{ui("人工结论")}</span>
             </div>
           </div>
         </section>
 
         <section id="workflow" className="home-section workflow-section">
           <header className="section-heading">
-            <p className="eyebrow">一条工作路径</p>
-            <h2>四个用户任务，一根证据主线。</h2>
+            <p className="eyebrow">{ui("一条工作路径")}</p>
+            <h2>{ui("四个用户任务，一根证据主线。")}</h2>
             <p>
-              可选步骤只在确有价值时出现；基础链路不会因为 Qdrant 或远端 AI
-              暂不可用而停止本地整理与审阅。
+              {ui("可选步骤只在确有价值时出现；基础链路不会因为 Qdrant 或远端 AI 暂不可用而停止本地整理与审阅。")}
             </p>
           </header>
           <ol className="workflow-grid">
             {workflow.map((step) => (
               <li key={step.index}>
                 <span>{step.index}</span>
-                <h3>{step.title}</h3>
-                <p>{step.body}</p>
+                <h3>{ui(step.title)}</h3>
+                <p>{ui(step.body)}</p>
               </li>
             ))}
           </ol>
@@ -198,8 +204,8 @@ export function HomePage() {
 
         <section id="capabilities" className="home-section capability-section">
           <header className="section-heading is-inverse">
-            <p className="eyebrow">产品原则</p>
-            <h2>复杂性留在系统里，不转嫁给工程师。</h2>
+            <p className="eyebrow">{ui("产品原则")}</p>
+            <h2>{ui("复杂性留在系统里，不转嫁给工程师。")}</h2>
           </header>
           <div className="capability-grid">
             {capabilities.map((capability) => (
@@ -208,8 +214,8 @@ export function HomePage() {
                   <Icon name={capability.icon} />
                   {capability.code}
                 </div>
-                <h3>{capability.title}</h3>
-                <p>{capability.body}</p>
+                <h3>{ui(capability.title)}</h3>
+                <p>{ui(capability.body)}</p>
               </article>
             ))}
           </div>
@@ -218,23 +224,23 @@ export function HomePage() {
         <section id="delivery" className="home-section delivery-section">
           <div>
             <p className="eyebrow">Local now · cloud when ready</p>
-            <h2>本地使用与阿里云上线，共用一套产品入口。</h2>
+            <h2>{ui("本地使用与阿里云上线，共用一套产品入口。")}</h2>
           </div>
           <div className="delivery-comparison">
             <article>
-              <span>当前</span>
-              <h3>本地运行</h3>
-              <p>单机版使用 SQLite 和本地对象存储。共享部署支持 PostgreSQL，Qdrant 可按平台独立启动。</p>
+              <span>{ui("当前")}</span>
+              <h3>{ui("本地运行")}</h3>
+              <p>{ui("单机版使用 SQLite 和本地对象存储。共享部署支持 PostgreSQL，Qdrant 可按平台独立启动。")}</p>
             </article>
             <Icon name="arrow" size={28} />
             <article>
-              <span>下一步</span>
-              <h3>阿里云部署</h3>
-              <p>替换为 RDS、OSS 与云端进程托管，不需要再改页面或业务领域合同。</p>
+              <span>{ui("下一步")}</span>
+              <h3>{ui("阿里云部署")}</h3>
+              <p>{ui("替换为 RDS、OSS 与云端进程托管，不需要再改页面或业务领域合同。")}</p>
             </article>
           </div>
           <AppLink className="button primary large" to="/workspace">
-            进入正式工作台
+            {ui("进入正式工作台")}
             <Icon name="arrow" />
           </AppLink>
         </section>
@@ -242,7 +248,7 @@ export function HomePage() {
 
       <footer className="home-footer">
         <Brand compact />
-        <p>项目管理 → 需求提取 → 需求分析 → 矩阵导出</p>
+        <p>{ui("项目管理 → 需求提取 → 需求分析 → 矩阵导出")}</p>
         <span>ReqPilotX</span>
       </footer>
     </div>

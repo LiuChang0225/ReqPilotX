@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, asRecord } from "../../shared/api/client";
 import type {
@@ -42,6 +43,7 @@ const KnowledgeWorkspace = lazy(async () => ({ default: (await import("../knowle
 const SourceItemWorkspace = lazy(async () => ({ default: (await import("./SourceItemWorkspace")).SourceItemWorkspace }));
 
 export function WorkspacePage() {
+  const ui = useUiCopy();
   const { route, update } = useWorkspaceRoute();
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
@@ -151,8 +153,8 @@ export function WorkspacePage() {
   requirementSetIdRef.current = route.requirementSetId;
 
   useEffect(() => {
-    document.title = "ReqPilotX · 需求工作台";
-  }, []);
+    document.title = ui("ReqPilotX · 需求工作台");
+  }, [ui]);
 
   const currentProjectScope = projectScopeKey(route.projectId);
   const currentDocumentScope = documentScopeKey(
@@ -972,13 +974,13 @@ export function WorkspacePage() {
   return (
     <WorkspaceProvider value={value}>
       <WorkspaceShell>
-        {unavailableEntry ? <EmptyState title="当前入口不可用" description={unavailableEntry}
+        {unavailableEntry ? <EmptyState title={ui("当前入口不可用")} description={ui(unavailableEntry)}
           action={<button type="button" className="button secondary" onClick={() => update({
             task: "projects", projectId: selectedProject?.id || "", documentId: "", requirementSetId: "",
             pluginSessionId: undefined, resultRevision: undefined, reviewCase: undefined,
-          })}>返回项目管理</button>} /> : <DocumentWorkSurface>
+          })}>{ui("返回项目管理")}</button>} /> : <DocumentWorkSurface>
         {loading && projects.length === 0 ? (
-          <LoadingBlock label="正在连接 ReqPilotX 工作区" />
+          <LoadingBlock label={ui("正在连接 ReqPilotX 工作区")} />
         ) : error && projects.length === 0 ? (
           <ErrorBlock error={error} onRetry={() => void refreshAll()} />
         ) : (
@@ -990,23 +992,23 @@ export function WorkspacePage() {
               />
             )}
             {scopedWorkspace?.document?.source_available === false && (
-              <InlineNotice tone="warning" title="当前文档的原件不可用">
-                已保存的成果仍可查看。恢复原件后同步当前文档，即可继续预览和处理。
+              <InlineNotice tone="warning" title={ui("当前文档的原件不可用")}>
+                {ui("已保存的成果仍可查看。恢复原件后同步当前文档，即可继续预览和处理。")}
               </InlineNotice>
             )}
             {route.task === "extraction" && structureRegenerationScope === currentDocumentScope && currentDocumentScope && (
-              <InlineNotice tone="warning" title="旧版原文结构需要重新生成">
-                可继续阅读原件。重新提取后，会在当前工作台显示新版结构。
+              <InlineNotice tone="warning" title={ui("旧版原文结构需要重新生成")}>
+                {ui("可继续阅读原件。重新提取后，会在当前工作台显示新版结构。")}
               </InlineNotice>
             )}
             {route.task === "projects" && <ProjectManagementPanel />}
-            {route.task === "reading" && <Suspense fallback={<LoadingBlock label="正在打开原文阅读" />}><ReadingWorkspacePage embedded /></Suspense>}
-            {route.task === "extraction" && <Suspense fallback={<LoadingBlock label="正在打开原文结构" />}><RequirementTreePanel /></Suspense>}
+            {route.task === "reading" && <Suspense fallback={<LoadingBlock label={ui("正在打开原文阅读")} />}><ReadingWorkspacePage embedded /></Suspense>}
+            {route.task === "extraction" && <Suspense fallback={<LoadingBlock label={ui("正在打开原文结构")} />}><RequirementTreePanel /></Suspense>}
             {route.task === "analysis" && (
-              <Suspense fallback={<LoadingBlock label="正在打开需求分析" />}><SourceItemWorkspace task="analysis" fallback={<RequirementMatrixWorkbench lens="analysis" />} /></Suspense>
+              <Suspense fallback={<LoadingBlock label={ui("正在打开需求分析")} />}><SourceItemWorkspace task="analysis" fallback={<RequirementMatrixWorkbench lens="analysis" />} /></Suspense>
             )}
-            {route.task === "knowledge" && <Suspense fallback={<LoadingBlock label="正在打开知识库" />}><KnowledgeWorkspace /></Suspense>}
-            {route.task === "export" && <Suspense fallback={<LoadingBlock label="正在打开交付" />}><SourceItemWorkspace task="export" fallback={<ExportsPanel />} /></Suspense>}
+            {route.task === "knowledge" && <Suspense fallback={<LoadingBlock label={ui("正在打开知识库")} />}><KnowledgeWorkspace /></Suspense>}
+            {route.task === "export" && <Suspense fallback={<LoadingBlock label={ui("正在打开交付")} />}><SourceItemWorkspace task="export" fallback={<ExportsPanel />} /></Suspense>}
           </>
         )}
         </DocumentWorkSurface>}

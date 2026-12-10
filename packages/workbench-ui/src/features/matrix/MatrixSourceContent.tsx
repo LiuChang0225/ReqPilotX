@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useMemo, useState } from "react";
 import { asArray, asRecord } from "../../shared/api/client";
 import type {
@@ -405,6 +406,7 @@ export function MatrixSourceContent({
   sourceSha256: string;
   onPageChange: (page: number) => void;
 }) {
+  const ui = useUiCopy();
   const recordSelection = Boolean(
     node?.table_record_id &&
       ["TABLE_RECORD", "ATOMIC_REQUIREMENT"].includes(
@@ -508,8 +510,8 @@ export function MatrixSourceContent({
     return (
       <EmptyState
         icon="tree"
-        title="选择矩阵中的内容"
-        description="这里会还原完整条款、表格与图片，并保留它们在文档中的上下文。"
+        title={ui("选择矩阵中的内容")}
+        description={ui("这里会还原完整条款、表格与图片，并保留它们在文档中的上下文。")}
       />
     );
   }
@@ -548,13 +550,13 @@ export function MatrixSourceContent({
         <div>
           <span>
             {recordSelection
-              ? "当前表格条目"
+              ? ui("当前表格条目")
               : showingParentContext
-                ? "完整父条款"
+                ? ui("完整父条款")
                 : contextNode.source_title_role === "SOURCE_EXCERPT"
-                  ? "原文片段（无独立标题）"
-                : "完整来源内容"}
-            {contextNode.source_title_role === "AGENT_ASSIGNED" ? " · Agent 拟名/编号" : ""}
+                  ? ui("原文片段（无独立标题）")
+                : ui("完整来源内容")}
+            {contextNode.source_title_role === "AGENT_ASSIGNED" ? ui(" · Agent 拟名/编号") : ""}
           </span>
           <h2>{matrixNodeLabel(recordSelection ? node : contextNode)}</h2>
         </div>
@@ -565,38 +567,36 @@ export function MatrixSourceContent({
             onClick={() => onPageChange(node.page_start || 1)}
           >
             <Icon name="evidence" size={14} />
-            第 {node.page_start}
-            {node.page_end && node.page_end !== node.page_start
-              ? `–${node.page_end}`
-              : ""}{" "}
-            页
+            {ui("第 {0} 页", [node.page_end && node.page_end !== node.page_start
+              ? `${node.page_start}–${node.page_end}`
+              : node.page_start])}
           </button>
         )}
       </header>
 
       {recordSelection && parentClause && (
         <p className="matrix-record-parent-context">
-          所属条款：{matrixNodeLabel(parentClause)}
+          {ui("所属条款：")}{matrixNodeLabel(parentClause)}
         </p>
       )}
 
       {!recordSelection && showingParentContext && (
-        <section className="matrix-selected-boundary" aria-label="当前选中内容边界">
-          <span>当前选中</span>
+        <section className="matrix-selected-boundary" aria-label={ui("当前选中内容边界")}>
+          <span>{ui("当前选中")}</span>
           <strong>{matrixNodeLabel(node)}</strong>
           <p>{selectedBoundaryText}</p>
         </section>
       )}
 
       {showingParentContext && Boolean(node.source_excerpts?.length) && (
-        <section className="matrix-source-excerpts" aria-label="本条派生依据的原文">
-          <p className="section-label">本条依据的原文</p>
+        <section className="matrix-source-excerpts" aria-label={ui("本条派生依据的原文")}>
+          <p className="section-label">{ui("本条依据的原文")}</p>
           {node.source_excerpts?.map((excerpt) => (
             <div key={excerpt.id}>
-              <span>{excerpt.role === "CONTEXT" ? "共用上下文" : "直接依据"}</span>
+              <span>{excerpt.role === "CONTEXT" ? ui("共用上下文") : ui("直接依据")}</span>
               <blockquote>{excerpt.text}</blockquote>
               {excerpt.pages.map((page) => <button key={page} type="button" className="source-page-jump"
-                onClick={() => onPageChange(page)}>原文第 {page} 页</button>)}
+                onClick={() => onPageChange(page)}>{ui("原文第 {0} 页", [page])}</button>)}
             </div>
           ))}
         </section>
@@ -619,22 +619,22 @@ export function MatrixSourceContent({
       })}
 
       {tables.length > 0 && (
-        <section className="matrix-table-focus" aria-label="表格还原与条目定位">
+        <section className="matrix-table-focus" aria-label={ui("表格还原与条目定位")}>
           <div className="matrix-table-focus-intro">
             <div>
-              <span>{recordFocus ? "当前记录" : "完整表格"}</span>
+              <span>{recordFocus ? ui("当前记录") : ui("完整表格")}</span>
               <strong>
                 {recordFocus
-                  ? "表头、共用值、备注与图片保持原样"
-                  : "按原始行列与合并关系还原"}
+                  ? ui("表头、共用值、备注与图片保持原样")
+                  : ui("按原始行列与合并关系还原")}
               </strong>
             </div>
             <div className="matrix-table-summary">
-              {logicalRecordCount > 0 && <span>{logicalRecordCount} 条记录</span>}
+              {logicalRecordCount > 0 && <span>{logicalRecordCount}{ui(" 条记录")}</span>}
               {recordFocus?.imageCount ? (
-                <em>{recordFocus.imageCount} 张图片</em>
+                <em>{recordFocus.imageCount}{ui(" 张图片")}</em>
               ) : recordFocus ? (
-                <em>当前行已定位</em>
+                <em>{ui("当前行已定位")}</em>
               ) : null}
             </div>
           </div>
@@ -656,11 +656,11 @@ export function MatrixSourceContent({
               {recordAtomicNodes.length ? (
                 <section
                   className="matrix-record-atoms"
-                  aria-label="记录内原子需求"
+                  aria-label={ui("记录内原子需求")}
                 >
                   <header>
-                    <span>由当前记录细化的需求</span>
-                    <strong>{recordAtomicNodes.length} 项</strong>
+                    <span>{ui("由当前记录细化的需求")}</span>
+                    <strong>{recordAtomicNodes.length}{ui(" 项")}</strong>
                   </header>
                   <div>
                     {recordAtomicNodes.map((atomicNode) => (
@@ -685,7 +685,7 @@ export function MatrixSourceContent({
                 </section>
               ) : (
                 <p className="matrix-record-retained">
-                  当前原文条目保持整体；必要且获授权时可形成派生子项，原表内容保持完整。
+                  {ui("当前原文条目保持整体；必要且获授权时可形成派生子项，原表内容保持完整。")}
                 </p>
               )}
               <button
@@ -698,7 +698,7 @@ export function MatrixSourceContent({
                   name={showCompleteTable ? "chevron-down" : "chevron"}
                   size={14}
                 />
-                {showCompleteTable ? "收起完整原表" : "查看完整原表"}
+                {showCompleteTable ? ui("收起完整原表") : ui("查看完整原表")}
               </button>
             </section>
           )}
@@ -748,7 +748,7 @@ export function MatrixSourceContent({
             />
             <figcaption>
               {compactText(block.caption || block.text, "原文图片")}
-              {geometry && ` · 第 ${geometry.page} 页`}
+              {geometry && ui(" · 第 {0} 页", [geometry.page])}
             </figcaption>
           </figure>
         ) : null;
@@ -757,8 +757,8 @@ export function MatrixSourceContent({
       {!hasPrimaryText && !textBlocks.length && !tables.length && !visualBlocks.length && (
         <EmptyState
           icon="document"
-          title="当前节点没有独立内容块"
-          description="它仍保留在层级中；可在原 PDF 中核对其范围和子节点。"
+          title={ui("当前节点没有独立内容块")}
+          description={ui("它仍保留在层级中；可在原 PDF 中核对其范围和子节点。")}
         />
       )}
     </article>

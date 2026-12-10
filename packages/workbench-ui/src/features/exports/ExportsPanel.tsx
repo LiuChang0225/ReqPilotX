@@ -1,3 +1,4 @@
+import { useUiCopy, useUiLocale } from "../../shared/i18n/locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asRecord } from "../../shared/api/client";
 import type {
@@ -54,6 +55,8 @@ async function waitForExport(
 }
 
 export function ExportsPanel() {
+  const ui = useUiCopy();
+  const locale = useUiLocale();
   const {
     route,
     updateRoute,
@@ -264,9 +267,9 @@ export function ExportsPanel() {
     <section className="management-page exports-page">
       <header className="page-command-header">
         <div>
-          <p className="section-label">矩阵导出</p>
-          <h1>需求版本与矩阵</h1>
-          <p>选择需求版本、核对有效结论覆盖，再创建可追溯矩阵。</p>
+          <p className="section-label">{ui("矩阵导出")}</p>
+          <h1>{ui("需求版本与矩阵")}</h1>
+          <p>{ui("选择需求版本、核对有效结论覆盖，再创建可追溯矩阵。")}</p>
         </div>
         <button
           className="button secondary"
@@ -274,47 +277,47 @@ export function ExportsPanel() {
           onClick={() => void refreshExports()}
         >
           <Icon name="refresh" />
-          刷新记录
+          {ui("刷新记录")}
         </button>
       </header>
 
       {!selectedDocument ? (
         <EmptyState
           icon="export"
-          title="先选择客户来源"
-          description="每个导出都严格绑定一份来源文档与一个需求版本。"
+          title={ui("先选择客户来源")}
+          description={ui("每个导出都严格绑定一份来源文档与一个需求版本。")}
           action={
             <button
               className="button primary"
               type="button"
               onClick={() => updateRoute({ task: "projects" })}
             >
-              打开项目管理
+              {ui("打开项目管理")}
             </button>
           }
         />
       ) : requirementSetsLoading ? (
-        <LoadingBlock label="正在读取确认清单" />
+        <LoadingBlock label={ui("正在读取确认清单")} />
       ) : requirementSets === null ? (
         <EmptyState
           icon="document"
-          title="确认清单暂不可读取"
-          description="当前文档的确认清单尚未返回，请重试读取。"
+          title={ui("确认清单暂不可读取")}
+          description={ui("当前文档的确认清单尚未返回，请重试读取。")}
           action={
             <button
               className="button primary"
               type="button"
               onClick={() => void refreshDocument()}
             >
-              重试读取
+              {ui("重试读取")}
             </button>
           }
         />
       ) : !sets.length ? (
         <EmptyState
           icon="document"
-          title="尚无确认清单"
-          description="请先从解析核对开始，在需求提取中完成结构整理并生成确认清单。"
+          title={ui("尚无确认清单")}
+          description={ui("请先从解析核对开始，在需求提取中完成结构整理并生成确认清单。")}
           action={
             <button
               className="button primary"
@@ -328,7 +331,7 @@ export function ExportsPanel() {
                 })
               }
             >
-              前往需求提取
+              {ui("前往需求提取")}
             </button>
           }
         />
@@ -338,8 +341,8 @@ export function ExportsPanel() {
             <section className="requirement-set-ledger">
               <header>
                 <div>
-                  <p className="section-label">需求版本</p>
-                  <h2>版本台账</h2>
+                  <p className="section-label">{ui("需求版本")}</p>
+                  <h2>{ui("版本台账")}</h2>
                 </div>
                 <span>{sets.length}</span>
               </header>
@@ -348,11 +351,11 @@ export function ExportsPanel() {
                   <table>
                     <thead>
                       <tr>
-                        <th>版本</th>
-                        <th>状态</th>
-                        <th>AI 分析</th>
-                        <th>有效结论</th>
-                        <th>创建时间</th>
+                        <th>{ui("版本")}</th>
+                        <th>{ui("状态")}</th>
+                        <th>{ui("AI 分析")}</th>
+                        <th>{ui("有效结论")}</th>
+                        <th>{ui("创建时间")}</th>
                         <th />
                       </tr>
                     </thead>
@@ -411,13 +414,13 @@ export function ExportsPanel() {
                               {matrixSelected && selectedMatrix
                                 ? `${effectiveConclusionCount}/${requirementCount} · ${effectiveCoverage}%`
                                 : matrixSelected && matrixLoading
-                                  ? "读取中…"
-                                  : "选择查看"}
+                                  ? ui("读取中…")
+                                  : ui("选择查看")}
                             </td>
-                            <td>{formatDate(set.created_at)}</td>
+                            <td>{formatDate(set.created_at, locale)}</td>
                             <td>
                               {active ? (
-                                <span>已激活</span>
+                                <span>{ui("已激活")}</span>
                               ) : (
                                 <button
                                   className="text-button"
@@ -435,7 +438,7 @@ export function ExportsPanel() {
                                     );
                                   }}
                                 >
-                                  设为当前
+                                  {ui("设为当前")}
                                 </button>
                               )}
                             </td>
@@ -448,8 +451,8 @@ export function ExportsPanel() {
               ) : (
                 <EmptyState
                   icon="document"
-                  title="尚无确认清单"
-                  description="在需求提取中生成确认清单后才可创建矩阵。"
+                  title={ui("尚无确认清单")}
+                  description={ui("在需求提取中生成确认清单后才可创建矩阵。")}
                 />
               )}
             </section>
@@ -458,8 +461,8 @@ export function ExportsPanel() {
               {!selectedSetId ? (
                 <EmptyState
                   icon="matrix"
-                  title="选择需求版本"
-                  description="请从左侧版本台账选择要核对和导出的确认清单。"
+                  title={ui("选择需求版本")}
+                  description={ui("请从左侧版本台账选择要核对和导出的确认清单。")}
                   action={
                     activeSetId ? (
                       <button
@@ -472,18 +475,18 @@ export function ExportsPanel() {
                           )
                         }
                       >
-                        选择当前版本
+                        {ui("选择当前版本")}
                       </button>
                     ) : undefined
                   }
                 />
               ) : (
                 <>
-              <p className="section-label">创建导出</p>
-              <h2>创建导出</h2>
+              <p className="section-label">{ui("创建导出")}</p>
+              <h2>{ui("创建导出")}</h2>
               <div className="export-readiness-meter">
                 <div>
-                  <span>有效结论覆盖</span>
+                  <span>{ui("有效结论覆盖")}</span>
                   <strong>{effectiveCoverage}%</strong>
                 </div>
                 <div className="run-progress">
@@ -491,25 +494,25 @@ export function ExportsPanel() {
                 </div>
                 <small>
                   {matrixLoading
-                    ? "正在按统一需求矩阵口径核对"
-                    : `${effectiveConclusionCount}/${requirementCount} 条需分析内容已有有效结论；当前终态 AI 结论默认采用，人工修改为覆盖例外`}
+                    ? ui("正在按统一需求矩阵口径核对")
+                    : ui("{0}/{1} 条需分析内容已有有效结论；当前终态 AI 结论默认采用，人工修改为覆盖例外", [effectiveConclusionCount, requirementCount])}
                 </small>
                 {!matrixLoading && selectedMatrix && (
                   <small>
-                        AI 默认 {aiDefaultCount} · 人工修改 {humanOverrideCount}{" "}
-                        · 人工录入 {humanNativeCount}
+                        {ui("AI 默认 ")}{aiDefaultCount}{ui(" · 人工修改 ")}{humanOverrideCount}{" "}
+                        {ui("· 人工录入 ")}{humanNativeCount}
                   </small>
                 )}
               </div>
               {matrixError && (
-                <InlineNotice title="统一需求矩阵读取失败" tone="warning">
-                  {matrixError} DRAFT 与 FORMAL 均不会绕过当前版本矩阵。
+                <InlineNotice title={ui("统一需求矩阵读取失败")} tone="warning">
+                  {matrixError}{ui(" DRAFT 与 FORMAL 均不会绕过当前版本矩阵。")}
                   <button
                     className="text-button"
                     type="button"
                     onClick={() => setMatrixReloadKey((current) => current + 1)}
                   >
-                    重试读取
+                    {ui("重试读取")}
                   </button>
                 </InlineNotice>
               )}
@@ -517,10 +520,10 @@ export function ExportsPanel() {
                 !matrixError &&
                 selectedSetId &&
                 selectedMatrix?.state !== "READY" && (
-                  <InlineNotice title="统一需求矩阵尚未就绪" tone="warning">
+                  <InlineNotice title={ui("统一需求矩阵尚未就绪")} tone="warning">
                     {selectedMatrix?.state === "REQUIRES_REEXTRACTION"
-                      ? "当前版本缺少可证明的冻结结构，请重新提取并生成新版本。"
-                      : "当前版本矩阵尚未完成，DRAFT 与 FORMAL 均暂不可导出。"}
+                      ? ui("当前版本缺少可证明的冻结结构，请重新提取并生成新版本。")
+                      : ui("当前版本矩阵尚未完成，DRAFT 与 FORMAL 均暂不可导出。")}
                     {selectedMatrix?.state === "REQUIRES_REEXTRACTION" ? (
                       <button
                         className="text-button"
@@ -534,7 +537,7 @@ export function ExportsPanel() {
                               })
                         }
                       >
-                        返回需求提取
+                        {ui("返回需求提取")}
                       </button>
                     ) : (
                       <button
@@ -542,13 +545,13 @@ export function ExportsPanel() {
                         type="button"
                         onClick={() => setMatrixReloadKey((current) => current + 1)}
                       >
-                        重试读取
+                        {ui("重试读取")}
                       </button>
                     )}
                   </InlineNotice>
                 )}
               <label>
-                <span>需求版本</span>
+                <span>{ui("需求版本")}</span>
                 <select
                   name="export-requirement-set"
                   autoComplete="off"
@@ -560,7 +563,7 @@ export function ExportsPanel() {
                     )
                   }
                 >
-                  <option value="">选择需求版本</option>
+                  <option value="">{ui("选择需求版本")}</option>
                   {sets.map((set) => (
                     <option key={setId(set)} value={setId(set)}>
                       v{String(set.version ?? set.version_number ?? "—")} ·{" "}
@@ -570,7 +573,7 @@ export function ExportsPanel() {
                 </select>
               </label>
               <fieldset className="export-mode">
-                <legend>导出模式</legend>
+                <legend>{ui("导出模式")}</legend>
                 <label>
                   <input
                     type="radio"
@@ -589,7 +592,7 @@ export function ExportsPanel() {
                   />
                   <span>
                     <strong>DRAFT</strong>
-                    <small>允许未满覆盖，用于内部校对</small>
+                    <small>{ui("允许未满覆盖，用于内部校对")}</small>
                   </span>
                 </label>
                 <label>
@@ -610,12 +613,12 @@ export function ExportsPanel() {
                   />
                   <span>
                     <strong>FORMAL</strong>
-                    <small>要求锁定版本与 100% 终态有效结论</small>
+                    <small>{ui("要求锁定版本与 100% 终态有效结论")}</small>
                   </span>
                 </label>
               </fieldset>
               <label>
-                <span>版本标识</span>
+                <span>{ui("版本标识")}</span>
                 <input
                   name="export-version-label"
                   autoComplete="off"
@@ -628,11 +631,11 @@ export function ExportsPanel() {
                       label: event.target.value,
                     })
                   }
-                  placeholder="例如 r33…"
+                  placeholder={ui("例如 r33…")}
                 />
               </label>
               <label>
-                <span>对比版本</span>
+                <span>{ui("对比版本")}</span>
                 <select
                   name="export-compare-version"
                   autoComplete="off"
@@ -644,7 +647,7 @@ export function ExportsPanel() {
                         })
                       }
                 >
-                  <option value="">不做版本对比</option>
+                  <option value="">{ui("不做版本对比")}</option>
                   {documentExports.map((job) => (
                     <option key={jobId(job)} value={jobId(job)}>
                       {compactText(
@@ -656,16 +659,14 @@ export function ExportsPanel() {
                 </select>
               </label>
                   {mode === "FORMAL" && !matrixLoading && !formalReady && (
-                <InlineNotice title="FORMAL 尚未就绪" tone="warning">
-                      <ul aria-label="FORMAL 导出阻断项">
+                <InlineNotice title={ui("FORMAL 尚未就绪")} tone="warning">
+                      <ul aria-label={ui("FORMAL 导出阻断项")}>
                         {formalBlockers.map((blocker) => (
                           <li key={blocker}>{blocker}</li>
                         ))}
                       </ul>
                       <p>
-                        只有“可见 + 需分析 +
-                        可分析”的内容计入有效结论分母；DRAFT
-                      导出仍可用于内部校对。
+                        {ui("只有“可见 + 需分析 + 可分析”的内容计入有效结论分母；DRAFT 导出仍可用于内部校对。")}
                       </p>
                 </InlineNotice>
               )}
@@ -682,7 +683,7 @@ export function ExportsPanel() {
                 onClick={() => void createExport()}
               >
                 <Icon name="download" />
-                导出需求矩阵
+                {ui("导出需求矩阵")}
               </button>
               {lastResult && (
                 <a
@@ -696,7 +697,7 @@ export function ExportsPanel() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  打开 {compactText(lastResult.file_name, "最新导出")}
+                  {ui("打开 ")}{compactText(lastResult.file_name, "最新导出")}
                 </a>
                   )}
                 </>
@@ -707,8 +708,8 @@ export function ExportsPanel() {
           <section className="export-history-panel">
             <header>
               <div>
-                <p className="section-label">导出记录</p>
-                <h2>导出记录</h2>
+                <p className="section-label">{ui("导出记录")}</p>
+                <h2>{ui("导出记录")}</h2>
               </div>
               <span>{documentExports.length}</span>
             </header>
@@ -740,7 +741,7 @@ export function ExportsPanel() {
                             jobId(job).slice(0, 12),
                           )}
                         </strong>
-                        <small>{fileName || "正在生成文件"}</small>
+                        <small>{fileName || ui("正在生成文件")}</small>
                       </div>
                       <StatusBadge
                         tone={
@@ -757,9 +758,9 @@ export function ExportsPanel() {
                       <span>
                         Set v
                         {String(job.requirement_set_version || "—")} ·{" "}
-                        人工修改覆盖 {jobCoverage}%
+                        {ui("人工修改覆盖 ")}{jobCoverage}%
                       </span>
-                      <time>{formatDate(job.created_at)}</time>
+                      <time>{formatDate(job.created_at, locale)}</time>
                       {downloadUrl ? (
                         <a
                           className="button ghost compact"
@@ -768,7 +769,7 @@ export function ExportsPanel() {
                           rel="noreferrer"
                         >
                           <Icon name="download" />
-                          下载
+                          {ui("下载")}
                         </a>
                       ) : (
                         <span>—</span>
@@ -779,8 +780,8 @@ export function ExportsPanel() {
               ) : (
                 <EmptyState
                   icon="export"
-                  title="还没有导出记录"
-                  description="选择需求版本并创建第一份 DRAFT 或 FORMAL 矩阵。"
+                  title={ui("还没有导出记录")}
+                  description={ui("选择需求版本并创建第一份 DRAFT 或 FORMAL 矩阵。")}
                 />
               )}
             </div>

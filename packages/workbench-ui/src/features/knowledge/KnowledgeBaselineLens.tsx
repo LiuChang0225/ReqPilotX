@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useState } from "react";
 import {
   COMPLIANCE_BENCHMARK_CASES,
@@ -18,6 +19,7 @@ export function KnowledgeBaselineLens({
   onNavigateToGraphNode,
   onTracePath,
 }: KnowledgeBaselineLensProps) {
+  const ui = useUiCopy();
   const [activeId, setActiveId] = useState<string>(
     selectedCaseId || COMPLIANCE_BENCHMARK_CASES[0].id
   );
@@ -40,7 +42,7 @@ export function KnowledgeBaselineLens({
             border: "1px solid rgba(16, 185, 129, 0.3)",
           }}
         >
-          🟢 COMPLIANT (完全合规)
+          {ui("🟢 COMPLIANT (完全合规)")}
         </span>
       );
     }
@@ -57,7 +59,7 @@ export function KnowledgeBaselineLens({
             border: "1px solid rgba(239, 68, 68, 0.3)",
           }}
         >
-          🔴 DEVIATION (需提技术偏离)
+          {ui("🔴 DEVIATION (需提技术偏离)")}
         </span>
       );
     }
@@ -73,7 +75,7 @@ export function KnowledgeBaselineLens({
           border: "1px solid rgba(245, 158, 11, 0.3)",
         }}
       >
-        🟡 CLARIFY (需技术澄清)
+        {ui("🟡 CLARIFY (需技术澄清)")}
       </span>
     );
   };
@@ -117,7 +119,7 @@ export function KnowledgeBaselineLens({
             <Icon name="knowledge" size={16} />
           </span>
           <h3 style={{ fontSize: "13px", fontWeight: 600, margin: 0 }}>
-            知识基线与合规核对透镜 (Compliance Lens)
+            {ui("知识基线与合规核对透镜 (Compliance Lens)")}
           </h3>
         </div>
         {verdictBadge(activeCase.verdict)}
@@ -166,7 +168,7 @@ export function KnowledgeBaselineLens({
         }}
       >
         <div style={{ color: "#94a3b8", fontSize: "11px", marginBottom: 4 }}>
-          客户 SOR 原始条款要求：
+          {ui("客户 SOR 原始条款要求：")}
         </div>
         <div style={{ color: "#f1f5f9" }}>"{activeCase.customerText}"</div>
       </div>
@@ -188,7 +190,7 @@ export function KnowledgeBaselineLens({
             border: "1px solid rgba(148, 163, 184, 0.12)",
           }}
         >
-          <div style={{ color: "#94a3b8", fontSize: "11px" }}>产品标准基线能力</div>
+          <div style={{ color: "#94a3b8", fontSize: "11px" }}>{ui("产品标准基线能力")}</div>
           <div style={{ fontWeight: 600, color: "#38bdf8", marginTop: 2 }}>
             {activeCase.baselineValue}
           </div>
@@ -201,7 +203,7 @@ export function KnowledgeBaselineLens({
             border: "1px solid rgba(148, 163, 184, 0.12)",
           }}
         >
-          <div style={{ color: "#94a3b8", fontSize: "11px" }}>客户申报/要求指标</div>
+          <div style={{ color: "#94a3b8", fontSize: "11px" }}>{ui("客户申报/要求指标")}</div>
           <div style={{ fontWeight: 600, color: "#f87171", marginTop: 2 }}>
             {activeCase.customerValue}
           </div>
@@ -210,7 +212,7 @@ export function KnowledgeBaselineLens({
 
       {/* Engineering Reason */}
       <div style={{ fontSize: "12px", lineHeight: 1.5, color: "#cbd5e1" }}>
-        <strong style={{ color: "#e2e8f0" }}>判定依据与建议：</strong>{" "}
+        <strong style={{ color: "#e2e8f0" }}>{ui("判定依据与建议：")}</strong>{" "}
         {activeCase.reason}
       </div>
 
@@ -226,7 +228,7 @@ export function KnowledgeBaselineLens({
         }}
       >
         <div style={{ color: "#94a3b8" }}>
-          对齐验证用例:{" "}
+          {ui("对齐验证用例:")}{" "}
           <span style={{ color: "#34d399", fontWeight: 500 }}>
             {activeCase.mappedDvpTest}
           </span>
@@ -249,7 +251,7 @@ export function KnowledgeBaselineLens({
               cursor: "pointer",
             }}
           >
-            <span>追踪因果链路</span>
+            <span>{ui("追踪因果链路")}</span>
             <Icon name="spark" size={11} />
           </button>
 
@@ -270,7 +272,7 @@ export function KnowledgeBaselineLens({
                 cursor: "pointer",
               }}
             >
-              <span>在图谱中定位</span>
+              <span>{ui("在图谱中定位")}</span>
               <Icon name="external" size={11} />
             </button>
           )}

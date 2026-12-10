@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type {
@@ -166,6 +167,7 @@ export function NativeStructurePageAtlas({
   onSelectPage,
   onClose,
 }: NativeStructurePageAtlasProps) {
+  const ui = useUiCopy();
   const groupedUnits = useMemo(
     () => atlasUnits(units, pageCount),
     [pageCount, units],
@@ -274,21 +276,21 @@ export function NativeStructurePageAtlas({
   ).length;
 
   return (
-    <section className="native-page-atlas" aria-label="全文页面图谱">
+    <section className="native-page-atlas" aria-label={ui("全文页面图谱")}>
       <header className="native-page-atlas-header">
         <div>
-          <strong>全文页面图谱</strong>
+          <strong>{ui("全文页面图谱")}</strong>
           <span>
-            {groupedUnits.length} 个文档范围 · {pageCount} 页 · {openedPageCount} 页有视觉检查回执
+            {groupedUnits.length}{ui(" 个文档范围 · ")}{pageCount}{ui(" 页 · ")}{openedPageCount}{ui(" 页有视觉检查回执")}
           </span>
-          <small>页面块是证据摘要；点击后以原 PDF 为准</small>
+          <small>{ui("页面块是证据摘要；点击后以原 PDF 为准")}</small>
         </div>
-        <div className="native-page-atlas-legend" aria-label="页面图谱图例">
-          <span><i className="is-opened" />视觉检查</span>
-          <span><i className="has-table" />包含逻辑表</span>
-          <span><i className="has-attention" />需要关注</span>
-          <span><i className="is-agent-focus" />Agent 当前范围</span>
-          <div className="native-page-atlas-filters" aria-label="页面图谱筛选">
+        <div className="native-page-atlas-legend" aria-label={ui("页面图谱图例")}>
+          <span><i className="is-opened" />{ui("视觉检查")}</span>
+          <span><i className="has-table" />{ui("包含逻辑表")}</span>
+          <span><i className="has-attention" />{ui("需要关注")}</span>
+          <span><i className="is-agent-focus" />{ui("Agent 当前范围")}</span>
+          <div className="native-page-atlas-filters" aria-label={ui("页面图谱筛选")}>
             {([
               ["ALL", "全部"],
               ["TABLE", "表格"],
@@ -309,7 +311,7 @@ export function NativeStructurePageAtlas({
         </div>
         <button type="button" className="button ghost compact" onClick={onClose}>
           <Icon name="close" />
-          关闭概览
+          {ui("关闭概览")}
         </button>
       </header>
 
@@ -319,13 +321,13 @@ export function NativeStructurePageAtlas({
             <Icon name={filter === "AGENT" ? "spark" : "search"} />
             <strong>
               {filter === "AGENT"
-                ? "当前没有运行中的页面范围"
-                : "当前筛选没有匹配页面"}
+                ? ui("当前没有运行中的页面范围")
+                : ui("当前筛选没有匹配页面")}
             </strong>
             <span>
               {filter === "AGENT"
-                ? "Agent 开始处理具体范围后，这里会同步显示实际页码。"
-                : "可以切回“全部”继续浏览整份文档。"}
+                ? ui("Agent 开始处理具体范围后，这里会同步显示实际页码。")
+                : ui("可以切回“全部”继续浏览整份文档。")}
             </span>
           </div>
         ) : visibleUnits.map(({ unit, visiblePages }) => {
@@ -361,14 +363,14 @@ export function NativeStructurePageAtlas({
                   <span>{pageRange(unit.pages)}</span>
                 </button>
                 <span>
-                  {opened}/{visiblePages.length} 页已检查
+                  {opened}/{visiblePages.length}{ui(" 页已检查")}
                   {visiblePages.length !== unit.pages.length
-                    ? ` · 当前显示 ${visiblePages.length}/${unit.pages.length} 页`
+                    ? ui(" · 当前显示 {0}/{1} 页", [visiblePages.length, unit.pages.length])
                     : ""}
-                  {attention > 0 ? ` · ${attention} 项待关注` : ""}
+                  {attention > 0 ? ui(" · {0} 项待关注", [attention]) : ""}
                 </span>
                 {unit.titleAuthority === "DERIVED_FROM_VISIBLE_TABLE_ROLE" ? (
-                  <em>Agent 命名</em>
+                  <em>{ui("Agent 命名")}</em>
                 ) : null}
                 <button
                   type="button"
@@ -384,7 +386,7 @@ export function NativeStructurePageAtlas({
                   }
                 >
                   <Icon name={expanded ? "chevron-down" : "chevron"} size={12} />
-                  {expanded ? "收起" : "展开"}
+                  {expanded ? ui("收起") : ui("展开")}
                 </button>
               </header>
               {expanded ? <div className="native-page-atlas-pages">
@@ -437,16 +439,16 @@ export function NativeStructurePageAtlas({
                       </span>
                       <span className="native-page-atlas-page-signals">
                         {tableCount > 0 ? (
-                          <small className="is-table">表 {tableCount}</small>
+                          <small className="is-table">{ui("表 ")}{tableCount}</small>
                         ) : null}
                         {crossPageTableCount > 0 ? (
-                          <small className="is-continuation">续表</small>
+                          <small className="is-continuation">{ui("续表")}</small>
                         ) : null}
                         {attentionCount > 0 ? (
-                          <small className="is-attention">关注 {attentionCount}</small>
+                          <small className="is-attention">{ui("关注 ")}{attentionCount}</small>
                         ) : null}
                         {agentFocused ? (
-                          <small className="is-agent-focus">当前范围</small>
+                          <small className="is-agent-focus">{ui("当前范围")}</small>
                         ) : null}
                       </span>
                       <span className="native-page-atlas-page-purpose">

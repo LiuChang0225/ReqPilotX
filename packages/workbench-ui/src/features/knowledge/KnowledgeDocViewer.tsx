@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useMemo } from "react";
 import {
   KNOWLEDGE_PAGE_CONTENTS,
@@ -20,6 +21,7 @@ export function KnowledgeDocViewer({
   pageContents,
   citationsMap,
 }: KnowledgeDocViewerProps) {
+  const ui = useUiCopy();
   const activePages = pageContents || KNOWLEDGE_PAGE_CONTENTS;
   const activeCitations = citationsMap || KNOWLEDGE_SOURCE_CITATIONS;
 
@@ -76,7 +78,7 @@ export function KnowledgeDocViewer({
             margin: "0 2px",
             verticalAlign: "baseline",
           }}
-          title={`穿透跳转至词条: ${cleanTarget}`}
+          title={ui("穿透跳转至词条: {0}", [cleanTarget])}
         >
           <span style={{ opacity: 0.7 }}>[[</span>
           <span>{displayText}</span>
@@ -295,7 +297,7 @@ export function KnowledgeDocViewer({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "12px" }}>
-          <span style={{ color: "var(--muted, #6f7a73)" }}>知识库</span>
+          <span style={{ color: "var(--muted, #6f7a73)" }}>{ui("知识库")}</span>
           <span style={{ color: "var(--line-strong, #bfc9c2)" }}>/</span>
           <span
             style={{
@@ -315,7 +317,7 @@ export function KnowledgeDocViewer({
         </div>
         {metadata?.lastUpdated && (
           <span style={{ fontSize: "11px", color: "var(--muted, #6f7a73)" }}>
-            核对时间: {metadata.lastUpdated}
+            {ui("核对时间: ")}{metadata.lastUpdated}
           </span>
         )}
       </div>
@@ -344,7 +346,7 @@ export function KnowledgeDocViewer({
             }}
           >
             <Icon name="document" size={14} />
-            <span>原始工程技术资料依据 (Source Evidence)</span>
+            <span>{ui("原始工程技术资料依据 (Source Evidence)")}</span>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -376,7 +378,7 @@ export function KnowledgeDocViewer({
                   </span>
                 </div>
                 <div style={{ color: "var(--brand-strong, #006d31)", fontSize: "11px", marginBottom: 4 }}>
-                  章节位置: {c.section}
+                  {ui("章节位置: ")}{c.section}
                 </div>
                 <div style={{ color: "var(--ink-soft, #3e4942)", fontSize: "11.5px", lineHeight: 1.45 }}>
                   "{c.evidenceSnippet}"

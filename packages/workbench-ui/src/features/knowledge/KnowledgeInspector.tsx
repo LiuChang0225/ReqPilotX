@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useMemo } from "react";
 import {
   KNOWLEDGE_GRAPH_DATA,
@@ -34,6 +35,7 @@ export function KnowledgeInspector({
   links,
   complianceCases,
 }: KnowledgeInspectorProps) {
+  const ui = useUiCopy();
   const activeNodes = nodes || KNOWLEDGE_GRAPH_DATA.nodes;
   const activeLinks = links || KNOWLEDGE_GRAPH_DATA.links;
   const activeCases = complianceCases || COMPLIANCE_BENCHMARK_CASES;
@@ -127,10 +129,10 @@ export function KnowledgeInspector({
             <span style={{ color: "var(--brand, #00893d)" }}>
               <Icon name="spark" size={14} />
             </span>
-            <span>局部关系图谱 (Local Graph)</span>
+            <span>{ui("局部关系图谱 (Local Graph)")}</span>
           </div>
           <span style={{ fontSize: "11px", color: "var(--muted, #6f7a73)" }}>
-            {localNodes.length} 个直接关联
+            {localNodes.length}{ui(" 个直接关联")}
           </span>
         </div>
 
@@ -147,10 +149,10 @@ export function KnowledgeInspector({
       </div>
 
       {matchedComplianceCases.length > 0 && (
-        <section aria-label="参考案例判定" style={{ padding: "12px 14px", borderBottom: "1px solid var(--line)" }}>
-          <h2 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>参考案例判定 · {matchedComplianceCases.length}</h2>
+        <section aria-label={ui("参考案例判定")} style={{ padding: "12px 14px", borderBottom: "1px solid var(--line)" }}>
+          <h2 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>{ui("参考案例判定 · ")}{matchedComplianceCases.length}</h2>
           <p style={{ margin: "6px 0 10px", color: "var(--muted)", fontSize: 12, lineHeight: 1.5 }}>
-            示例用于理解词条的应用，不代表当前项目的评审结论。
+            {ui("示例用于理解词条的应用，不代表当前项目的评审结论。")}
           </p>
           {matchedComplianceCases.map((caseItem, index) => {
             const verdict = referenceVerdicts[caseItem.verdict];
@@ -159,23 +161,23 @@ export function KnowledgeInspector({
               <summary style={{ cursor: "pointer", fontSize: 12, lineHeight: 1.5 }}>
                 <span style={{ fontWeight: 600 }}>{caseItem.title}</span>{" "}
                 <span style={{ display: "inline-block", padding: "1px 6px", borderRadius: 8, color: verdict.foreground, backgroundColor: verdict.background, fontWeight: 500 }}>
-                  {verdict.label}
+                  {ui(verdict.label)}
                 </span>
               </summary>
-              <p style={{ margin: "8px 0 4px", color: "var(--muted)", fontSize: 11 }}>案例条款原文</p>
+              <p style={{ margin: "8px 0 4px", color: "var(--muted)", fontSize: 11 }}>{ui("案例条款原文")}</p>
               <blockquote style={{ margin: 0, fontSize: 12, lineHeight: 1.55 }}>{caseItem.customerText}</blockquote>
               <dl style={{ margin: "10px 0", display: "grid", gap: 8, fontSize: 12, lineHeight: 1.5 }}>
-                <div><dt style={{ color: "var(--muted)" }}>案例基线</dt><dd style={{ margin: 0 }}>{caseItem.baselineValue}</dd></div>
-                <div><dt style={{ color: "var(--muted)" }}>案例要求</dt><dd style={{ margin: 0 }}>{caseItem.customerValue}</dd></div>
-                <div><dt style={{ color: "var(--muted)" }}>判定说明</dt><dd style={{ margin: 0 }}>{caseItem.reason}</dd></div>
-                <div><dt style={{ color: "var(--muted)" }}>关联测试</dt><dd style={{ margin: 0 }}>{caseItem.mappedDvpTest}</dd></div>
+                <div><dt style={{ color: "var(--muted)" }}>{ui("案例基线")}</dt><dd style={{ margin: 0 }}>{caseItem.baselineValue}</dd></div>
+                <div><dt style={{ color: "var(--muted)" }}>{ui("案例要求")}</dt><dd style={{ margin: 0 }}>{caseItem.customerValue}</dd></div>
+                <div><dt style={{ color: "var(--muted)" }}>{ui("判定说明")}</dt><dd style={{ margin: 0 }}>{caseItem.reason}</dd></div>
+                <div><dt style={{ color: "var(--muted)" }}>{ui("关联测试")}</dt><dd style={{ margin: 0 }}>{caseItem.mappedDvpTest}</dd></div>
               </dl>
-              {caseItem.path.length === 0 && <p style={{ margin: "8px 0", color: "var(--muted)", fontSize: 12 }}>暂无已知词条关联。当前资料未记录连接这两个词条的路径。</p>}
+              {caseItem.path.length === 0 && <p style={{ margin: "8px 0", color: "var(--muted)", fontSize: 12 }}>{ui("暂无已知词条关联。当前资料未记录连接这两个词条的路径。")}</p>}
               <button type="button" className="button secondary compact" disabled={caseItem.path.length === 0}
-                aria-label={`查看词条关联：${caseItem.title}`}
-                title={caseItem.path.length ? "查看资料中已记录的词条链接，不代表因果推导" : "暂无已知词条关联"}
+                aria-label={ui("查看词条关联：{0}", [caseItem.title])}
+                title={caseItem.path.length ? ui("查看资料中已记录的词条链接，不代表因果推导") : ui("暂无已知词条关联")}
                 onClick={() => { if (caseItem.path.length) onTracePath(caseItem.path); }}>
-                查看词条关联
+                {ui("查看词条关联")}
               </button>
             </details>;
           })}
@@ -194,12 +196,12 @@ export function KnowledgeInspector({
             justifyContent: "space-between",
           }}
         >
-          <span>🔗 反向链接 (Backlinks)</span>
+          <span>{ui("🔗 反向链接 (Backlinks)")}</span>
           <span style={{ color: "var(--muted, #6f7a73)" }}>{incomingNodes.length}</span>
         </div>
 
         {incomingNodes.length === 0 ? (
-          <div style={{ color: "var(--muted, #6f7a73)", fontSize: "11.5px" }}>暂无被引用</div>
+          <div style={{ color: "var(--muted, #6f7a73)", fontSize: "11.5px" }}>{ui("暂无被引用")}</div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
             {incomingNodes.map((n) => (
@@ -242,12 +244,12 @@ export function KnowledgeInspector({
             justifyContent: "space-between",
           }}
         >
-          <span>↗️ 本页引用 (Outgoing Links)</span>
+          <span>{ui("↗️ 本页引用 (Outgoing Links)")}</span>
           <span style={{ color: "var(--muted, #6f7a73)" }}>{outgoingNodes.length}</span>
         </div>
 
         {outgoingNodes.length === 0 ? (
-          <div style={{ color: "var(--muted, #6f7a73)", fontSize: "11.5px" }}>暂无外部引用</div>
+          <div style={{ color: "var(--muted, #6f7a73)", fontSize: "11.5px" }}>{ui("暂无外部引用")}</div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
             {outgoingNodes.map((n) => (

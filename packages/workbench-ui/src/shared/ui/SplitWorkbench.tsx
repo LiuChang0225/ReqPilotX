@@ -1,3 +1,4 @@
+import { useUiCopy } from "../i18n/locale";
 import {
   Children,
   type CSSProperties,
@@ -41,6 +42,7 @@ export function SplitWorkbench({
   children,
   ...props
 }: SplitWorkbenchProps) {
+  const ui = useUiCopy();
   const fallback = useMemo(
     () => ({ left: defaultLeft, right: defaultRight }),
     [defaultLeft, defaultRight],
@@ -108,7 +110,7 @@ export function SplitWorkbench({
     <div
       className="split-separator"
       role="separator"
-      aria-label={side === "left" ? "调整列表宽度" : "调整检查器宽度"}
+      aria-label={side === "left" ? ui("调整列表宽度") : ui("调整检查器宽度")}
       aria-orientation="vertical"
       aria-valuemin={side === "left" ? 240 : 280}
       aria-valuenow={layout[side]}

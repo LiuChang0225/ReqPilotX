@@ -1,3 +1,4 @@
+import { useUiCopy, useUiLocale } from "../../shared/i18n/locale";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
@@ -642,10 +643,10 @@ function upsertConversationSummary(
   );
 }
 
-function formatConversationTime(value: string): string {
+function formatConversationTime(value: string, locale: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return "";
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(locale, {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
@@ -680,6 +681,7 @@ function initialReaderTextSize(): ReaderTextSize {
 }
 
 export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean } = {}) {
+  const ui = useUiCopy();
   const location = useBrowserLocation();
   const route = useMemo(
     () => parseWorkspaceRoute(location.search),
@@ -835,13 +837,13 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
     ).length;
   }, [captureManifest]);
   const fullDocumentQuestionGate = sourceMutationInProgress
-    ? "阅读来源更新中，识别完成后可继续提问"
+    ? ui("阅读来源更新中，识别完成后可继续提问")
     : captureManifestLoading
-    ? "正在检查可读性，暂不可全文提问"
+    ? ui("正在检查可读性，暂不可全文提问")
     : !captureManifest
-      ? "暂时无法确认全文可读性，可先选中已读内容提问"
+      ? ui("暂时无法确认全文可读性，可先选中已读内容提问")
       : captureManifest.status !== "READY"
-        ? `还有 ${unreadablePageCount} 页未完成视觉识别，可先选中已读内容提问`
+        ? ui("还有 {0} 页未完成视觉识别，可先选中已读内容提问", [unreadablePageCount])
         : "";
   const canAskFullDocument = !fullDocumentQuestionGate;
   const canAskCurrentScope =
@@ -873,7 +875,10 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
   activeConversationRef.current = activeConversationId;
 
   useEffect(() => {
-    document.title = "ReqPilotX · AI 阅读";
+    document.title = ui("ReqPilotX · AI 阅读");
+  }, [ui]);
+
+  useEffect(() => {
     return () => {
       currentScopeRef.current = "unmounted";
       currentPageScopeRef.current = "unmounted";
@@ -1949,7 +1954,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
   const deleteConversation = useCallback(
     async (summary: ReadingConversationSummaryV1) => {
       if (!selectedProject || !selectedDocument || sending) return;
-      const confirmed = window.confirm(`删除会话“${summary.title || "未命名会话"}”？`);
+      const confirmed = window.confirm(ui("删除会话“{0}”？", [(summary.title || ui("未命名会话"))]));
       if (!confirmed) return;
       const scope = currentScopeRef.current;
       try {
@@ -1988,7 +1993,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
         }
       }
     },
-    [conversations, openConversation, selectedDocument, selectedProject, sending],
+    [conversations, openConversation, selectedDocument, selectedProject, sending, ui],
   );
 
   const clearActiveConversation = useCallback(async () => {
@@ -1997,7 +2002,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
       !selectedProject ||
       !selectedDocument ||
       sending ||
-      !window.confirm("清空当前会话中的全部消息？会话本身会保留。")
+      !window.confirm(ui("清空当前会话中的全部消息？会话本身会保留。"))
     ) {
       return;
     }
@@ -2031,7 +2036,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
         });
       }
     }
-  }, [activeConversationId, selectedDocument, selectedProject, sending]);
+  }, [activeConversationId, selectedDocument, selectedProject, sending, ui]);
 
   const stopWaiting = useCallback(() => {
     const pending = optimisticQuestion;
@@ -2431,9 +2436,9 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
         {!embedded && <Brand compact />}
         <div className="reading-document-context">
           {!embedded && <><label>
-            <span>项目</span>
+            <span>{ui("项目")}</span>
             <select
-              aria-label="阅读项目"
+              aria-label={ui("阅读项目")}
               value={route.projectId}
               disabled={loadingProjects || projects.length === 0}
               onChange={(event) => {
@@ -2450,7 +2455,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                 );
               }}
             >
-              {!selectedProject && <option value={route.projectId}>{route.projectId ? "所选项目不可用" : "选择项目"}</option>}
+              {!selectedProject && <option value={route.projectId}>{route.projectId ? ui("所选项目不可用") : ui("选择项目")}</option>}
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
                   {project.name}
@@ -2460,9 +2465,9 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
           </label>
           <span aria-hidden="true">/</span></>}
           <label>
-            <span>当前文档</span>
+            <span>{ui("当前文档")}</span>
             <select
-              aria-label="当前阅读文档"
+              aria-label={ui("当前阅读文档")}
               value={route.documentId}
               disabled={loadingDocuments || documents.length === 0}
               onChange={(event) => {
@@ -2478,7 +2483,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                 );
               }}
             >
-              {!selectedDocument && <option value={route.documentId}>{route.documentId ? "所选文档不可用" : "选择文档"}</option>}
+              {!selectedDocument && <option value={route.documentId}>{route.documentId ? ui("所选文档不可用") : ui("选择文档")}</option>}
               {documents.map((document) => (
                 <option key={document.id} value={document.id}>
                   {document.file_name}
@@ -2488,10 +2493,10 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
           </label>
         </div>
         <div className="reading-header-actions">
-          {readingHandoff.target && <button type="button" className="button secondary" onClick={() => navigate(readingHandoff.target!.url)}>返回当前工作</button>}
+          {readingHandoff.target && <button type="button" className="button secondary" onClick={() => navigate(readingHandoff.target!.url)}>{ui("返回当前工作")}</button>}
           {context ? (
             <StatusBadge tone={statusTone(context.status)}>
-              {statusLabel(context.status)}
+              {ui(statusLabel(context.status))}
             </StatusBadge>
           ) : null}
           <button
@@ -2507,12 +2512,12 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
               )
             }
           >
-            返回项目
+            {ui("返回项目")}
           </button>
         </div>
       </header>
 
-      <ReadingContent className="reading-main" aria-label={embedded ? "文档阅读工作区" : undefined}>
+      <ReadingContent className="reading-main" aria-label={embedded ? ui("文档阅读工作区") : undefined}>
         {error ? (
           <ErrorBlock
             error={error}
@@ -2523,33 +2528,33 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
           />
         ) : null}
         {loadingProjects || loadingDocuments ? (
-          <LoadingBlock label="正在载入当前文档" />
+          <LoadingBlock label={ui("正在载入当前文档")} />
         ) : !selectedProject || !selectedDocument ? (
           <EmptyState
             icon="document"
-            title={route.projectId && !selectedProject ? "所选项目不可用" : route.documentId ? "所选文档不可用" : "选择一份文档开始阅读"}
-            description={route.projectId && !selectedProject || route.documentId ? "未切换到其他来源。请重新选择项目或文档，也可返回项目页核对。" : "AI 阅读一次只围绕当前选中的文档展开。"}
+            title={route.projectId && !selectedProject ? ui("所选项目不可用") : route.documentId ? ui("所选文档不可用") : ui("选择一份文档开始阅读")}
+            description={route.projectId && !selectedProject || route.documentId ? ui("未切换到其他来源。请重新选择项目或文档，也可返回项目页核对。") : ui("AI 阅读一次只围绕当前选中的文档展开。")}
           />
         ) : (
           <div className="reading-workbench" data-mobile-pane={mobilePane}>
-            <nav className="reading-mobile-switch" aria-label="移动端阅读视图">
+            <nav className="reading-mobile-switch" aria-label={ui("移动端阅读视图")}>
               <button
                 type="button"
                 className={cx(mobilePane === "source" && "is-active")}
                 onClick={() => setMobilePane("source")}
               >
-                原文
+                {ui("原文")}
               </button>
               <button
                 type="button"
                 className={cx(mobilePane === "chat" && "is-active")}
                 onClick={() => setMobilePane("chat")}
               >
-                AI 对话
+                {ui("AI 对话")}
               </button>
             </nav>
 
-            <section className="reading-source-pane" aria-label="当前文档原文">
+            <section className="reading-source-pane" aria-label={ui("当前文档原文")}>
               <header>
                 <div>
                   <p className="section-label">CURRENT DOCUMENT</p>
@@ -2580,7 +2585,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                     }
                     onStopAll={stopCaptureBatch}
                   /> : null}
-                  {fileIsPdf(selectedDocument) ? <span>第 {pdfPage} 页</span> : null}
+                  {fileIsPdf(selectedDocument) ? <span>{ui("第 ")}{pdfPage}{ui(" 页")}</span> : null}
                   <a
                     className="button ghost compact"
                     href={fileUrl}
@@ -2588,7 +2593,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                     rel="noreferrer"
                   >
                     <Icon name="external" size={15} />
-                    原文件
+                    {ui("原文件")}
                   </a>
                 </div>
               </header>
@@ -2597,15 +2602,15 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   <iframe
                     key={selectedDocument.id}
                     ref={pdfFrameRef}
-                    title={`当前文档原文 · ${selectedDocument.file_name}`}
+                    title={ui("当前文档原文 · {0}", [selectedDocument.file_name])}
                     src={pdfUrl}
                     allow="clipboard-write"
                   />
                 ) : (
                   <EmptyState
                     icon="document"
-                    title="当前格式暂不提供页内阅读"
-                    description="可以打开原文件，并继续在右侧围绕当前文档提问。"
+                    title={ui("当前格式暂不提供页内阅读")}
+                    description={ui("可以打开原文件，并继续在右侧围绕当前文档提问。")}
                     action={
                       <a
                         className="button secondary"
@@ -2613,7 +2618,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                         target="_blank"
                         rel="noreferrer"
                       >
-                        打开原文件
+                        {ui("打开原文件")}
                       </a>
                     }
                   />
@@ -2623,31 +2628,31 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                 <div className="reading-source-guidance" role="status">
                   <span className="reading-source-line" aria-hidden="true" />
                   <p>
-                    {selectionNotice ||
+                    {ui(selectionNotice) ||
                     (currentCapturePage?.readable_mode === "VISUAL"
                       ? visualPageLoading
-                        ? "正在载入本页视觉文字层…"
+                        ? ui("正在载入本页视觉文字层…")
                         : visualPageError
-                          ? "本页视觉文字层暂时无法载入，当前不可选择。"
+                          ? ui("本页视觉文字层暂时无法载入，当前不可选择。")
                           : visualPageCapture?.content_state === "VERIFIED_EMPTY"
-                            ? "本页已验证为无可选文字；无文字图片/图纸语义未解析。"
-                          : "直接在视觉识别文字层上拖选，即可解释、翻译、总结或问 AI。"
+                            ? ui("本页已验证为无可选文字；无文字图片/图纸语义未解析。")
+                          : ui("直接在视觉识别文字层上拖选，即可解释、翻译、总结或问 AI。")
                       : currentCapturePage?.readable_mode === "NONE"
-                        ? "本页当前不可选择；可从“文档可读性”中继续识别。"
+                        ? ui("本页当前不可选择；可从“文档可读性”中继续识别。")
                         : sourcePageLoading
-                          ? "正在准备本页可引用文字…"
+                          ? ui("正在准备本页可引用文字…")
                           : sourcePageError
-                            ? "本页文字暂时无法与来源精确对应。"
-                            : "直接在 PDF 纸面上拖选文字，即可解释、翻译、总结或问 AI。")}
+                            ? ui("本页文字暂时无法与来源精确对应。")
+                            : ui("直接在 PDF 纸面上拖选文字，即可解释、翻译、总结或问 AI。"))}
                   </p>
                 </div>
               ) : null}
               <footer>
-                <p>当前会话只读取这份文档；切换文档会切换到独立会话空间。</p>
+                <p>{ui("当前会话只读取这份文档；切换文档会切换到独立会话空间。")}</p>
               </footer>
             </section>
 
-            <aside className="reading-chat-pane" aria-label="AI 阅读对话">
+            <aside className="reading-chat-pane" aria-label={ui("AI 阅读对话")}>
               <header className="reading-chat-heading">
                 <div className="reading-chat-identity">
                   <span className="reading-chat-mark" aria-hidden="true">
@@ -2655,11 +2660,11 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   </span>
                   <div>
                     <p>AI READER</p>
-                    <h2>{activeConversation?.title || "和文档聊一聊"}</h2>
+                    <h2>{activeConversation?.title || ui("和文档聊一聊")}</h2>
                   </div>
                 </div>
                 <div className="reading-chat-heading-actions">
-                  <div className="reading-text-size-control" role="group" aria-label="阅读字号">
+                  <div className="reading-text-size-control" role="group" aria-label={ui("阅读字号")}>
                     {(
                       [
                         ["compact", "A−", "较小字号"],
@@ -2670,7 +2675,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                       <button
                         key={value}
                         type="button"
-                        aria-label={ariaLabel}
+                        aria-label={ui(ariaLabel)}
                         aria-pressed={readerTextSize === value}
                         onClick={() => setReaderTextSize(value)}
                       >
@@ -2680,8 +2685,8 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   </div>
                   <button
                     type="button"
-                    aria-label="会话历史"
-                    title="会话历史"
+                    aria-label={ui("会话历史")}
+                    title={ui("会话历史")}
                     aria-pressed={historyOpen}
                     disabled={sending}
                     onClick={() => {
@@ -2694,8 +2699,8 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   </button>
                   <button
                     type="button"
-                    aria-label="新建会话"
-                    title="新建会话"
+                    aria-label={ui("新建会话")}
+                    title={ui("新建会话")}
                     disabled={sending}
                     onClick={startNewConversation}
                   >
@@ -2703,8 +2708,8 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   </button>
                   <button
                     type="button"
-                    aria-label="清空当前会话"
-                    title="清空当前会话"
+                    aria-label={ui("清空当前会话")}
+                    title={ui("清空当前会话")}
                     disabled={!activeConversationId || !messages.length || sending}
                     onClick={() => void clearActiveConversation()}
                   >
@@ -2712,8 +2717,8 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   </button>
                   <button
                     type="button"
-                    aria-label="文档辅助信息"
-                    title="概览、结构地图和笔记"
+                    aria-label={ui("文档辅助信息")}
+                    title={ui("概览、结构地图和笔记")}
                     aria-pressed={Boolean(auxiliaryView)}
                     onClick={() => {
                       setAuxiliaryView((value) => value || "overview");
@@ -2726,7 +2731,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
               </header>
 
               <div className="reading-chat-timeline" aria-live="polite">
-                <p className="reading-drawer-empty">{readingHandoff.reason || `可将阅读发现准备到核对版 v${readingHandoff.number} 的工作台草稿，提交前仍需核对。`}{readingHandoff.canRetry && <button type="button" onClick={readingHandoff.refresh}>重新核对工作版本</button>}</p>
+                <p className="reading-drawer-empty">{ui(readingHandoff.reason) || ui("可将阅读发现准备到核对版 v{0} 的工作台草稿，提交前仍需核对。", [readingHandoff.number])}{readingHandoff.canRetry && <button type="button" onClick={readingHandoff.refresh}>{ui("重新核对工作版本")}</button>}</p>
                 {captureSessionNotice ? (
                   <div className="reading-capture-session-notice" role="status">
                     <BookOpenText size={15} aria-hidden="true" />
@@ -2736,11 +2741,11 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                 {activeConversationIsStale ? (
                   <div className="reading-stale-conversation-banner" role="status">
                     <div>
-                      <strong>旧捕获会话，仅供参考</strong>
-                      <span>该会话不会自动混入最新阅读来源，也不能继续追问。</span>
+                      <strong>{ui("旧捕获会话，仅供参考")}</strong>
+                      <span>{ui("该会话不会自动混入最新阅读来源，也不能继续追问。")}</span>
                     </div>
                     <button type="button" onClick={startNewConversation}>
-                      新建最新会话
+                      {ui("新建最新会话")}
                     </button>
                   </div>
                 ) : null}
@@ -2758,14 +2763,14 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                 ) : null}
                 {loadingContext || loadingConversations || loadingConversation ? (
                   <div className="reading-chat-centered">
-                    <LoadingBlock label="正在打开文档会话" />
+                    <LoadingBlock label={ui("正在打开文档会话")} />
                   </div>
                 ) : !context ? (
                   <div className="reading-chat-centered">
                     <EmptyState
                       icon="eye"
-                      title="文档还未准备好"
-                      description="原文仍可浏览；重新准备不会启动需求提取。"
+                      title={ui("文档还未准备好")}
+                      description={ui("原文仍可浏览；重新准备不会启动需求提取。")}
                     />
                   </div>
                 ) : messages.length || optimisticQuestion ? (
@@ -2853,7 +2858,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
 
               <footer className="reading-composer-shell">
                 {latestSuggestions.length && !sending ? (
-                  <div className="reading-suggested-row" aria-label="建议追问">
+                  <div className="reading-suggested-row" aria-label={ui("建议追问")}>
                     {latestSuggestions.map((question) => (
                       <button
                         key={question}
@@ -2872,15 +2877,15 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   <div className="reading-composer-reference">
                     <span>
                       {visualSelection
-                        ? `已引用视觉识别文字${selectedSourceRefs.length > 1 ? ` · ${selectedSourceRefs.length} 段` : ""}`
+                        ? ui("已引用视觉识别文字{0}", [selectedSourceRefs.length > 1 ? ` · ${selectedSourceRefs.length} 段` : ""])
                         : exactSelections.length > 1
-                          ? `已引用 ${exactSelections.length} 段原文`
-                          : "已引用原文"}
+                          ? ui("已引用 {0} 段原文", [exactSelections.length])
+                          : ui("已引用原文")}
                     </span>
                     <p>{exactSelectionText.replace(/\s+/g, " ")}</p>
                     <button
                       type="button"
-                      aria-label="移除原文引用"
+                      aria-label={ui("移除原文引用")}
                       onClick={() => {
                         setExactSelections([]);
                         setVisualSelection(null);
@@ -2894,7 +2899,7 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                 <div className="reading-composer">
                   <textarea
                     ref={composerRef}
-                    aria-label="向当前文档提问"
+                    aria-label={ui("向当前文档提问")}
                     value={draft}
                     rows={1}
                     maxLength={MAX_QUESTION_LENGTH}
@@ -2902,18 +2907,18 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                     placeholder={
                       readingChatIsWritable
                         ? exactSelection
-                          ? "围绕选中的原文提问…"
+                          ? ui("围绕选中的原文提问…")
                           : fullDocumentQuestionGate
-                            ? "先补齐不可读页面，或选中已读内容提问…"
-                            : "问这份文档中的任何问题…"
-                        : "当前文档暂时不可对话"
+                            ? ui("先补齐不可读页面，或选中已读内容提问…")
+                            : ui("问这份文档中的任何问题…")
+                        : ui("当前文档暂时不可对话")
                     }
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={handleComposerKeyDown}
                   />
                   <button
                     type="button"
-                    aria-label={sending ? "正在回答" : "发送问题"}
+                    aria-label={sending ? ui("正在回答") : ui("发送问题")}
                     disabled={
                       !draft.trim() ||
                       !readingChatIsWritable ||
@@ -2937,9 +2942,9 @@ export function ReadingWorkspacePage({ embedded = false }: { embedded?: boolean 
                   )}
                 >
                   {selectedSourceRefs.length
-                    ? "Enter 发送 · 仅围绕已选内容回答 · 请结合引用核对"
+                    ? ui("Enter 发送 · 仅围绕已选内容回答 · 请结合引用核对")
                     : fullDocumentQuestionGate ||
-                      "Enter 发送 · 当前为全文可读文字回答模式，可停止等待 · 请结合引用核对"}
+                      ui("Enter 发送 · 当前为全文可读文字回答模式，可停止等待 · 请结合引用核对")}
                 </p>
               </footer>
 
@@ -3025,6 +3030,7 @@ function ChatWelcome({
   gateMessage: string;
   onPrompt: (prompt: string, taskType: ReadingTaskType) => void;
 }) {
+  const ui = useUiCopy();
   return (
     <div className="reading-chat-welcome">
       <div className="reading-welcome-orbit" aria-hidden="true">
@@ -3032,16 +3038,16 @@ function ChatWelcome({
         <Sparkles size={24} />
       </div>
       <p className="section-label">ASK THE DOCUMENT</p>
-      <h2>你想从这份文档了解什么？</h2>
+      <h2>{ui("你想从这份文档了解什么？")}</h2>
       {gateMessage ? (
         <p className="reading-welcome-gate" role="status">
-          {gateMessage}。补齐后可使用整文导读；现在仍可在左侧选中已读文字提问。
+          {gateMessage}{ui("。补齐后可使用整文导读；现在仍可在左侧选中已读文字提问。")}
         </p>
       ) : (
         <p>
-          直接提问即可，不需要先选择文字。AI 会围绕
+          {ui("直接提问即可，不需要先选择文字。AI 会围绕")}
           <strong> {documentName} </strong>
-          回答，并把依据放在回答旁的可点击证据中。
+          {ui("回答，并把依据放在回答旁的可点击证据中。")}
         </p>
       )}
       <div className="reading-quick-prompts">
@@ -3056,8 +3062,8 @@ function ChatWelcome({
             >
               <PromptIcon size={17} aria-hidden="true" />
               <span>
-                <strong>{item.label}</strong>
-                <small>{item.description}</small>
+                <strong>{ui(item.label)}</strong>
+                <small>{ui(item.description)}</small>
               </span>
             </button>
           );
@@ -3065,15 +3071,15 @@ function ChatWelcome({
       </div>
       <dl className="reading-welcome-facts">
         <div>
-          <dt>页数</dt>
+          <dt>{ui("页数")}</dt>
           <dd>{context.overview.page_count || "—"}</dd>
         </div>
         <div>
-          <dt>章节线索</dt>
+          <dt>{ui("章节线索")}</dt>
           <dd>{context.overview.heading_count || 0}</dd>
         </div>
         <div>
-          <dt>可引用片段</dt>
+          <dt>{ui("可引用片段")}</dt>
           <dd>{context.selectable_nodes.length}</dd>
         </div>
       </dl>
@@ -3098,6 +3104,8 @@ function ChatMessage({
   disableSuggestions: boolean;
   onRegenerate?: () => void;
 }) {
+  const ui = useUiCopy();
+  const locale = useUiLocale();
   if (message.role === "USER") {
     const sourceRefs = message.source_refs?.length
       ? message.source_refs
@@ -3134,11 +3142,11 @@ function ChatMessage({
                 });
               }}
             >
-              引用了 {sourceRefs.length} 段
+              {ui("引用了 ")}{sourceRefs.length}{ui(" 段")}
               {String(sourceRefs[0]?.kind || "").toUpperCase() === "VISUAL_TEXT"
-                ? "视觉识别文字"
-                : "原文"}
-              {" · 查看"}
+                ? ui("视觉识别文字")
+                : ui("原文")}
+              {ui(" · 查看")}
             </button>
           ) : null}
         </div>
@@ -3146,9 +3154,8 @@ function ChatMessage({
     );
   }
   const citations = message.citations || [];
-  const suggestions = message.suggested_questions?.length
-    ? message.suggested_questions.slice(0, 3)
-    : defaultFollowUps;
+  const modelSuggestions = message.suggested_questions?.slice(0, 3);
+  const suggestions = modelSuggestions?.length ? modelSuggestions : defaultFollowUps;
   return (
     <article
       className={cx(
@@ -3158,11 +3165,11 @@ function ChatMessage({
     >
       <div className="reading-assistant-content">
         <header>
-          <span><Sparkles size={13} /> AI 阅读</span>
-          <time>{formatConversationTime(message.created_at_utc)}</time>
+          <span><Sparkles size={13} />{ui(" AI 阅读")}</span>
+          <time>{formatConversationTime(message.created_at_utc, locale)}</time>
         </header>
         {String(message.status || "").toUpperCase() === "STALE" ? (
-          <p className="reading-stale-capture-note">旧捕获，仅供参考</p>
+          <p className="reading-stale-capture-note">{ui("旧捕获，仅供参考")}</p>
         ) : null}
         <ChatText
           content={message.content}
@@ -3179,14 +3186,14 @@ function ChatMessage({
           />
         ) : null}
         {!citations.length ? (
-          <p className="reading-no-citation">本回答未返回原文引用，请谨慎核对。</p>
+          <p className="reading-no-citation">{ui("本回答未返回原文引用，请谨慎核对。")}</p>
         ) : null}
         <footer className="reading-answer-actions">
           <ReadingHandoffAction finding={{ kind: "message", value: message }} handoff={readingHandoff} />
           {onRegenerate ? (
             <button type="button" onClick={onRegenerate}>
               <Icon name="refresh" size={13} />
-              重新回答
+              {ui("重新回答")}
             </button>
           ) : null}
         </footer>
@@ -3198,7 +3205,7 @@ function ChatMessage({
                 disabled={disableSuggestions}
                 onClick={() => onSuggested(question)}
               >
-                {question}
+                {modelSuggestions?.length ? question : ui(question)}
                 <Icon name="arrow" size={13} />
               </button>
             ))}
@@ -3215,6 +3222,7 @@ function RetrievalCoverage({
   retrieval: NonNullable<ReadingChatMessageV1["retrieval"]>;
   captureManifest: CaptureQualityManifestV1 | null;
 }) {
+  const ui = useUiCopy();
   const pages = retrieval.covered_page_numbers || [];
   const isDirectFullDocument =
     [
@@ -3231,7 +3239,7 @@ function RetrievalCoverage({
   const isSelectedContext =
     retrieval.strategy === "effective-source-selected-context/v1" &&
     retrieval.coverage_mode === "SELECTED_CONTEXT";
-  const pageLabel = pages.length ? ` · ${pages.length} 页` : "";
+  const pageLabel = pages.length ? ui(" · {0} 页", [pages.length]) : "";
   const readablePages = captureManifest?.pages.filter(
     (page) => page.readable_mode !== "NONE",
   ).length;
@@ -3246,18 +3254,18 @@ function RetrievalCoverage({
       ? captureManifest.page_count - Number(readablePages || 0)
       : 0);
   const coverageLabel = isSelectedContext
-    ? `仅基于已选内容回答${pageLabel}${selectedUnreadableCount ? ` · 全文仍有 ${selectedUnreadableCount} 页待识别` : ""}`
+    ? ui("仅基于已选内容回答{0}{1}", [pageLabel, selectedUnreadableCount ? ui(" · 全文仍有 {0} 页待识别", [selectedUnreadableCount]) : ""])
     : !captureManifest
-    ? "已检索当前可读内容 · 逐页完整性待确认"
+    ? ui("已检索当前可读内容 · 逐页完整性待确认")
     : !completeCapture
-      ? `已检索当前可读内容 · 可读 ${readablePages}/${captureManifest.page_count} 页 · ${captureManifest.page_count - Number(readablePages || 0)} 页待补齐`
+      ? ui("已检索当前可读内容 · 可读 {0}/{1} 页 · {2} 页待补齐", [readablePages, captureManifest.page_count, captureManifest.page_count - Number(readablePages || 0)])
       : isDirectFullDocument
-        ? `已读取当前文档全部原生文字${pageLabel}`
+        ? ui("已读取当前文档全部原生文字{0}", [pageLabel])
         : isFullEffectiveText
-          ? `基于全部可读文字层（含视觉识别），未解析无文字图像语义${pageLabel}`
+          ? ui("基于全部可读文字层（含视觉识别），未解析无文字图像语义{0}", [pageLabel])
         : isHierarchicalFullDocument
-          ? `已分层读取当前文档文字${pageLabel}`
-          : "历史回答未使用当前整文阅读方式，建议重新回答";
+          ? ui("已分层读取当前文档文字{0}", [pageLabel])
+          : ui("历史回答未使用当前整文阅读方式，建议重新回答");
   return (
     <div
       className={cx(
@@ -3299,33 +3307,36 @@ function isVisualCitation(citation: ReadingCitationV1): boolean {
 }
 
 function citationVisibleLabel(
+  ui: ReturnType<typeof useUiCopy>,
   citation: ReadingCitationV1,
   index: number,
 ): string {
-  const page = citation.page_number ? ` · 第 ${citation.page_number} 页` : "";
-  return `证据 ${index}${page}${isVisualCitation(citation) ? " · 视觉识别" : ""}`;
+  const page = citation.page_number ? ui(" · 第 {0} 页", [citation.page_number]) : "";
+  return ui("证据 {0}{1}{2}", [index, page, isVisualCitation(citation) ? ui(" · 视觉识别") : ""]);
 }
 
 function inlineCitationAriaLabel(
+  ui: ReturnType<typeof useUiCopy>,
   citation: ReadingCitationV1,
   index: number,
 ): string {
   if (isVisualCitation(citation)) {
-    return `查看文中${citationVisibleLabel(citation, index)}`;
+    return ui("查看文中{0}", [citationVisibleLabel(ui, citation, index)]);
   }
-  const page = citation.page_number ? ` · 第 ${citation.page_number} 页` : "";
-  return `查看证据 ${index}${page}`;
+  const page = citation.page_number ? ui(" · 第 {0} 页", [citation.page_number]) : "";
+  return ui("查看证据 {0}{1}", [index, page]);
 }
 
 function evidenceListCitationAriaLabel(
+  ui: ReturnType<typeof useUiCopy>,
   citation: ReadingCitationV1,
   index: number,
 ): string {
   if (isVisualCitation(citation)) {
-    return `查看${citationVisibleLabel(citation, index)}`;
+    return ui("查看{0}", [citationVisibleLabel(ui, citation, index)]);
   }
-  const page = citation.page_number ? `，第 ${citation.page_number} 页` : "";
-  return `查看证据 ${index}${page}`;
+  const page = citation.page_number ? ui("，第 {0} 页", [citation.page_number]) : "";
+  return ui("查看证据 {0}{1}", [index, page]);
 }
 
 function ChatText({
@@ -3337,6 +3348,7 @@ function ChatText({
   citations: ReadingCitationV1[];
   onCitation: (citation: ReadingCitationV1) => void;
 }) {
+  const ui = useUiCopy();
   const citationLookup = citationIndexById(citations);
   const blocks = splitChatMarkdownBlocks(content);
   return (
@@ -3364,7 +3376,7 @@ function ChatText({
                   <tr>
                     {header.map((cell, cellIndex) => (
                       <th key={`${cell}-${cellIndex}`}>
-                        {renderInlineMarkdown(cell, citationLookup, onCitation)}
+                        {renderInlineMarkdown(ui, cell, citationLookup, onCitation)}
                       </th>
                     ))}
                   </tr>
@@ -3375,6 +3387,7 @@ function ChatText({
                       {header.map((_, cellIndex) => (
                         <td key={`${cellIndex}-${rowIndex}`}>
                           {renderInlineMarkdown(
+                            ui,
                             row[cellIndex] || "",
                             citationLookup,
                             onCitation,
@@ -3392,6 +3405,7 @@ function ChatText({
           return (
             <blockquote key={`quote-${index}`}>
               {renderInlineMarkdown(
+                ui,
                 lines.map((line) => line.replace(/^\s*>\s?/, "")).join("\n"),
                 citationLookup,
                 onCitation,
@@ -3406,6 +3420,7 @@ function ChatText({
               {lines.map((line) => (
                 <li key={line}>
                   {renderInlineMarkdown(
+                    ui,
                     line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ""),
                     citationLookup,
                     onCitation,
@@ -3419,6 +3434,7 @@ function ChatText({
           return (
             <h3 key={`${block}-${index}`}>
               {renderInlineMarkdown(
+                ui,
                 block.replace(/^#{1,3}\s+/, ""),
                 citationLookup,
                 onCitation,
@@ -3428,7 +3444,7 @@ function ChatText({
         }
         return (
           <p key={`${block.slice(0, 20)}-${index}`}>
-            {renderInlineMarkdown(block, citationLookup, onCitation)}
+            {renderInlineMarkdown(ui, block, citationLookup, onCitation)}
           </p>
         );
       })}
@@ -3519,6 +3535,7 @@ function isMarkdownTableDivider(line: string): boolean {
 }
 
 function renderInlineMarkdown(
+  ui: ReturnType<typeof useUiCopy>,
   value: string,
   citations: Map<string, { citation: ReadingCitationV1; index: number }>,
   onCitation: (citation: ReadingCitationV1) => void,
@@ -3542,14 +3559,15 @@ function renderInlineMarkdown(
           className="reading-inline-evidence"
           key={`${part}-${index}`}
           type="button"
-          title={evidence.citation.quote || evidence.citation.label || "查看原文依据"}
+          title={evidence.citation.quote || evidence.citation.label || ui("查看原文依据")}
           aria-label={inlineCitationAriaLabel(
+            ui,
             evidence.citation,
             evidence.index,
           )}
           onClick={() => onCitation(evidence.citation)}
         >
-          {citationVisibleLabel(evidence.citation, evidence.index)}
+          {citationVisibleLabel(ui, evidence.citation, evidence.index)}
         </button>
       );
     }
@@ -3565,24 +3583,25 @@ function EvidenceList({
   citations: ReadingCitationV1[];
   onCitation: (citation: ReadingCitationV1) => void;
 }) {
+  const ui = useUiCopy();
   return (
     <details className="reading-evidence-list">
-      <summary>查看 {citations.length} 条原文依据</summary>
+      <summary>{ui("查看 ")}{citations.length}{ui(" 条原文依据")}</summary>
       <div>
         {citations.map((citation, index) => (
           <button
             key={citation.citation_id}
             type="button"
-            aria-label={evidenceListCitationAriaLabel(citation, index + 1)}
+            aria-label={evidenceListCitationAriaLabel(ui, citation, index + 1)}
             onClick={() => onCitation(citation)}
           >
-            <strong>{citationVisibleLabel(citation, index + 1)}</strong>
+            <strong>{citationVisibleLabel(ui, citation, index + 1)}</strong>
             <span>
-              {citation.locator_kind === "TABLE_CELL" ? "表格单元格 · " : ""}
-              {isVisualCitation(citation) ? "视觉识别 · " : ""}
-              {citation.page_number ? `第 ${citation.page_number} 页` : "页码未定位"}
+              {citation.locator_kind === "TABLE_CELL" ? ui("表格单元格 · ") : ""}
+              {isVisualCitation(citation) ? ui("视觉识别 · ") : ""}
+              {citation.page_number ? ui("第 {0} 页", [citation.page_number]) : ui("页码未定位")}
             </span>
-            <q>{citation.quote || citation.label || "查看对应原文"}</q>
+            <q>{citation.quote || citation.label || ui("查看对应原文")}</q>
           </button>
         ))}
       </div>
@@ -3591,12 +3610,13 @@ function EvidenceList({
 }
 
 function OptimisticUserMessage({ question }: { question: OptimisticQuestion }) {
+  const ui = useUiCopy();
   return (
     <article className="reading-message is-user is-pending">
       <div className="reading-user-bubble">
         <p>{question.content}</p>
         {question.sourceRefs.length ? (
-          <span>引用了 {question.sourceRefs.length} 处原文</span>
+          <span>{ui("引用了 ")}{question.sourceRefs.length}{ui(" 处原文")}</span>
         ) : null}
       </div>
     </article>
@@ -3604,12 +3624,13 @@ function OptimisticUserMessage({ question }: { question: OptimisticQuestion }) {
 }
 
 function AssistantThinking({ onStop }: { onStop: () => void }) {
+  const ui = useUiCopy();
   return (
     <article className="reading-message is-assistant is-thinking" role="status">
       <div>
         <span><i /><i /><i /></span>
-        <p>正在阅读当前文档并等待完整回答…</p>
-        <button type="button" onClick={onStop}>停止等待</button>
+        <p>{ui("正在阅读当前文档并等待完整回答…")}</p>
+        <button type="button" onClick={onStop}>{ui("停止等待")}</button>
       </div>
     </article>
   );
@@ -3624,6 +3645,7 @@ function ChatFailureNotice({
   onRetry?: () => void;
   onDismiss: () => void;
 }) {
+  const ui = useUiCopy();
   return (
     <div
       className={cx(
@@ -3635,22 +3657,22 @@ function ChatFailureNotice({
       <div>
         <strong>
           {failure.providerNotConfigured
-            ? "阅读模型尚未就绪"
+            ? ui("阅读模型尚未就绪")
             : failure.stopped
-              ? "已停止等待"
-              : "这次没有回答成功"}
+              ? ui("已停止等待")
+              : ui("这次没有回答成功")}
         </strong>
         <p>
           {failure.providerNotConfigured
-            ? "请在服务设置中配置阅读供应商和模型。"
-            : failure.message}
+            ? ui("请在服务设置中配置阅读供应商和模型。")
+            : ui(failure.message)}
         </p>
       </div>
       <div>
         {onRetry && !failure.providerNotConfigured ? (
-          <button type="button" onClick={onRetry}>重试</button>
+          <button type="button" onClick={onRetry}>{ui("重试")}</button>
         ) : null}
-        <button type="button" aria-label="关闭错误提示" onClick={onDismiss}>
+        <button type="button" aria-label={ui("关闭错误提示")} onClick={onDismiss}>
           <X size={14} />
         </button>
       </div>
@@ -3675,20 +3697,22 @@ function ConversationDrawer({
   onOpen: (conversation: ReadingConversationSummaryV1) => void;
   onDelete: (conversation: ReadingConversationSummaryV1) => void;
 }) {
+  const ui = useUiCopy();
+  const locale = useUiLocale();
   return (
-    <Dialog open title="会话历史" onClose={onClose} className="reading-drawer-dialog">
-      <section className="reading-drawer reading-history-drawer" aria-label="会话历史">
+    <Dialog open title={ui("会话历史")} onClose={onClose} className="reading-drawer-dialog">
+      <section className="reading-drawer reading-history-drawer" aria-label={ui("会话历史")}>
         <header>
-          <div><small>THIS DOCUMENT</small><h3>会话历史</h3></div>
-          <button type="button" aria-label="关闭会话历史" onClick={onClose}><X size={17} /></button>
+          <div><small>THIS DOCUMENT</small><h3>{ui("会话历史")}</h3></div>
+          <button type="button" aria-label={ui("关闭会话历史")} onClick={onClose}><X size={17} /></button>
         </header>
         <button className="reading-new-chat" type="button" onClick={onNew}>
           <MessageSquarePlus size={16} />
-          新建会话
+          {ui("新建会话")}
         </button>
         <div className="reading-history-list">
           {loading ? (
-            <LoadingBlock label="正在载入会话" />
+            <LoadingBlock label={ui("正在载入会话")} />
           ) : conversations.length ? (
             conversations.map((conversation) => (
               <div
@@ -3699,17 +3723,17 @@ function ConversationDrawer({
                 )}
               >
                 <button type="button" onClick={() => onOpen(conversation)}>
-                  <strong>{conversation.title || "未命名会话"}</strong>
+                  <strong>{conversation.title || ui("未命名会话")}</strong>
                   <span>
                     {String(conversation.status || "").toUpperCase() === "STALE"
-                      ? "旧捕获，仅供参考 · "
+                      ? ui("旧捕获，仅供参考 · ")
                       : ""}
-                    {formatConversationTime(conversation.last_message_at_utc || conversation.updated_at_utc)}
+                    {formatConversationTime(conversation.last_message_at_utc || conversation.updated_at_utc, locale)}
                   </span>
                 </button>
                 <button
                   type="button"
-                  aria-label={`删除会话 ${conversation.title || "未命名会话"}`}
+                  aria-label={ui("删除会话 {0}", [conversation.title || "未命名会话"])}
                   onClick={() => onDelete(conversation)}
                 >
                   <Trash2 size={14} />
@@ -3717,7 +3741,7 @@ function ConversationDrawer({
               </div>
             ))
           ) : (
-            <p className="reading-drawer-empty">还没有历史会话。提出第一个问题后，会话会保存在这里。</p>
+            <p className="reading-drawer-empty">{ui("还没有历史会话。提出第一个问题后，会话会保存在这里。")}</p>
           )}
         </div>
       </section>
@@ -3774,17 +3798,18 @@ function AuxiliaryDrawer({
   onDeleteNote: (note: ReadingNoteV1) => void;
   onJumpToSource: (sourceRef: ReadingSourceRef) => void;
 }) {
+  const ui = useUiCopy();
   return (
-    <Dialog open title="文档辅助信息" onClose={onClose} className="reading-drawer-dialog">
-      <section className="reading-drawer reading-auxiliary-drawer" aria-label="文档辅助信息">
+    <Dialog open title={ui("文档辅助信息")} onClose={onClose} className="reading-drawer-dialog">
+      <section className="reading-drawer reading-auxiliary-drawer" aria-label={ui("文档辅助信息")}>
         <header>
-          <div><small>DOCUMENT COMPANION</small><h3>文档辅助信息</h3></div>
-          <button type="button" aria-label="关闭文档辅助信息" onClick={onClose}><X size={17} /></button>
+          <div><small>DOCUMENT COMPANION</small><h3>{ui("文档辅助信息")}</h3></div>
+          <button type="button" aria-label={ui("关闭文档辅助信息")} onClick={onClose}><X size={17} /></button>
         </header>
-        <nav aria-label="文档辅助视图">
-          <button type="button" className={cx(view === "overview" && "is-active")} onClick={() => onView("overview")}>概览</button>
-          <button type="button" className={cx(view === "map" && "is-active")} onClick={() => onView("map")}>结构地图</button>
-          <button type="button" className={cx(view === "notes" && "is-active")} onClick={() => onView("notes")}>笔记 {notes.length}</button>
+        <nav aria-label={ui("文档辅助视图")}>
+          <button type="button" className={cx(view === "overview" && "is-active")} onClick={() => onView("overview")}>{ui("概览")}</button>
+          <button type="button" className={cx(view === "map" && "is-active")} onClick={() => onView("map")}>{ui("结构地图")}</button>
+          <button type="button" className={cx(view === "notes" && "is-active")} onClick={() => onView("notes")}>{ui("笔记 ")}{notes.length}</button>
         </nav>
         <div className="reading-drawer-body">
           {view === "overview" ? (
@@ -3830,6 +3855,7 @@ function OverviewCompanion({
   canAskFullDocument: boolean;
   onAsk: (prompt: string) => void;
 }) {
+  const ui = useUiCopy();
   const overview = context.overview;
   const type = String(
     overview.document_type_candidate?.title ||
@@ -3839,28 +3865,28 @@ function OverviewCompanion({
   return (
     <div className="reading-companion-stack">
       <dl className="reading-companion-metrics">
-        <div><dt>类型</dt><dd>{type}</dd></div>
-        <div><dt>页数</dt><dd>{overview.page_count || "—"}</dd></div>
-        <div><dt>章节</dt><dd>{overview.heading_count || 0}</dd></div>
-        <div><dt>表格</dt><dd>{overview.table_count || 0}</dd></div>
-        <div><dt>图片</dt><dd>{overview.image_count || 0}</dd></div>
-        <div><dt>捕获覆盖</dt><dd>{({ COMPLETE: "完整", PARTIAL: "部分", UNKNOWN: "未评估" } as Record<string, string>)[String(overview.coverage.status)] || "待核对"}</dd></div>
+        <div><dt>{ui("类型")}</dt><dd>{type}</dd></div>
+        <div><dt>{ui("页数")}</dt><dd>{overview.page_count || "—"}</dd></div>
+        <div><dt>{ui("章节")}</dt><dd>{overview.heading_count || 0}</dd></div>
+        <div><dt>{ui("表格")}</dt><dd>{overview.table_count || 0}</dd></div>
+        <div><dt>{ui("图片")}</dt><dd>{overview.image_count || 0}</dd></div>
+        <div><dt>{ui("捕获覆盖")}</dt><dd>{({ COMPLETE: "完整", PARTIAL: "部分", UNKNOWN: "未评估" } as Record<string, string>)[String(overview.coverage.status)] || ui("待核对")}</dd></div>
       </dl>
       <section className="reading-companion-card">
-        <h4>结构提示</h4>
+        <h4>{ui("结构提示")}</h4>
         <ul>
           {(overview.section_candidates || []).slice(0, 8).map((item, index) => (
             <li key={`${String(item.title)}-${index}`}>
               <span>{String(item.title || item.label || "未命名章节")}</span>
-              <small>{item.page_start ? `第 ${item.page_start} 页` : "页码未定位"}</small>
+              <small>{item.page_start ? ui("第 {0} 页", [item.page_start]) : ui("页码未定位")}</small>
             </li>
           ))}
         </ul>
-        {!overview.section_candidates?.length ? <p>还没有章节提示。</p> : null}
+        {!overview.section_candidates?.length ? <p>{ui("还没有章节提示。")}</p> : null}
       </section>
       <section className="reading-companion-card">
-        <h4>需要留意</h4>
-        <p>{overview.risk_regions.length ? `发现 ${overview.risk_regions.length} 处可能需要关注的区域。` : "当前已评估范围内没有特殊风险提示。"}</p>
+        <h4>{ui("需要留意")}</h4>
+        <p>{overview.risk_regions.length ? ui("发现 {0} 处可能需要关注的区域。", [overview.risk_regions.length]) : ui("当前已评估范围内没有特殊风险提示。")}</p>
         <button
           type="button"
           disabled={!canAskFullDocument}
@@ -3868,7 +3894,7 @@ function OverviewCompanion({
             onAsk("请结合全文解释这份文档的结构，并指出建议优先阅读的章节和原因。")
           }
         >
-          让 AI 导读文档结构
+          {ui("让 AI 导读文档结构")}
         </button>
       </section>
     </div>
@@ -3882,21 +3908,22 @@ function MapCompanion({
   nodes: ReadingStructureMapNodeV1[];
   onChoose: (node: ReadingStructureMapNodeV1) => void;
 }) {
+  const ui = useUiCopy();
   return nodes.length ? (
     <div>
-    <p className="reading-drawer-empty">以下是来源捕获的定位线索；已保存的文档结构请在需求提取中核对。</p>
-    <div className="reading-companion-map" role="tree" aria-label="阅读结构地图">
+    <p className="reading-drawer-empty">{ui("以下是来源捕获的定位线索；已保存的文档结构请在需求提取中核对。")}</p>
+    <div className="reading-companion-map" role="tree" aria-label={ui("阅读结构地图")}>
       {nodes.map((node) => (
         <button key={node.map_node_id} type="button" role="treeitem" onClick={() => onChoose(node)}>
-          <span>{({ SECTION: "结构线索", TABLE: "表格", IMAGE: "图片", FIGURE: "图片", PAGE: "页面" } as Record<string, string>)[node.kind] || "原文线索"}</span>
-          <strong>{node.title || "未命名结构线索"}</strong>
-          <small>第 {node.page_start}{node.page_end !== node.page_start ? `–${node.page_end}` : ""} 页</small>
+          <span>{({ SECTION: "结构线索", TABLE: "表格", IMAGE: "图片", FIGURE: "图片", PAGE: "页面" } as Record<string, string>)[node.kind] || ui("原文线索")}</span>
+          <strong>{node.title || ui("未命名结构线索")}</strong>
+          <small>{ui("第 ")}{node.page_start}{node.page_end !== node.page_start ? `–${node.page_end}` : ""}{ui(" 页")}</small>
         </button>
       ))}
     </div>
     </div>
   ) : (
-    <p className="reading-drawer-empty">当前文档还没有可定位的结构线索。你仍然可以直接向 AI 提问。</p>
+    <p className="reading-drawer-empty">{ui("当前文档还没有可定位的结构线索。你仍然可以直接向 AI 提问。")}</p>
   );
 }
 
@@ -3935,20 +3962,21 @@ function NotesCompanion({
   onDelete: (note: ReadingNoteV1) => void;
   onJump: (sourceRef: ReadingSourceRef) => void;
 }) {
+  const ui = useUiCopy();
   return (
     <div className="reading-companion-stack">
       <section className="reading-note-compose">
-        <label htmlFor="reading-note-draft">给选中的原文记笔记</label>
+        <label htmlFor="reading-note-draft">{ui("给选中的原文记笔记")}</label>
         <textarea
           id="reading-note-draft"
           value={draft}
           disabled={!canWrite || !selection}
-          placeholder={selection ? "记录理解、疑问或待核对事项" : "先在左侧选择一段原文"}
+          placeholder={selection ? ui("记录理解、疑问或待核对事项") : ui("先在左侧选择一段原文")}
           onChange={(event) => onDraft(event.target.value)}
         />
         {selection ? <p>“{selection.text.replace(/\s+/g, " ").slice(0, 90)}”</p> : null}
         <button type="button" disabled={!canWrite || !selection || !draft.trim() || Boolean(busyNote)} onClick={onSave}>
-          {busyNote === "create" ? "保存中…" : "保存笔记"}
+          {busyNote === "create" ? ui("保存中…") : ui("保存笔记")}
         </button>
       </section>
       <div className="reading-companion-notes">
@@ -3957,27 +3985,27 @@ function NotesCompanion({
           return (
           <article key={note.note_id} className={cx(stale && "is-stale")}>
             {stale ? (
-              <small className="reading-note-stale-label">旧捕获，仅供参考</small>
+              <small className="reading-note-stale-label">{ui("旧捕获，仅供参考")}</small>
             ) : null}
             {!stale && editingNoteId === note.note_id ? (
-              <textarea aria-label="编辑阅读笔记" value={editingNoteText} onChange={(event) => onEditingText(event.target.value)} />
+              <textarea aria-label={ui("编辑阅读笔记")} value={editingNoteText} onChange={(event) => onEditingText(event.target.value)} />
             ) : <p>{note.content}</p>}
             <footer>
               {stale ? (
-                <span>不可编辑、删除或回到旧版原文</span>
+                <span>{ui("不可编辑、删除或回到旧版原文")}</span>
               ) : (
-              <><button type="button" onClick={() => onJump(note.source_ref)}>回到原文</button>
+              <><button type="button" onClick={() => onJump(note.source_ref)}>{ui("回到原文")}</button>
               {editingNoteId === note.note_id ? (
-                <><button type="button" onClick={onCancelEdit}>取消</button><button type="button" disabled={!editingNoteText.trim() || Boolean(busyNote)} onClick={() => onSaveEdit(note)}>保存</button></>
+                <><button type="button" onClick={onCancelEdit}>{ui("取消")}</button><button type="button" disabled={!editingNoteText.trim() || Boolean(busyNote)} onClick={() => onSaveEdit(note)}>{ui("保存")}</button></>
               ) : (
-                <><button type="button" onClick={() => onStartEdit(note)}>编辑</button><button type="button" disabled={Boolean(busyNote)} onClick={() => onDelete(note)}>删除</button></>
+                <><button type="button" onClick={() => onStartEdit(note)}>{ui("编辑")}</button><button type="button" disabled={Boolean(busyNote)} onClick={() => onDelete(note)}>{ui("删除")}</button></>
               )}</>
               )}
             </footer>
             {editingNoteId !== note.note_id && <ReadingHandoffAction finding={{ kind: "note", value: note }} handoff={readingHandoff} />}
           </article>
           );
-        }) : <p className="reading-drawer-empty">还没有阅读笔记。</p>}
+        }) : <p className="reading-drawer-empty">{ui("还没有阅读笔记。")}</p>}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { useUiCopy } from "../i18n/locale";
 import type { PropsWithChildren, ReactNode } from "react";
 import { Icon } from "./Icon";
 import { cx } from "../lib/format";
@@ -12,10 +13,11 @@ export function StatusBadge({
 }
 
 export function LoadingBlock({ label = "正在加载数据" }: { label?: string }) {
+  const ui = useUiCopy();
   return (
     <div className="loading-block" role="status" aria-live="polite">
       <span className="loading-mark" aria-hidden="true" />
-      <span>{label}</span>
+      <span>{ui(label)}</span>
     </div>
   );
 }
@@ -50,16 +52,17 @@ export function ErrorBlock({
   error: Error;
   onRetry?: () => void;
 }) {
+  const ui = useUiCopy();
   return (
     <div className="error-block" role="alert">
       <div>
-        <strong>暂时无法完成请求</strong>
+        <strong>{ui("暂时无法完成请求")}</strong>
         <p>{error.message}</p>
       </div>
       {onRetry && (
         <button className="button secondary" type="button" onClick={onRetry}>
           <Icon name="refresh" />
-          重试
+          {ui("重试")}
         </button>
       )}
     </div>

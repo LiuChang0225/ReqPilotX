@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import type {
   DocumentProcessingProfile,
   ProjectProcessingProfile,
@@ -33,6 +34,7 @@ export function ProcessingRunDialog({
   onClose,
   onStart,
 }: ProcessingRunDialogProps) {
+  const ui = useUiCopy();
   const llmProvider = profile?.llm_provider === "azure_openai" || profile?.llm_provider === "aliyun"
     ? profile.llm_provider : "none";
   const gate = profileGate(AUTOMATIC_DOCUMENT_PROFILE, llmProvider, capabilities);
@@ -49,22 +51,22 @@ export function ProcessingRunDialog({
   return (
     <Dialog
       open={open}
-      title="开始自动解析"
+      title={ui("开始自动解析")}
       onClose={onClose}
       className="processing-run-dialog"
     >
       <header className="modal-header">
         <div>
-          <p className="section-label">本次运行</p>
-          <h2>文档自动解析</h2>
+          <p className="section-label">{ui("本次运行")}</p>
+          <h2>{ui("文档自动解析")}</h2>
           <p>
-            ReqPilotX 捕获原文，再按当前项目设置运行解析。
+            {ui("ReqPilotX 捕获原文，再按当前项目设置运行解析。")}
           </p>
         </div>
         <button
           className="icon-button"
           type="button"
-          aria-label="关闭自动解析"
+          aria-label={ui("关闭自动解析")}
           onClick={onClose}
         >
           <Icon name="close" />
@@ -72,36 +74,36 @@ export function ProcessingRunDialog({
       </header>
 
       <div className="processing-run-grid">
-        <section className="run-plan-summary" aria-label="自动解析步骤">
+        <section className="run-plan-summary" aria-label={ui("自动解析步骤")}>
           <header>
-            <strong>确定性来源捕获</strong>
-            <StatusBadge tone="success">自动</StatusBadge>
+            <strong>{ui("确定性来源捕获")}</strong>
+            <StatusBadge tone="success">{ui("自动")}</StatusBadge>
           </header>
-          <p>保留 PDF、DOCX、XLSX 的原文、顺序、页码、表格和坐标，生成不可变 SourceIR。</p>
+          <p>{ui("保留 PDF、DOCX、XLSX 的原文、顺序、页码、表格和坐标，生成不可变 SourceIR。")}</p>
         </section>
         <section className="run-plan-summary">
           <header>
-            <strong>宿主校验与人工 Apply</strong>
-            <StatusBadge tone="neutral">受控</StatusBadge>
+            <strong>{ui("宿主校验与人工 Apply")}</strong>
+            <StatusBadge tone="neutral">{ui("受控")}</StatusBadge>
           </header>
-          <p>来源绑定、结构合法性和 Diff 由 ReqPilotX 校验，只有人工确认后才 Apply。</p>
+          <p>{ui("来源绑定、结构合法性和 Diff 由 ReqPilotX 校验，只有人工确认后才 Apply。")}</p>
         </section>
       </div>
 
       {!profile ? (
-        <InlineNotice title="项目状态尚未加载" tone="warning">
-          刷新项目后再启动文档整理。
+        <InlineNotice title={ui("项目状态尚未加载")} tone="warning">
+          {ui("刷新项目后再启动文档整理。")}
         </InlineNotice>
       ) : null}
       {profile && !gate.ready ? (
-        <InlineNotice title="确定性捕获当前不可用" tone="warning">
+        <InlineNotice title={ui("确定性捕获当前不可用")} tone="warning">
           {gate.message}
         </InlineNotice>
       ) : null}
 
       <footer className="modal-actions">
         <button className="button ghost" type="button" onClick={onClose}>
-          取消
+          {ui("取消")}
         </button>
         <button
           className="button primary"
@@ -110,7 +112,7 @@ export function ProcessingRunDialog({
           onClick={start}
         >
           <Icon name="play" />
-          开始自动解析
+          {ui("开始自动解析")}
         </button>
       </footer>
     </Dialog>

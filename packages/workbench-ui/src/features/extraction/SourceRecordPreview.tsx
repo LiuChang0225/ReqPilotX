@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useRef, useState } from "react";
 import type { SourceRequirementOutlineRecordV1, SourceRequirementRecordDetailV1 } from "../../shared/api/contracts";
 
@@ -22,6 +23,7 @@ export function sourcePreviewText(value: SourceRequirementRecordDetailV1, id: st
 
 /** An excerpt of the bound original, never a replacement source title or stored label. */
 export function SourceRecordPreview({ label, record, reader }: { label: string; record: SourceRequirementOutlineRecordV1; reader: SourcePreviewReader }) {
+  const ui = useUiCopy();
   const element = useRef<HTMLSpanElement>(null);
   const key = `${reader.scope}:${record.source_record_id}`;
   const [visible, setVisible] = useState(false);
@@ -47,5 +49,5 @@ export function SourceRecordPreview({ label, record, reader }: { label: string; 
     }).catch(() => { /* The original label and full-detail action remain available. */ });
     return () => controller.abort();
   }, [key, record.source_record_id, reader, visible, label]);
-  return <span ref={element} className="ledger-record-label">{text ? <>{record.source_form.startsWith("TABLE") && <strong>{label} · </strong>}<span className="ledger-source-excerpt">{text}</span><span className="ledger-excerpt-origin">原文摘录</span></> : <strong>{label}</strong>}</span>;
+  return <span ref={element} className="ledger-record-label">{text ? <>{record.source_form.startsWith("TABLE") && <strong>{label} · </strong>}<span className="ledger-source-excerpt">{text}</span><span className="ledger-excerpt-origin">{ui("原文摘录")}</span></> : <strong>{label}</strong>}</span>;
 }

@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { request } from "../../shared/api/client";
 import type { NativeStructureTablePreviewV1 } from "../../shared/api/contracts";
@@ -70,6 +71,7 @@ export interface NativeOfficeSourcePayload {
 export function NativeOfficeGrid({ table, label, focusedCells = [] }: {
   table: OfficeTable; label: string; focusedCells?: readonly string[];
 }) {
+  const ui = useUiCopy();
   const [limit, setLimit] = useState(100);
   useEffect(() => setLimit(100), [table]);
   const rows = useMemo(() => {
@@ -78,7 +80,7 @@ export function NativeOfficeGrid({ table, label, focusedCells = [] }: {
     return result;
   }, [table]);
   return <div className="native-office-grid">
-    <div className="native-office-grid-scroll" tabIndex={0} role="region" aria-label={`${label} · 可横向滚动`}>
+    <div className="native-office-grid-scroll" tabIndex={0} role="region" aria-label={ui("{0} · 可横向滚动", [label])}>
       <table><caption>{label}</caption><tbody>
         {Array.from({ length: Math.min(table.row_count, limit) }, (_, row) => <tr key={row}>
           {(rows.get(row) || []).slice().sort((a, b) => a.column - b.column).map(cell => <td key={cell.cell_id}
@@ -86,20 +88,21 @@ export function NativeOfficeGrid({ table, label, focusedCells = [] }: {
             className={focusedCells.includes(cell.cell_id) ? "is-focused" : undefined}
             title={officeLocationLabel(cell.native_locator)}>
             <span>{cell.raw_text ?? cell.text ?? ""}</span>
-            {cell.formula && <small>公式：{cell.formula}</small>}
+            {cell.formula && <small>{ui("公式：")}{cell.formula}</small>}
           </td>)}
         </tr>)}
       </tbody></table>
     </div>
     {limit < table.row_count && <button type="button" className="button secondary compact"
-      onClick={() => setLimit(value => value + 100)}>继续显示原表（已显示 {limit} / {table.row_count} 行）</button>}
+      onClick={() => setLimit(value => value + 100)}>{ui("继续显示原表（已显示 ")}{limit} / {table.row_count}{ui(" 行）")}</button>}
   </div>;
 }
 
 export function NativeOfficePreviewTable({ preview, focusedCells = [] }: {
   preview: NativeStructureTablePreviewV1; focusedCells?: readonly string[];
 }) {
-  return <section className="native-office-tables" aria-label="当前原文条目的表格内容">
+  const ui = useUiCopy();
+  return <section className="native-office-tables" aria-label={ui("当前原文条目的表格内容")}>
     {preview.fragments.map(fragment => <NativeOfficeGrid key={fragment.fragment_id}
       table={fragment} focusedCells={focusedCells}
       label={`${tableDisplayTitle(preview)} · ${officeLocationLabel(fragment.native_locator)}`} />)}
@@ -118,6 +121,7 @@ export function NativeOfficeSourceView({ projectId, documentId, sourceSha256, so
   projectId: string; documentId: string; sourceSha256: string; sourceFileUrl?: string;
   focusIds?: readonly string[]; imageOnlyId?: string;
 }) {
+  const ui = useUiCopy();
   const key = `${projectId}/${documentId}/${sourceSha256}`;
   const [loaded, setLoaded] = useState<{ key: string; value: NativeOfficeSourcePayload } | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
@@ -159,14 +163,14 @@ export function NativeOfficeSourceView({ projectId, documentId, sourceSha256, so
     rootRef.current?.querySelector<HTMLElement>('[data-source-focused="true"]')?.scrollIntoView?.({ block: "nearest" });
   }, [value, key, focusKey, chosenSheet]);
   if (error) return <div role="alert" className="native-office-state">{error}
-    <button type="button" onClick={() => setRetry(n => n + 1)}>重新读取原件</button></div>;
-  if (!value) return <p role="status" className="native-office-state">正在读取原件内容…</p>;
-  return <div ref={rootRef} className="native-office-source" aria-label={imageOnlyId ? "Office 原图" : "Office 原件对照"}>
-    {!imageOnlyId && <header className="native-office-header"><div><strong>{value.source_format === "docx" ? "Word 原文" : "Excel 原文"}</strong>
-      <small>{value.source_file_name} · 原生内容</small></div>
-      {sourceFileUrl && <a href={sourceFileUrl} download className="button ghost compact">下载原件</a>}
+    <button type="button" onClick={() => setRetry(n => n + 1)}>{ui("重新读取原件")}</button></div>;
+  if (!value) return <p role="status" className="native-office-state">{ui("正在读取原件内容…")}</p>;
+  return <div ref={rootRef} className="native-office-source" aria-label={imageOnlyId ? ui("Office 原图") : ui("Office 原件对照")}>
+    {!imageOnlyId && <header className="native-office-header"><div><strong>{value.source_format === "docx" ? ui("Word 原文") : ui("Excel 原文")}</strong>
+      <small>{value.source_file_name}{ui(" · 原生内容")}</small></div>
+      {sourceFileUrl && <a href={sourceFileUrl} download className="button ghost compact">{ui("下载原件")}</a>}
     </header>}
-    {!imageOnlyId && sheets.length > 1 && <nav className="native-office-sheets" aria-label="原件工作表">
+    {!imageOnlyId && sheets.length > 1 && <nav className="native-office-sheets" aria-label={ui("原件工作表")}>
       {sheets.map(sheet => <button type="button" key={sheet} aria-pressed={chosenSheet === sheet}
         onClick={() => setSheet({ key: `${key}/${focusKey}`, sheet })}>{sheet}</button>)}
     </nav>}
@@ -174,11 +178,11 @@ export function NativeOfficeSourceView({ projectId, documentId, sourceSha256, so
       data-source-focused={focusIds.includes(node.source_node_id) || undefined}>
       <small className="native-office-location">{officeLocationLabel(node.native_locator)}</small>
       {node.table ? <NativeOfficeGrid table={node.table} label={officeLocationLabel(node.native_locator)} />
-        : node.image ? <figure><img src={node.image.url} alt={`原图 · ${officeLocationLabel(node.native_locator)}`} loading="lazy" />
-          <figcaption>原件嵌入图片</figcaption></figure>
+        : node.image ? <figure><img src={node.image.url} alt={ui("原图 · {0}", [officeLocationLabel(node.native_locator)])} loading="lazy" />
+          <figcaption>{ui("原件嵌入图片")}</figcaption></figure>
           : node.kind === "heading" ? <h4>{node.text}</h4> : <p>{node.text}</p>}
     </article>)}</div>
-    {visible.length === 0 && <p role="status">当前范围没有可显示的原生对象。</p>}
-    {value.status !== "COMPLETE" && <p role="status">部分原件内容未能读取，请结合下载的原件核查。</p>}
+    {visible.length === 0 && <p role="status">{ui("当前范围没有可显示的原生对象。")}</p>}
+    {value.status !== "COMPLETE" && <p role="status">{ui("部分原件内容未能读取，请结合下载的原件核查。")}</p>}
   </div>;
 }

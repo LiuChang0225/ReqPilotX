@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useMemo } from "react";
 import { KNOWLEDGE_PAGE_CONTENTS } from "./knowledgeData";
 import { Icon } from "../../shared/ui/Icon";
@@ -14,6 +15,7 @@ export function KnowledgePageDrawer({
   onClose,
   onNavigateToNode,
 }: KnowledgePageDrawerProps) {
+  const ui = useUiCopy();
   const content = nodeId ? KNOWLEDGE_PAGE_CONTENTS[nodeId] : null;
 
   // Parse Frontmatter and markdown body
@@ -249,7 +251,7 @@ export function KnowledgePageDrawer({
             textDecoration: "none",
             margin: "0 2px",
           }}
-          title={`跳转到: ${cleanTarget}`}
+          title={ui("跳转到: {0}", [cleanTarget])}
         >
           {displayText}
         </button>
@@ -300,7 +302,7 @@ export function KnowledgePageDrawer({
         <button
           type="button"
           onClick={onClose}
-          aria-label="关闭详情"
+          aria-label={ui("关闭详情")}
           style={{
             background: "none",
             border: "none",

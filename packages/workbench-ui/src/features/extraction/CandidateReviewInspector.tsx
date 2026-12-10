@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { asArray, asRecord, request } from "../../shared/api/client";
 import type { JsonRecord, RequirementMatrixNode } from "../../shared/api/contracts";
@@ -15,6 +16,7 @@ export function CandidateReviewInspector({ node, topics, saveRef, onSaveState, o
   isMutationCurrent: (request: MatrixMutationRequest) => boolean;
   isTargetCurrent: (target: string) => boolean;
 }) {
+  const ui = useUiCopy();
   const meta = asRecord(node?.candidate_review);
   const target = node?.node_id || "";
   const draftKey = `candidate-feedback:${meta.sourceRevision}:${target}`;
@@ -68,42 +70,42 @@ export function CandidateReviewInspector({ node, topics, saveRef, onSaveState, o
     } finally { if (active.current === selected) setPending(false); }
   }, [draft, draftKey, meta.sourceRevision, node, onSaveState, onSaved, pending, setDraft, state, target, beginMutation, isMutationCurrent, isTargetCurrent]);
   useEffect(() => { saveRef.current = () => save(); return () => { saveRef.current = null; }; }, [save, saveRef]);
-  if (!node || !meta.sourceRevision) return <div className="matrix-inspector-content">选择原文条目或派生项，查看分类并记录反馈。</div>;
+  if (!node || !meta.sourceRevision) return <div className="matrix-inspector-content">{ui("选择原文条目或派生项，查看分类并记录反馈。")}</div>;
   const review = asRecord(state?.targets[target]);
   return <div className="matrix-inspector-content">
-    <header className="matrix-inspector-heading"><div><span>原文核对与反馈{node.source_title_role === "AGENT_ASSIGNED" ? " · Agent 拟名/编号" : ""}</span><h2>{node.source_number} {node.display_title}</h2></div></header>
-    <section className="matrix-inspector-section"><p className="section-label">需求类别</p>
-      <p>{classificationLabels(node).join("；") || `保留内容 · ${String(meta.contentRole || "不单列需求")}`}</p>
-      <p className="section-label">主题标签</p><p>{(node.topic_tags || []).map(tag => topics[tag] || tag).join("；") || "—"}</p>
+    <header className="matrix-inspector-heading"><div><span>{ui("原文核对与反馈")}{node.source_title_role === "AGENT_ASSIGNED" ? ui(" · Agent 拟名/编号") : ""}</span><h2>{node.source_number} {node.display_title}</h2></div></header>
+    <section className="matrix-inspector-section"><p className="section-label">{ui("需求类别")}</p>
+      <p>{classificationLabels(node).join("；") || ui("保留内容 · {0}", [String(meta.contentRole || "不单列需求")])}</p>
+      <p className="section-label">{ui("主题标签")}</p><p>{(node.topic_tags || []).map(tag => topics[tag] || tag).join("；") || "—"}</p>
       <p>{String(meta.reason || "")}</p>
     </section>
-    {meta.previousDecision ? <section className="matrix-inspector-section" aria-label="前后判定差异">
-      <p className="section-label">本次修订 · {String(meta.sourceId || "")} {node.requirement_code}</p>
-      <p>前版判定：{String(meta.previousDecision)}</p>
-      <details><summary>查看前版判定依据</summary><p>{String(meta.previousReason || "")}</p></details>
+    {meta.previousDecision ? <section className="matrix-inspector-section" aria-label={ui("前后判定差异")}>
+      <p className="section-label">{ui("本次修订 · ")}{String(meta.sourceId || "")} {node.requirement_code}</p>
+      <p>{ui("前版判定：")}{String(meta.previousDecision)}</p>
+      <details><summary>{ui("查看前版判定依据")}</summary><p>{String(meta.previousReason || "")}</p></details>
       {meta.previousRequirementId && meta.requirementness === "NON_REQUIREMENT" ?
-        <p>{String(meta.previousRequirementId)} 保留为历史编号；原文继续保留并可查询。</p> : null}
-      {asArray<string>(meta.feedbackSources).length > 0 ? <details><summary>查看反馈来源绑定</summary>
+        <p>{String(meta.previousRequirementId)}{ui(" 保留为历史编号；原文继续保留并可查询。")}</p> : null}
+      {asArray<string>(meta.feedbackSources).length > 0 ? <details><summary>{ui("查看反馈来源绑定")}</summary>
         {asArray<string>(meta.feedbackSources).map(reference => <p key={reference}>{reference}</p>)}
       </details> : null}
     </section> : null}
-    {asArray<JsonRecord>(meta.openIssues).length > 0 ? <section className="matrix-inspector-section" aria-label="尚未解决的来源问题">
-      <p className="section-label">尚未解决</p>
+    {asArray<JsonRecord>(meta.openIssues).length > 0 ? <section className="matrix-inspector-section" aria-label={ui("尚未解决的来源问题")}>
+      <p className="section-label">{ui("尚未解决")}</p>
       {asArray<JsonRecord>(meta.openIssues).map(issue => <p key={String(issue.id)}>{String(issue.summary)}</p>)}
     </section> : null}
-    {meta.ownerFeedback ? <section className="matrix-inspector-section"><p className="section-label">已收到的用户反馈</p><p>{String(meta.ownerFeedback)}</p></section> : null}
-    <section className="matrix-inspector-section"><label className="field"><span>核对反馈</span>
-      <textarea rows={5} value={draft} disabled={pending} placeholder="记录分类、拆分、标签或原文定位的问题…"
+    {meta.ownerFeedback ? <section className="matrix-inspector-section"><p className="section-label">{ui("已收到的用户反馈")}</p><p>{String(meta.ownerFeedback)}</p></section> : null}
+    <section className="matrix-inspector-section"><label className="field"><span>{ui("核对反馈")}</span>
+      <textarea rows={5} value={draft} disabled={pending} placeholder={ui("记录分类、拆分、标签或原文定位的问题…")}
         onChange={event => { setDraft(event.target.value); onSaveState(event.target.value ? "未保存" : ""); }} />
     </label><div className="matrix-inspector-actions">
-      <button type="button" className="button primary" disabled={!state || pending || !draft.trim()} onClick={() => void save()}>保存反馈</button>
-      <button type="button" className="button secondary" disabled={!state || pending} onClick={() => void save("confirm")}>确认本条</button>
-      {review.lastEventId ? <button type="button" className="text-button" disabled={pending || Boolean(draft)} onClick={() => void save("undo")}>撤销最近操作</button> : null}
+      <button type="button" className="button primary" disabled={!state || pending || !draft.trim()} onClick={() => void save()}>{ui("保存反馈")}</button>
+      <button type="button" className="button secondary" disabled={!state || pending} onClick={() => void save("confirm")}>{ui("确认本条")}</button>
+      {review.lastEventId ? <button type="button" className="text-button" disabled={pending || Boolean(draft)} onClick={() => void save("undo")}>{ui("撤销最近操作")}</button> : null}
     </div></section>
-    {error && <p role="alert">{error} <button type="button" className="text-button" onClick={() => void load()}>重新载入反馈状态</button></p>}
-    <p role="status" aria-live="polite">{pending ? "正在保存…" : draft ? "有未保存反馈" : message ||
-      (review.status === "reviewed" || meta.status === "reviewed" ? "本条已核对" :
-       review.status === "needs-review" || meta.status === "needs-review" ? "反馈已保存，待进一步处理" : meta.ownerFeedback ? "已记录会话反馈，可继续补充" : "可在此记录核对结果")}</p>
+    {error && <p role="alert">{error} <button type="button" className="text-button" onClick={() => void load()}>{ui("重新载入反馈状态")}</button></p>}
+    <p role="status" aria-live="polite">{pending ? ui("正在保存…") : draft ? ui("有未保存反馈") : message ||
+      (review.status === "reviewed" || meta.status === "reviewed" ? ui("本条已核对") :
+       review.status === "needs-review" || meta.status === "needs-review" ? ui("反馈已保存，待进一步处理") : meta.ownerFeedback ? ui("已记录会话反馈，可继续补充") : ui("可在此记录核对结果"))}</p>
     {asArray<JsonRecord>(review.notes).map(note => <p key={String(note.eventId)}>{String(note.text)}</p>)}
   </div>;
 }

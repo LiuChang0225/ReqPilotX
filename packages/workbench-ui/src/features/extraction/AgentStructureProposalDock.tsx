@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api } from "../../shared/api/client";
 import type {
@@ -67,6 +68,7 @@ export function AgentStructureProposalDock({
   onFocusNode,
   onApplied,
 }: AgentStructureProposalDockProps) {
+  const ui = useUiCopy();
   const [state, setState] = useState<AgentStructureProposalStatusV1 | null>(null);
   const [loading, setLoading] = useState(true);
   const [mutation, setMutation] = useState("");
@@ -192,17 +194,17 @@ export function AgentStructureProposalDock({
         "agent-structure-dock",
         proposalReady && currentBase && "has-ready-proposal",
       )}
-      aria-label="AI 结构建议"
+      aria-label={ui("AI 结构建议")}
     >
       <div className="agent-structure-dock-summary">
         <span className="notice-pip" aria-hidden="true" />
         <div>
-          <strong>AI 结构建议</strong>
+          <strong>{ui("AI 结构建议")}</strong>
           <span>{statusLabel}</span>
         </div>
         {proposalReady && currentBase ? (
           <span className="agent-structure-count">
-            {proposal.operation_count} 项差异
+            {proposal.operation_count}{ui(" 项差异")}
           </span>
         ) : null}
         <button
@@ -212,7 +214,7 @@ export function AgentStructureProposalDock({
           aria-controls="agent-structure-proposal-details"
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? "收起" : "详情"}
+          {expanded ? ui("收起") : ui("详情")}
           <Icon name={expanded ? "chevron-down" : "chevron"} size={14} />
         </button>
       </div>
@@ -223,26 +225,26 @@ export function AgentStructureProposalDock({
       >
         {error ? (
           <div className="agent-structure-error" role="alert">
-            <strong>操作未完成</strong>
+            <strong>{ui("操作未完成")}</strong>
             <span>{error}</span>
             <button className="text-button" type="button" onClick={() => void load()}>
-              重新读取
+              {ui("重新读取")}
             </button>
           </div>
         ) : null}
         {jobActive ? (
           <div className="agent-structure-active-turn" role="status" aria-live="polite">
             <p>
-              {String(state?.job?.progress?.stage || "后台任务已提交")}。完成前不会修改当前结构。
+              {String(state?.job?.progress?.stage || "后台任务已提交")}{ui("。完成前不会修改当前结构。")}
             </p>
           </div>
         ) : null}
         {jobStatus === "FAILED" ? (
-          <p>后台检查未形成建议（{state?.job?.error_code || "未知原因"}）。当前结构未修改。</p>
+          <p>{ui("后台检查未形成建议（")}{state?.job?.error_code || ui("未知原因")}{ui("）。当前结构未修改。")}</p>
         ) : null}
         {noProposal ? (
           <p>
-            本轮没有发现可由来源与当前结构共同证明的安全修正。当前结构保持不变。
+            {ui("本轮没有发现可由来源与当前结构共同证明的安全修正。当前结构保持不变。")}
           </p>
         ) : null}
         {proposalReady && currentBase ? (
@@ -262,7 +264,7 @@ export function AgentStructureProposalDock({
                         className="text-button"
                         onClick={() => onFocusNode(nodeId)}
                       >
-                        定位来源
+                        {ui("定位来源")}
                       </button>
                     ) : null}
                   </li>
@@ -276,7 +278,7 @@ export function AgentStructureProposalDock({
                 disabled={actionDisabled}
                 onClick={() => void reject()}
               >
-                拒绝建议
+                {ui("拒绝建议")}
               </button>
               <button
                 className="button primary compact"
@@ -284,7 +286,7 @@ export function AgentStructureProposalDock({
                 disabled={actionDisabled}
                 onClick={() => setApplyOpen(true)}
               >
-                应用 {proposal.operation_count} 项修正
+                {ui("应用 ")}{proposal.operation_count}{ui(" 项修正")}
               </button>
             </div>
           </>
@@ -293,22 +295,22 @@ export function AgentStructureProposalDock({
 
       <Dialog
         open={applyOpen}
-        title="应用 AI 结构建议"
+        title={ui("应用 AI 结构建议")}
         onClose={() => setApplyOpen(false)}
         busy={mutation === "apply"}
       >
         <header className="modal-header">
           <div>
-            <p className="section-label">结构修订</p>
-            <h2>应用 {proposal?.operation_count || 0} 项结构修正？</h2>
+            <p className="section-label">{ui("结构修订")}</p>
+            <h2>{ui("应用 ")}{proposal?.operation_count || 0}{ui(" 项结构修正？")}</h2>
             <p>
-              系统将在提交时重新校验来源、结构版本和全部操作。AI 建议本身没有写入权限。
+              {ui("系统将在提交时重新校验来源、结构版本和全部操作。AI 建议本身没有写入权限。")}
             </p>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭应用确认"
+            aria-label={ui("关闭应用确认")}
             onClick={() => setApplyOpen(false)}
           >
             <Icon name="close" />
@@ -320,10 +322,10 @@ export function AgentStructureProposalDock({
             type="button"
             onClick={() => setApplyOpen(false)}
           >
-            取消
+            {ui("取消")}
           </button>
           <button className="button primary" type="button" onClick={() => void apply()}>
-            校验并应用
+            {ui("校验并应用")}
           </button>
         </footer>
       </Dialog>

@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { api } from "../../shared/api/client";
 import { knowledgeGate } from "../../shared/runtime/processingCapabilities";
@@ -16,6 +17,7 @@ import {
 } from "../documents/uploadQueue";
 
 export function ProjectManagementPanel() {
+  const ui = useUiCopy();
   const host = useWorkbenchHost();
   const nativeEvidence = host.nativeEvidence === true && !host.readOnly;
   const {
@@ -229,10 +231,10 @@ export function ProjectManagementPanel() {
     <section className="management-page project-management-page">
       <header className="page-command-header">
         <div>
-          <p className="section-label">项目、来源与知识依据</p>
-          <h1>项目管理</h1>
+          <p className="section-label">{ui("项目、来源与知识依据")}</p>
+          <h1>{ui("项目管理")}</h1>
           <p>
-            {selectedProject ? `当前项目：${selectedProject.name} · ${selectedProject.customer_name}` : "创建项目，或选择已有项目继续工作。"}
+            {selectedProject ? ui("当前项目：{0} · {1}", [selectedProject.name, selectedProject.customer_name]) : ui("创建项目，或选择已有项目继续工作。")}
           </p>
         </div>
         <div className="command-actions">
@@ -243,7 +245,7 @@ export function ProjectManagementPanel() {
               onClick={() => setShowUploadQueue(true)}
             >
               <Icon name="upload" />
-              上传队列
+              {ui("上传队列")}
               <span>
                 {
                   uploadQueue.filter((item) =>
@@ -259,7 +261,7 @@ export function ProjectManagementPanel() {
             onClick={() => setShowCreateProject(true)}
           >
             <Icon name="plus" />
-            新建项目
+            {ui("新建项目")}
           </button>
           <button
             className="button primary"
@@ -271,16 +273,16 @@ export function ProjectManagementPanel() {
             }}
           >
             <Icon name="upload" />
-            添加客户来源
+            {ui("添加客户来源")}
           </button>
           <button
             className="button secondary"
             type="button"
             disabled={!selectedProject}
             title={
-              nativeEvidence ? "登记证据原件，不运行索引或模型" : knowledgeReady
-                ? "添加知识依据"
-                : "文件会先安全保存；检索能力连接后再同步"
+              nativeEvidence ? ui("登记证据原件，不运行索引或模型") : knowledgeReady
+                ? ui("添加知识依据")
+                : ui("文件会先安全保存；检索能力连接后再同步")
             }
             onClick={() => {
               if (nativeEvidence) {
@@ -292,7 +294,7 @@ export function ProjectManagementPanel() {
             }}
           >
             <Icon name="plus" />
-            添加知识依据
+            {ui("添加知识依据")}
           </button>
           <input
             ref={sorInput}
@@ -319,32 +321,32 @@ export function ProjectManagementPanel() {
         </div>
       </header>
 
-      <details className="source-guidance-disclosure"><summary>来源与处理说明</summary><div className="source-guidance">
+      <details className="source-guidance-disclosure"><summary>{ui("来源与处理说明")}</summary><div className="source-guidance">
         {processingProfile && !knowledgeReady && (
           <InlineNotice
             title={
               processingProfile.knowledge_backend === "none"
-                ? "知识文件可先保存，检索按需启用"
-                : "知识文件可先保存，检索待连接"
+                ? ui("知识文件可先保存，检索按需启用")
+                : ui("知识文件可先保存，检索待连接")
             }
             tone="info"
           >
             {processingProfile.knowledge_backend === "none"
-              ? "当前项目未启用知识检索；这不会阻断项目、来源或需求工作流。需要检索时再由管理员启用。"
-              : "当前项目选择的知识检索后端尚未就绪；文件会先保存，连接完成后再同步。"}
+              ? ui("当前项目未启用知识检索；这不会阻断项目、来源或需求工作流。需要检索时再由管理员启用。")
+              : ui("当前项目选择的知识检索后端尚未就绪；文件会先保存，连接完成后再同步。")}
           </InlineNotice>
         )}
 
         <p className="source-format-note">
-          PDF 可逐页核对；DOCX、XLSX 与 TXT 可导入、提取内容并打开原文件。
+          {ui("PDF 可逐页核对；DOCX、XLSX 与 TXT 可导入、提取内容并打开原文件。")}
         </p>
       </div>
 
       </details>
 
-      {!selectedProject && <EmptyState icon="folder" title={projects.length ? "选择项目以查看文档" : "创建第一个项目"}
-        description={projects.length ? "使用下方项目选择器继续已有工作，或新建项目。" : "先为客户文档建立项目，随后添加来源并设置 Agent 任务。"}
-        action={<button type="button" className="button primary" onClick={() => setShowCreateProject(true)}>创建项目</button>} />}
+      {!selectedProject && <EmptyState icon="folder" title={projects.length ? ui("选择项目以查看文档") : ui("创建第一个项目")}
+        description={projects.length ? ui("使用下方项目选择器继续已有工作，或新建项目。") : ui("先为客户文档建立项目，随后添加来源并设置 Agent 任务。")}
+        action={<button type="button" className="button primary" onClick={() => setShowCreateProject(true)}>{ui("创建项目")}</button>} />}
       {(selectedProject || projects.length > 0) && <ProjectDocumentLibrary kind={activeKind} onKindChange={setActiveKind} onRemove={(kind, id, fileName) => setRemovalTarget({ kind, projectId: route.projectId, id, fileName })} />}
 
       <UploadQueueDialog
@@ -363,18 +365,18 @@ export function ProjectManagementPanel() {
       />
       <Dialog
         open={showCreateProject}
-        title="创建项目"
+        title={ui("创建项目")}
         onClose={() => setShowCreateProject(false)}
       >
         <header>
           <div>
-            <p className="section-label">新建项目</p>
-            <h2>创建项目</h2>
+            <p className="section-label">{ui("新建项目")}</p>
+            <h2>{ui("创建项目")}</h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭"
+            aria-label={ui("关闭")}
             onClick={() => setShowCreateProject(false)}
           >
             <Icon name="close" />
@@ -385,22 +387,22 @@ export function ProjectManagementPanel() {
           onSubmit={(event) => void createProject(event)}
         >
           <label>
-            <span>项目名称</span>
+            <span>{ui("项目名称")}</span>
             <input
               autoFocus
               required
               value={projectName}
               onChange={(event) => setProjectName(event.target.value)}
-              placeholder="例如：BMS Platform Gen3"
+              placeholder={ui("例如：BMS Platform Gen3")}
             />
           </label>
           <label>
-            <span>客户名称</span>
+            <span>{ui("客户名称")}</span>
             <input
               required
               value={customerName}
               onChange={(event) => setCustomerName(event.target.value)}
-              placeholder="例如：OEM A"
+              placeholder={ui("例如：OEM A")}
             />
           </label>
           <footer>
@@ -409,41 +411,40 @@ export function ProjectManagementPanel() {
               type="button"
               onClick={() => setShowCreateProject(false)}
             >
-              取消
+              {ui("取消")}
             </button>
             <button className="button primary" type="submit" disabled={Boolean(busyAction) || !projectName.trim() || !customerName.trim()}>
-              {busyAction === "创建项目" ? "正在创建…" : "创建并进入"}
+              {busyAction === "创建项目" ? ui("正在创建…") : ui("创建并进入")}
             </button>
           </footer>
         </form>
       </Dialog>
       <Dialog
         open={Boolean(removalTarget)}
-        title="移除来源"
+        title={ui("移除来源")}
         className="confirm-action-dialog"
         onClose={() => setRemovalTarget(null)}
       >
         <header>
           <div>
-            <p className="section-label">不可撤销操作</p>
+            <p className="section-label">{ui("不可撤销操作")}</p>
             <h2>
-              移除
-              {removalTarget?.kind === "sor" ? "客户来源" : "知识依据"}
+              {ui("移除")}
+              {removalTarget?.kind === "sor" ? ui("客户来源") : ui("知识依据")}
             </h2>
           </div>
           <button
             className="icon-button"
             type="button"
-            aria-label="关闭"
+            aria-label={ui("关闭")}
             onClick={() => setRemovalTarget(null)}
           >
             <Icon name="close" />
           </button>
         </header>
         <p className="confirm-action-copy">
-          将从当前项目移除
-          {removalTarget && <FileName value={removalTarget.fileName} />}。
-          已关联的处理结果将不能继续从界面访问。
+          {ui("将从当前项目移除")}
+          {removalTarget && <FileName value={removalTarget.fileName} />}{ui("。 已关联的处理结果将不能继续从界面访问。")}
         </p>
         <footer className="confirm-action-footer">
           <button
@@ -451,7 +452,7 @@ export function ProjectManagementPanel() {
             type="button"
             onClick={() => setRemovalTarget(null)}
           >
-            取消
+            {ui("取消")}
           </button>
           <button
             className="button danger"
@@ -459,7 +460,7 @@ export function ProjectManagementPanel() {
             disabled={Boolean(busyAction)}
             onClick={() => void confirmRemoval()}
           >
-            {busyAction === "移除客户来源" || busyAction === "移除知识依据" ? "正在移除…" : "确认移除"}
+            {busyAction === "移除客户来源" || busyAction === "移除知识依据" ? ui("正在移除…") : ui("确认移除")}
           </button>
         </footer>
       </Dialog>

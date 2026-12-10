@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { originalUiCopy, type UiCopy } from "../../shared/i18n/locale";
 import { ApiError, request } from "../../shared/api/client";
 import type { AgentLoopTask } from "../extraction/SourceItemAgentLoop";
 import type { SourceItemDeliveryState } from "../extraction/SourceItemReasoning";
@@ -7,17 +8,17 @@ export function isActiveJobStatus(status: string | null | undefined) {
   return status === "PENDING" || status === "RUNNING" || status === "CANCEL_REQUESTED";
 }
 export const isAgentTaskActive = (task: AgentLoopTask | null | undefined) => isActiveJobStatus(task?.job_status);
-export function agentTaskLabel(task: AgentLoopTask | null | undefined): string {
-  if (!task?.task_id) return "尚未发起任务";
-  if (task.job_status === "CANCEL_REQUESTED") return "正在暂停";
-  if (task.job_status === "FAILED" || task.job_status === "SUCCEEDED" && task.result?.status === "FAILED") return "本轮未完成";
-  if (task.job_status === "CANCELLED" || task.runtime_status === "INTERRUPTED") return "已暂停";
-  if (task.map_confirmation_required) return "待核对结构";
-  if (task.job_status === "PENDING") return "已排队";
-  if (task.job_status === "RUNNING") return "处理中";
-  if (task.result?.application_saved) return "工作版已保存";
-  if (task.result?.status === "NEEDS_CONTINUATION") return "等待继续";
-  return task.job_status === "SUCCEEDED" ? "本轮已结束" : "状态待同步";
+export function agentTaskLabel(task: AgentLoopTask | null | undefined, ui: UiCopy = originalUiCopy): string {
+  if (!task?.task_id) return ui("尚未发起任务");
+  if (task.job_status === "CANCEL_REQUESTED") return ui("正在暂停");
+  if (task.job_status === "FAILED" || task.job_status === "SUCCEEDED" && task.result?.status === "FAILED") return ui("本轮未完成");
+  if (task.job_status === "CANCELLED" || task.runtime_status === "INTERRUPTED") return ui("已暂停");
+  if (task.map_confirmation_required) return ui("待核对结构");
+  if (task.job_status === "PENDING") return ui("已排队");
+  if (task.job_status === "RUNNING") return ui("处理中");
+  if (task.result?.application_saved) return ui("工作版已保存");
+  if (task.result?.status === "NEEDS_CONTINUATION") return ui("等待继续");
+  return task.job_status === "SUCCEEDED" ? ui("本轮已结束") : ui("状态待同步");
 }
 const workflowPhases: Record<NonNullable<AgentLoopTask["workflow"]>["phase"], string> = {
   PARSER: "识别与解析原文",
@@ -28,31 +29,31 @@ const workflowPhases: Record<NonNullable<AgentLoopTask["workflow"]>["phase"], st
   DELIVERY: "保存同版草稿",
 };
 
-export function documentWorkflowLabel(task: AgentLoopTask | null): string | null {
+export function documentWorkflowLabel(task: AgentLoopTask | null, ui: UiCopy = originalUiCopy): string | null {
   const workflow = task?.workflow;
   if (!task || !workflow) return null;
-  const phase = workflowPhases[workflow.phase];
+  const phase = ui(workflowPhases[workflow.phase] ?? workflow.phase);
   if (task.job_status === "SUCCEEDED" && task.result?.application_saved) {
-    if (workflow.source_ir_unreadable_pages) return `草稿已保存 · ${workflow.source_ir_unreadable_pages} 页待补读`;
-    if (!workflow.complete) return `草稿已保存 · 待完成${phase}`;
+    if (workflow.source_ir_unreadable_pages) return ui("草稿已保存 · {0} 页待补读", [workflow.source_ir_unreadable_pages]);
+    if (!workflow.complete) return ui("草稿已保存 · 待完成{0}", [phase]);
     if (workflow.analysis_state === "SKIPPED") {
       return workflow.analysis_skip_reason === "USER_SKIPPED"
-        ? "草稿已保存 · 本次跳过分析" : "草稿已保存 · 无内部依据";
+        ? ui("草稿已保存 · 本次跳过分析") : ui("草稿已保存 · 无内部依据");
     }
-    if (workflow.pending_evidence_units) return `草稿已保存 · ${workflow.pending_evidence_units} 项待查证`;
-    return "草稿已保存，可核对";
+    if (workflow.pending_evidence_units) return ui("草稿已保存 · {0} 项待查证", [workflow.pending_evidence_units]);
+    return ui("草稿已保存，可核对");
   }
   if (task.job_status === "RUNNING" && !task.map_confirmation_required) {
     if (workflow.phase === "PARSER" && workflow.source_ir_pages_checked) {
       const unread = workflow.source_ir_unreadable_pages;
-      return `已检查 ${workflow.source_ir_pages_checked} 页解析覆盖${unread ? ` · ${unread} 页待补读` : ""}`;
+      return ui("已检查 {0} 页解析覆盖", [workflow.source_ir_pages_checked]) + (unread ? ui(" · {0} 页待补读", [unread]) : "");
     }
     return phase;
   }
-  return `${phase} · ${agentTaskLabel(task)}`;
+  return `${phase} · ${agentTaskLabel(task, ui)}`;
 }
-export function agentProgressLabel(message?: string): string | undefined {
-  return message?.replace(/^Agent 正在调用 (reqpilot_[a-z]+)$/, (_text, tool: string) => ({
+export function agentProgressLabel(message?: string, ui: UiCopy = originalUiCopy): string | undefined {
+  return message?.replace(/^Agent 正在调用 (reqpilot_[a-z]+)$/, (_text, tool: string) => ui({
     reqpilot_context: "正在读取当前任务", reqpilot_skill: "正在核对处理方法", reqpilot_read: "正在查阅原文与成果",
     reqpilot_candidate: "正在整理修订建议", reqpilot_run: "正在检查与整理成果", reqpilot_publish: "正在保存工作版",
   }[tool] || "正在处理当前任务"));
@@ -65,13 +66,13 @@ export type DocumentWorkSummary = {
   deliveryError: string;
   taskError: string;
 };
-export function documentDeliveryLabel(summary: DocumentWorkSummary | null): string {
-  if (!summary) return "正在读取成果…";
-  if (summary.delivery) return `原文工作版 v${summary.delivery.baseline_revision}`;
-  if (summary.task?.stages?.some(stage => stage.stage === "ITEMS")) return "条目阶段草稿";
-  if (summary.task?.stages?.some(stage => stage.stage === "MAP")) return "结构阶段草稿";
-  if (summary.pluginDraft) return summary.pluginDraft.revision_number ? `插件草稿 v${summary.pluginDraft.revision_number}` : "插件已连接";
-  return summary.deliveryError ? "成果状态待同步" : "尚无原文工作版";
+export function documentDeliveryLabel(summary: DocumentWorkSummary | null, ui: UiCopy = originalUiCopy): string {
+  if (!summary) return ui("正在读取成果…");
+  if (summary.delivery) return ui("原文工作版 v{0}", [summary.delivery.baseline_revision]);
+  if (summary.task?.stages?.some(stage => stage.stage === "ITEMS")) return ui("条目阶段草稿");
+  if (summary.task?.stages?.some(stage => stage.stage === "MAP")) return ui("结构阶段草稿");
+  if (summary.pluginDraft) return summary.pluginDraft.revision_number ? ui("插件草稿 v{0}", [summary.pluginDraft.revision_number]) : ui("插件已连接");
+  return summary.deliveryError ? ui("成果状态待同步") : ui("尚无原文工作版");
 }
 export function documentWorkCheckpoint(summary: DocumentWorkSummary | null): "list" | "structure" {
   return summary?.delivery ? "list" : "structure";

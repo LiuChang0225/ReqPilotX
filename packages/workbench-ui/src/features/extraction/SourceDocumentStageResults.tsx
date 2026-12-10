@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../shared/api/client";
 import { Icon } from "../../shared/ui/Icon";
@@ -50,17 +51,18 @@ function reviewRowStatus(row: StageRow, stage: SourceStage["stage"]) {
 }
 
 function DerivedReviewDetail({ row, stage }: { row: StageRow; stage: SourceStage["stage"] }) {
+  const ui = useUiCopy();
   return <div className="stage-derived-review">
     <strong>{reviewRowStatus(row, stage)}</strong>
     {row.reason && <p>{row.reason}</p>}
     {row.clarification_question && <p>{row.clarification_question}</p>}
-    {row.children?.some(child => child.group_logic === "ANY_OF") && <p>备选条件组 · 核对任一项可满足的原文条件</p>}
+    {row.children?.some(child => child.group_logic === "ANY_OF") && <p>{ui("备选条件组 · 核对任一项可满足的原文条件")}</p>}
     {!!row.children?.length && <ol className="stage-derived-list">{row.children.map(child => <li key={child.singular_requirement_id}>
       <strong>{child.requirement_display_id}</strong><p>{child.text}</p>
-      {!!child.source_excerpts?.length && <details><summary>原文摘录</summary>{child.source_excerpts.map((excerpt, index) =>
+      {!!child.source_excerpts?.length && <details><summary>{ui("原文摘录")}</summary>{child.source_excerpts.map((excerpt, index) =>
         <blockquote key={index}>{excerpt.text}{excerpt.page ? <small>{sourcePageLabel([excerpt.page])}</small> : null}</blockquote>)}</details>}
     </li>)}</ol>}
-    {!!row.evidence?.length && <ul className="stage-derived-list" aria-label="引用依据">{row.evidence.map((citation, index) =>
+    {!!row.evidence?.length && <ul className="stage-derived-list" aria-label={ui("引用依据")}>{row.evidence.map((citation, index) =>
       <li key={`${citation.fact_id}:${index}`}>
         <strong>{citation.document_name || citation.fact_id}</strong>
         {(citation.document_version || citation.page) && <small>{[citation.document_version, citation.page ? sourcePageLabel([citation.page]) : ""].filter(Boolean).join(" · ")}</small>}
@@ -76,6 +78,7 @@ export function SourceDocumentStageResults({ root, taskId, sourceSha256, stages,
   revisionId?: string; onSelectionChange?: (row: StageRow | null) => void;
   confirmationDescription?: string; confirmationLabel?: string;
 }) {
+  const ui = useUiCopy();
   const [selected, setSelected] = useState<SourceStage | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
@@ -149,32 +152,32 @@ export function SourceDocumentStageResults({ root, taskId, sourceSha256, stages,
   const selectedRecord = preview?.rows[selectedRow];
   const canConfirm = stageName === "MAP" && confirmationRequired && preview?.current !== false;
   if (!stages.length) return null;
-  return <section className="agent-stage-results" aria-label="阶段成果">
-    {!workspace && <strong>已可核对的成果</strong>}
+  return <section className="agent-stage-results" aria-label={ui("阶段成果")}>
+    {!workspace && <strong>{ui("已可核对的成果")}</strong>}
     {(!workspace || stages.length > 1) && <div className="agent-stage-result-list">{stages.map(stage => {
       const showing = selected?.stage === stage.stage && sourceStageVersion(selected) === sourceStageVersion(stage);
       const presentation = sourceStagePresentation[stage.stage];
       return <button key={stage.stage} type="button" className="agent-stage-result"
         aria-pressed={showing} onClick={() => { if (!showing) select(stage); }}>
         <Icon name={presentation.icon} size={17} />
-        <span>{presentation.action}<small>已保存 · 可核对</small></span>
-        <em>{stage.count} 项</em><Icon name="chevron" size={14} />
+        <span>{presentation.action}<small>{ui("已保存 · 可核对")}</small></span>
+        <em>{stage.count}{ui(" 项")}</em><Icon name="chevron" size={14} />
       </button>;
     })}</div>}
-    {confirmationRequired && !preview && <p role="status">文档结构已形成，确认后继续提取条目；可先补充结构修改意见。</p>}
+    {confirmationRequired && !preview && <p role="status">{ui("文档结构已形成，确认后继续提取条目；可先补充结构修改意见。")}</p>}
     {error && <p role="alert">{error}</p>}
     {workspace && preview ? <>
-      {canConfirm && <section className="stage-approval-card" aria-label="确认文档结构">
-        <Icon name="requirement" size={19} /><div><strong>这一版结构是否可以继续？</strong><p>{confirmationDescription || "核对下面的结构与原页。确认后继续提取原文条目；有问题可在 Agent 协作中补充修改意见。"}</p></div>
-        <button type="button" className="button primary" disabled={pending} onClick={() => void confirm()}>{confirmationLabel || "确认此结构并继续"}</button>
+      {canConfirm && <section className="stage-approval-card" aria-label={ui("确认文档结构")}>
+        <Icon name="requirement" size={19} /><div><strong>{ui("这一版结构是否可以继续？")}</strong><p>{confirmationDescription || ui("核对下面的结构与原页。确认后继续提取原文条目；有问题可在 Agent 协作中补充修改意见。")}</p></div>
+        <button type="button" className="button primary" disabled={pending} onClick={() => void confirm()}>{confirmationLabel || ui("确认此结构并继续")}</button>
       </section>}
       <p className="stage-scope-note">
-        {preview.current === false ? "历史阶段草稿" : "阶段草稿"} · 已显示 {preview.rows.length} / {preview.total} 项
-        {derived ? " · 待工程师核对" : " · 内容可核对，不代表全文或人工响应已完成"}
+        {preview.current === false ? ui("历史阶段草稿") : ui("阶段草稿")}{ui(" · 已显示 ")}{preview.rows.length} / {preview.total}{ui(" 项")}
+        {derived ? ui(" · 待工程师核对") : ui(" · 内容可核对，不代表全文或人工响应已完成")}
       </p>
       <div className="stage-review-layout">
         <div className={`stage-records${stageName === "ITEMS" ? " is-items" : ""}`} aria-label={region}>
-          <table><thead><tr><th>{derived ? "需求" : "原文结构与内容"}</th>{stageName !== "MAP" && <th>{derived ? "核对状态" : "判定 / 类别"}</th>}<th>来源</th></tr></thead>
+          <table><thead><tr><th>{derived ? ui("需求") : ui("原文结构与内容")}</th>{stageName !== "MAP" && <th>{derived ? ui("核对状态") : ui("判定 / 类别")}</th>}<th>{ui("来源")}</th></tr></thead>
           <tbody>{preview.rows.map((row, index) => {
             const pages = rowPages(row);
             const depth = derived ? 0 : Math.min(depthFor(row), 6);
@@ -190,33 +193,33 @@ export function SourceDocumentStageResults({ root, taskId, sourceSha256, stages,
               <td>{sourcePageLabel(pages)}</td>
             </tr>;
           })}</tbody></table>
-          {preview.next_offset !== null && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void more()}>显示更多</button>}
+          {preview.next_offset !== null && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void more()}>{ui("显示更多")}</button>}
         </div>
         <div className="stage-source-detail">
-          {selectedRecord && <div className="stage-original-copy"><strong>{selectedRecord.title || selectedRecord.label || "原文内容"}</strong>
+          {selectedRecord && <div className="stage-original-copy"><strong>{selectedRecord.title || selectedRecord.label || ui("原文内容")}</strong>
             {derived ? <DerivedReviewDetail row={selectedRecord} stage={stageName} /> : <p>{
               Boolean(selectedRecord.logical_table_scope_id || selectedRecord.source_form?.startsWith("TABLE"))
-                ? "表格请对照原页核对表头、共享单元格与完整内容。"
+                ? ui("表格请对照原页核对表头、共享单元格与完整内容。")
                 : selectedRecord.source_text || [...(selectedRecord.source_content || []), ...(selectedRecord.text_bindings || [])].map(c => c.text).join("\n")
             }</p>}
           </div>}
-          {sourceFileUrl && (!derived || !!selectedRecord && rowPages(selectedRecord).length > 0) && <iframe title="阶段原文 PDF 对照" src={`/pdf-viewer?embedded=1&fit=page&pdf=${encodeURIComponent(sourceFileUrl)}&page=${sourcePage}`} />}
+          {sourceFileUrl && (!derived || !!selectedRecord && rowPages(selectedRecord).length > 0) && <iframe title={ui("阶段原文 PDF 对照")} src={`/pdf-viewer?embedded=1&fit=page&pdf=${encodeURIComponent(sourceFileUrl)}&page=${sourcePage}`} />}
         </div>
       </div>
     </> : preview && <div aria-label={region}>
-      <p>{preview.current === false ? "历史草稿" : "草稿"} · 已显示 {preview.rows.length} / {preview.total} 项</p>
+      <p>{preview.current === false ? ui("历史草稿") : ui("草稿")}{ui(" · 已显示 ")}{preview.rows.length} / {preview.total}{ui(" 项")}</p>
       {preview.rows.map((row, index) => <details key={row.unit_id || row.source_record_id || row.node_id || index}
         style={{ marginInlineStart: `${Math.min(depthFor(row), 6) * 12}px` }}>
         <summary>{rowLabel(row)}{row.requirement_display_id ? ` · ${row.requirement_display_id}` : ""}</summary>
         <p>{row.ancestor_path?.join(" / ")}{row.pages?.length ? ` · P${row.pages.join("、")}` : ""}</p>
         {derived ? <DerivedReviewDetail row={row} stage={stageName} /> : <>
-          {row.requirementness && <p>{row.requirementness === "REQUIREMENT" ? "需求" : "非需求"} · {row.requirement_kinds?.map(kind => ({ FUNCTIONAL: "功能", QUALITY: "质量", CONSTRAINT: "约束", PROJECT: "项目", PROCESS: "过程" }[kind] || kind)).join(" / ")}</p>}
+          {row.requirementness && <p>{row.requirementness === "REQUIREMENT" ? ui("需求") : ui("非需求")} · {row.requirement_kinds?.map(kind => ({ FUNCTIONAL: "功能", QUALITY: "质量", CONSTRAINT: "约束", PROJECT: "项目", PROCESS: "过程" }[kind] || kind)).join(" / ")}</p>}
           <div style={{ whiteSpace: "pre-wrap" }}>{row.source_text || [...(row.source_content || []), ...(row.text_bindings || [])].map(c => c.text).join("\n")}</div>
         </>}
       </details>)}
-      {preview.next_offset !== null && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void more()}>显示更多</button>}
-      {canConfirm && <button type="button" className="button primary compact" disabled={pending} onClick={() => void confirm()}>确认此结构并继续</button>}
+      {preview.next_offset !== null && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void more()}>{ui("显示更多")}</button>}
+      {canConfirm && <button type="button" className="button primary compact" disabled={pending} onClick={() => void confirm()}>{ui("确认此结构并继续")}</button>}
     </div>}
-    {pending && <p role="status">正在同步阶段成果…</p>}
+    {pending && <p role="status">{ui("正在同步阶段成果…")}</p>}
   </section>;
 }

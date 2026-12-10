@@ -11,11 +11,13 @@
     <title>ReqPilotX</title>
     <script>
       (() => {
-        const theme = localStorage.getItem("reqx-theme") || "light";
-        const stored = localStorage.getItem("reqx-language");
-        const language = stored || (navigator.language.toLowerCase().startsWith("en") ? "en-US" : "zh-CN");
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.lang = language;
+        try {
+          if (localStorage.getItem("reqx-theme") === "dark") {
+            document.documentElement.dataset.theme = "dark";
+          }
+        } catch {
+          // A browser that blocks storage uses the default theme.
+        }
       })();
     </script>
   </head>

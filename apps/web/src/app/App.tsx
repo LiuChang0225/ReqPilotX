@@ -42,12 +42,12 @@ export function App() {
     return <WorkspacePage />;
   })();
   return (
-    <ErrorBoundary>
-      <PreferencesProvider>
+    <PreferencesProvider>
+      <ErrorBoundary>
         <Suspense fallback={<LoadingBlock label="正在装载前端模块" />}>
           {page}
         </Suspense>
-      </PreferencesProvider>
-    </ErrorBoundary>
+      </ErrorBoundary>
+    </PreferencesProvider>
   );
 }

@@ -1,3 +1,4 @@
+import { useUiCopy, useUiLocale } from "../../shared/i18n/locale";
 /** Operate: a source-bound Agent companion for the existing engineering workbench.
  * Neutral paper, green task state, compact evidence labels and a bounded composer.
  * Read the real task and its results, then steer the affected source scope.
@@ -49,11 +50,12 @@ function activityLabel(event: PublicEvent) {
 }
 
 function PublicMessageText({ text, documentName, sourceUrl }: { text: string; documentName?: string; sourceUrl: string }) {
+  const ui = useUiCopy();
   const parts: ReactNode[] = []; let cursor = 0;
   for (const match of text.matchAll(/:codex-file-citation\{path="([^"]+)" purpose="source"\}/g)) {
     parts.push(text.slice(cursor, match.index));
     parts.push(documentName && match[1] === `source/${documentName}`
-      ? <a key={match.index} href={sourceUrl} target="_blank" rel="noreferrer">{documentName} · 查看原件</a> : match[0]);
+      ? <a key={match.index} href={sourceUrl} target="_blank" rel="noreferrer">{documentName}{ui(" · 查看原件")}</a> : match[0]);
     cursor = match.index! + match[0].length;
   }
   parts.push(text.slice(cursor));
@@ -88,6 +90,8 @@ export function SourceItemAgentLoop(props: SourceItemAgentLoopProps) {
 function SourceItemAgentLoopController({ projectId, documentId, sourceSha256, baselineSha256, selectedSourceItemId,
   selectedLabel, documentName, baselineRevision, onUpdated, mode = "review", openRequest = 0, onTaskChange, initialGoal = "",
   embedded = false, onClose, onOpenStage, historyHostRef, taskOverride, startReady = true }: SourceItemAgentLoopProps) {
+  const ui = useUiCopy();
+  const locale = useUiLocale();
   const root = `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/delivery/${mode === "extract" ? "extraction-loop" : "loop"}`;
   const key = `${root}:${sourceSha256}`, identity = useRef(key); identity.current = key;
   const draftKey = `reqpilotx:agent-loop-draft:${key}:${baselineSha256}:${selectedSourceItemId || "document"}`;
@@ -255,17 +259,17 @@ function SourceItemAgentLoopController({ projectId, documentId, sourceSha256, ba
       if (identity.current === current) setError(cause instanceof Error ? cause.message : "操作未完成，请重试。");
     } finally { if (identity.current === current) setPending(false); }
   };
-  const status = documentWorkflowLabel(task) || agentTaskLabel(task);
+  const status = documentWorkflowLabel(task, ui) || agentTaskLabel(task, ui);
   const featuredStage = focusedSourceStage(task?.stages || [], task?.workflow?.phase, task?.map_confirmation_required);
   const otherStages = task?.stages?.filter(stage => stage !== featuredStage) || [];
   const openSavedStage = (stage: SourceStage) => {
     const presentation = sourceStagePresentation[stage.stage];
     return <button key={stage.stage} className="agent-stage-result" type="button" onClick={() => onOpenStage?.(stage)}>
-      <Icon name={presentation.icon} size={16} /><span>{presentation.action}<small>已保存的阶段草稿</small></span><em>{stage.count} 项</em><Icon name="chevron" size={14} />
+      <Icon name={presentation.icon} size={16} /><span>{ui(presentation.action)}<small>{ui("已保存的阶段草稿")}</small></span><em>{stage.count}{ui(" 项")}</em><Icon name="chevron" size={14} />
     </button>;
   };
-  const progress = active ? agentProgressLabel(task?.progress?.message)
-    : task?.result?.application_saved ? `本轮成果已保存${task.result.baseline_revision_artifact?.baseline_revision ? `至第 ${task.result.baseline_revision_artifact.baseline_revision} 版` : ""}，可查看本次变化或导出 Matrix 草稿。`
+  const progress = active ? agentProgressLabel(task?.progress?.message, ui)
+    : task?.result?.application_saved ? ui("本轮成果已保存{0}，可查看本次变化或导出 Matrix 草稿。", [task.result.baseline_revision_artifact?.baseline_revision ? ui("至第 {0} 版", [task.result.baseline_revision_artifact.baseline_revision]) : ""])
     : undefined;
   const closePanel = () => {
     if (embedded && onClose) { onClose(); return; }
@@ -288,82 +292,82 @@ function SourceItemAgentLoopController({ projectId, documentId, sourceSha256, ba
   };
   const panel = <AgentPanelFrame id={`${id}-panel`} hidden={!embedded && !expanded} embedded={embedded} onClose={closePanel}
     footer={<>
-        {(!embedded || baselineSha256 || selectedSourceItemId && scope === "selected") && <div className="agent-context-chips" aria-label="任务上下文">
-          {!embedded && <span><Icon name="document" size={13} />{documentName || "当前文档"}</span>}
-          {baselineSha256 && <span>{baselineRevision ? `工作版 v${baselineRevision}` : "当前工作版"}</span>}
-          {selectedSourceItemId && scope === "selected" && <span>{selectedLabel || "已选条目"}</span>}
+        {(!embedded || baselineSha256 || selectedSourceItemId && scope === "selected") && <div className="agent-context-chips" aria-label={ui("任务上下文")}>
+          {!embedded && <span><Icon name="document" size={13} />{documentName || ui("当前文档")}</span>}
+          {baselineSha256 && <span>{baselineRevision ? ui("工作版 v{0}", [baselineRevision]) : ui("当前工作版")}</span>}
+          {selectedSourceItemId && scope === "selected" && <span>{selectedLabel || ui("已选条目")}</span>}
         </div>}
-        {!embedded && !text && !active && <div className="agent-prompt-suggestions" aria-label="任务建议">{suggestions.map(suggestion => <button type="button" key={suggestion} onClick={() => saveDraft(suggestionGoals[suggestion])}>{suggestion}<Icon name="arrow" size={12} /></button>)}</div>}
+        {!embedded && !text && !active && <div className="agent-prompt-suggestions" aria-label={ui("任务建议")}>{suggestions.map(suggestion => <button type="button" key={suggestion} onClick={() => saveDraft(suggestionGoals[suggestion])}>{suggestion}<Icon name="arrow" size={12} /></button>)}</div>}
         <div className="agent-composer">
-          <label htmlFor={`${id}-goal`}>{active ? "补充本轮意见" : "任务或修改意见"}</label>
+          <label htmlFor={`${id}-goal`}>{active ? ui("补充本轮意见") : ui("任务或修改意见")}</label>
           <textarea ref={composer} id={`${id}-goal`} rows={3} value={text} maxLength={12000} onChange={event => saveDraft(event.target.value)}
-            placeholder={active ? "补充发现，或调整本轮的处理方向…" : "描述要核对、查证或修改的内容…"} />
+            placeholder={active ? ui("补充发现，或调整本轮的处理方向…") : ui("描述要核对、查证或修改的内容…")} />
           <div className="agent-composer-toolbar">
-            <label className="source-agent-loop-scope" htmlFor={`${id}-scope`}>修改范围
+            <label className="source-agent-loop-scope" htmlFor={`${id}-scope`}>{ui("修改范围")}
               <select id={`${id}-scope`} value={selectedSourceItemId ? scope : "document"} onChange={event => setScope(event.target.value as "selected" | "document")}>
-                {selectedSourceItemId && <option value="selected">当前条目</option>}<option value="document">当前文档</option>
+                {selectedSourceItemId && <option value="selected">{ui("当前条目")}</option>}<option value="document">{ui("当前文档")}</option>
               </select>
             </label>
             <div className="source-agent-loop-actions">
-              {!active && <button type="button" className="button primary compact" disabled={!startReady || pending || !sourceSha256 || mode === "review" && !baselineSha256 || !text.trim()} onClick={() => void mutate("start")}>开始新任务<Icon name="arrow" size={14} /></button>}
-              {active && task?.can_steer && <button type="button" className="button primary compact" disabled={pending || !text.trim()} onClick={() => void mutate("steer")}>补充给 Agent<Icon name="arrow" size={14} /></button>}
+              {!active && <button type="button" className="button primary compact" disabled={!startReady || pending || !sourceSha256 || mode === "review" && !baselineSha256 || !text.trim()} onClick={() => void mutate("start")}>{ui("开始新任务")}<Icon name="arrow" size={14} /></button>}
+              {active && task?.can_steer && <button type="button" className="button primary compact" disabled={pending || !text.trim()} onClick={() => void mutate("steer")}>{ui("补充给 Agent")}<Icon name="arrow" size={14} /></button>}
             </div>
           </div>
         </div>
-        {(draftStorageUnavailable || text || task?.can_interrupt || task?.can_resume) && <div className="agent-composer-footnote"><span>{draftStorageUnavailable ? "本机草稿暂存不可用，未发送文字仅保留在当前页面。" : text ? "草稿 · 尚未发送" : ""}</span>
-          <div>{task?.can_interrupt && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void mutate("interrupt")}><Icon name="stop" size={12} />暂停任务</button>}
-            {task?.can_resume && <button type="button" className="button secondary compact" disabled={pending || !!task.map_confirmation_required && !text.trim()} onClick={() => void mutate("resume")}>继续此任务<Icon name="play" size={12} /></button>}
+        {(draftStorageUnavailable || text || task?.can_interrupt || task?.can_resume) && <div className="agent-composer-footnote"><span>{draftStorageUnavailable ? ui("本机草稿暂存不可用，未发送文字仅保留在当前页面。") : text ? ui("草稿 · 尚未发送") : ""}</span>
+          <div>{task?.can_interrupt && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void mutate("interrupt")}><Icon name="stop" size={12} />{ui("暂停任务")}</button>}
+            {task?.can_resume && <button type="button" className="button secondary compact" disabled={pending || !!task.map_confirmation_required && !text.trim()} onClick={() => void mutate("resume")}>{ui("继续此任务")}<Icon name="play" size={12} /></button>}
           </div>
         </div>}
 </>}>
 
-        <section className="agent-task-state" data-active={active} aria-label="当前任务状态">
+        <section className="agent-task-state" data-active={active} aria-label={ui("当前任务状态")}>
           <span className="agent-state-mark" aria-hidden="true"><Icon name={active ? "refresh" : task?.result?.application_saved ? "check" : "spark"} size={17} /></span>
           <div>{(!embedded || !task?.workflow) && <span className="agent-task-status" role="status">{status}</span>}
-            {task?.updated_at && <time className="agent-task-update" dateTime={task.updated_at}>更新于 {new Date(task.updated_at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</time>}
-            {!embedded && <h3>{task?.task_id ? "当前文档任务" : mode === "extract" ? "从原文件开始处理" : "交给 Agent 查证与修订"}</h3>}
-            {task?.goal && <details className="agent-task-goal"><summary>任务目标</summary><p>{task.goal}</p></details>}
-            {active && messages.some(message => message.text === progress) ? null : progress ? <p role="status">{progress}</p> : !embedded && <p>{mode === "extract" ? "读取原文，逐步形成可核对的结构、条目和草稿。" : "围绕当前范围查阅来源、核对判断，并保存修订结果。"}</p>}
+            {task?.updated_at && <time className="agent-task-update" dateTime={task.updated_at}>{ui("更新于 ")}{new Date(task.updated_at).toLocaleString(locale, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</time>}
+            {!embedded && <h3>{task?.task_id ? ui("当前文档任务") : mode === "extract" ? ui("从原文件开始处理") : ui("交给 Agent 查证与修订")}</h3>}
+            {task?.goal && <details className="agent-task-goal"><summary>{ui("任务目标")}</summary><p>{task.goal}</p></details>}
+            {active && messages.some(message => message.text === progress) ? null : progress ? <p role="status">{progress}</p> : !embedded && <p>{mode === "extract" ? ui("读取原文，逐步形成可核对的结构、条目和草稿。") : ui("围绕当前范围查阅来源、核对判断，并保存修订结果。")}</p>}
           </div>
         </section>
-        {task && Boolean(task.stages?.length) && (onOpenStage ? <section className="agent-stage-results" aria-label="阶段成果">
-          <strong>{task.map_confirmation_required ? "需要核对结构" : "已可核对的成果"}</strong>
+        {task && Boolean(task.stages?.length) && (onOpenStage ? <section className="agent-stage-results" aria-label={ui("阶段成果")}>
+          <strong>{task.map_confirmation_required ? ui("需要核对结构") : ui("已可核对的成果")}</strong>
           {featuredStage && <div className="agent-stage-result-list">{openSavedStage(featuredStage)}</div>}
-          {!!otherStages.length && <details className="agent-other-stages"><summary>其他阶段成果</summary>
+          {!!otherStages.length && <details className="agent-other-stages"><summary>{ui("其他阶段成果")}</summary>
             <div className="agent-stage-result-list">{otherStages.map(openSavedStage)}</div>
           </details>}
-          {task.map_confirmation_required && <p>请在主工作区核对这一版结构，再确认或提出修改。</p>}
+          {task.map_confirmation_required && <p>{ui("请在主工作区核对这一版结构，再确认或提出修改。")}</p>}
         </section> : <SourceDocumentStageResults root={root.replace(/\/loop$/, "/extraction-loop")} taskId={task.task_id} sourceSha256={sourceSha256}
           stages={task.stages || []} confirmationRequired={!!task.map_confirmation_required} onConfirmed={value => {
             const next = value as AgentLoopTask; currentTask.current = `${next.task_id}:${next.job_id}`; setTask(next); taskChanged.current?.(next);
           }} />)}
-        {(messages.length > 0 || active) && <section className="agent-public-messages" aria-label="Agent 公开进展">
-          <div className="agent-message-heading"><strong>进展与回复</strong><span role="status">{connection === "retrying" ? "连接恢复中 · 已收内容保留" : connection === "connecting" ? "正在同步" : connection === "polling" ? "定时同步" : active && connection === "live" ? "实时连接" : ""}</span></div>
-          {messages.length === 0 && active && <p className="agent-message-wait">等待 Agent 的下一条进展；已保存的成果可随时核对。</p>}
+        {(messages.length > 0 || active) && <section className="agent-public-messages" aria-label={ui("Agent 公开进展")}>
+          <div className="agent-message-heading"><strong>{ui("进展与回复")}</strong><span role="status">{connection === "retrying" ? ui("连接恢复中 · 已收内容保留") : connection === "connecting" ? ui("正在同步") : connection === "polling" ? ui("定时同步") : active && connection === "live" ? ui("实时连接") : ""}</span></div>
+          {messages.length === 0 && active && <p className="agent-message-wait">{ui("等待 Agent 的下一条进展；已保存的成果可随时核对。")}</p>}
           {messages.slice(-3).reverse().map(message => <article key={messageKey(message)} data-streaming={message.status === "streaming"}>
-            <div className="agent-message-meta">{message.time_unix && <time dateTime={new Date(message.time_unix * 1000).toISOString()}>{new Date(message.time_unix * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</time>}
-              <span>{message.status === "streaming" ? connection === "retrying" ? "等待恢复" : "正在回复" : message.status === "interrupted" ? "回复未完成" : message.phase === "final" || message.phase === "final_answer" ? "本轮回复" : "进展"}</span></div>
+            <div className="agent-message-meta">{message.time_unix && <time dateTime={new Date(message.time_unix * 1000).toISOString()}>{new Date(message.time_unix * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</time>}
+              <span>{message.status === "streaming" ? connection === "retrying" ? ui("等待恢复") : ui("正在回复") : message.status === "interrupted" ? ui("回复未完成") : message.phase === "final" || message.phase === "final_answer" ? ui("本轮回复") : ui("进展")}</span></div>
             <PublicMessageText text={message.text || "回复正在生成…"} documentName={documentName} sourceUrl={`/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/file`} />
           </article>)}
         </section>}
-        {error && <p className="agent-inline-notice is-error" role="alert">{error} <button type="button" className="button ghost compact" onClick={() => setRetry(value => value + 1)}>重新同步</button></p>}
+        {error && <p className="agent-inline-notice is-error" role="alert">{error} <button type="button" className="button ghost compact" onClick={() => setRetry(value => value + 1)}>{ui("重新同步")}</button></p>}
         {task?.error_message && <p className="agent-inline-notice is-error" role="alert">{task.error_message}</p>}
-        {notice && <p className="agent-inline-notice" role="status">{notice}</p>}
+        {notice && <p className="agent-inline-notice" role="status">{ui(notice)}</p>}
 
 
         {(task?.final_message || task?.result?.message) && !messages.some(message => message.text === (task.final_message || task.result?.message)) && <details className="agent-result-section" open={!task?.stages?.length}>
-          <summary><Icon name="document" size={14} />本轮结果<Icon name="chevron-down" size={13} /></summary>
+          <summary><Icon name="document" size={14} />{ui("本轮结果")}<Icon name="chevron-down" size={13} /></summary>
           <p className="source-agent-loop-result">{task.final_message || task.result?.message}</p>
         </details>}
-        {events.length > 0 && <details className="agent-activity-list"><summary><Icon name="tree" size={14} />已发生的处理动作<span>{historyLoading ? "正在补齐历史 · " : ""}{events.length}{events.length === 40 ? " 条近期记录" : " 条"}</span><Icon name="chevron-down" size={13} /></summary>
+        {events.length > 0 && <details className="agent-activity-list"><summary><Icon name="tree" size={14} />{ui("已发生的处理动作")}<span>{historyLoading ? ui("正在补齐历史 · ") : ""}{events.length}{events.length === 40 ? ui(" 条近期记录") : ui(" 条")}</span><Icon name="chevron-down" size={13} /></summary>
           <ol>{events.map((event, index) => <li key={`${event.sequence ?? index}:${index}`}><span className="agent-activity-dot" aria-hidden="true" /><span>{activityLabel(event)}</span></li>)}</ol>
         </details>}
-        {task?.analysis_policy?.status === "SKIPPED" && <p className="agent-policy-note">符合性分析未执行：{task.analysis_policy.reason === "USER_SKIPPED" ? "本次已选择跳过" : "未提供内部依据"}。原文整理和人工响应仍可继续。</p>}
+        {task?.analysis_policy?.status === "SKIPPED" && <p className="agent-policy-note">{ui("符合性分析未执行：")}{task.analysis_policy.reason === "USER_SKIPPED" ? ui("本次已选择跳过") : ui("未提供内部依据")}{ui("。原文整理和人工响应仍可继续。")}</p>}
         <div ref={historyHostRef} className="agent-legacy-records" />
-        {mode === "extract" && !task && <details className="agent-task-options"><summary>处理选项</summary>
-          <label>内部知识依据 <select value={analysisMode} onChange={e => setAnalysisMode(e.target.value as "AUTO" | "SKIP")}>
-            <option value="AUTO">使用项目已登记资料；没有则跳过符合性分析</option><option value="SKIP">本次不做符合性分析</option></select></label>
-          <label className="agent-confirm-option"><input type="checkbox" checked={confirmMap} onChange={e => setConfirmMap(e.target.checked)} />先核对文档结构，确认后继续</label>
+        {mode === "extract" && !task && <details className="agent-task-options"><summary>{ui("处理选项")}</summary>
+          <label>{ui("内部知识依据 ")}<select value={analysisMode} onChange={e => setAnalysisMode(e.target.value as "AUTO" | "SKIP")}>
+            <option value="AUTO">{ui("使用项目已登记资料；没有则跳过符合性分析")}</option><option value="SKIP">{ui("本次不做符合性分析")}</option></select></label>
+          <label className="agent-confirm-option"><input type="checkbox" checked={confirmMap} onChange={e => setConfirmMap(e.target.checked)} />{ui("先核对文档结构，确认后继续")}</label>
         </details>}
   </AgentPanelFrame>;
   return <>{!embedded && <>
@@ -372,8 +376,8 @@ function SourceItemAgentLoopController({ projectId, documentId, sourceSha256, ba
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); closePanel(); } }}>
       <summary aria-controls={`${id}-panel`} aria-expanded={expanded}
         onClick={() => { if (!expanded) focusComposerRequested.current = true; }}>
-        <Icon name="spark" size={15} /><span>Agent 协作</span>
-        {active && <span className="agent-trigger-state"><i aria-hidden="true" />处理中</span>}
+        <Icon name="spark" size={15} /><span>{ui("Agent 协作")}</span>
+        {active && <span className="agent-trigger-state"><i aria-hidden="true" />{ui("处理中")}</span>}
         <Icon name="chevron-down" size={13} />
       </summary>
     </details>

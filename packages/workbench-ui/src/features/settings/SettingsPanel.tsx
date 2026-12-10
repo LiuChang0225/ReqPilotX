@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, asRecord, request } from "../../shared/api/client";
 import type {
@@ -96,10 +97,10 @@ function normalizeWorkerFleet(value: unknown): RuntimeWorkerFleetStatusV1 | null
   };
 }
 
-function workerLastSeenLabel(seconds: number): string {
-  if (seconds < 60) return `${Math.floor(seconds)} 秒前`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟前`;
-  return `${Math.floor(seconds / 3600)} 小时前`;
+function workerLastSeenLabel(seconds: number, ui: ReturnType<typeof useUiCopy>): string {
+  if (seconds < 60) return ui("{0} 秒前", [Math.floor(seconds)]);
+  if (seconds < 3600) return ui("{0} 分钟前", [Math.floor(seconds / 60)]);
+  return ui("{0} 小时前", [Math.floor(seconds / 3600)]);
 }
 
 function workerStateLabel(worker: RuntimeWorkerStatusV1): string {
@@ -111,6 +112,7 @@ function workerStateLabel(worker: RuntimeWorkerStatusV1): string {
 }
 
 export function SettingsPanel() {
+  const ui = useUiCopy();
   const {
     readiness,
     processingProfile,
@@ -173,9 +175,9 @@ export function SettingsPanel() {
     <section className="management-page settings-page">
       <header className="page-command-header">
         <div>
-          <p className="section-label">运行设置</p>
-          <h1>Agent 与自动解析</h1>
-          <p>文档 Agent 使用服务选定的供应商和模型。</p>
+          <p className="section-label">{ui("运行设置")}</p>
+          <h1>{ui("Agent 与自动解析")}</h1>
+          <p>{ui("文档 Agent 使用服务选定的供应商和模型。")}</p>
         </div>
         <button
           className="button secondary"
@@ -183,12 +185,12 @@ export function SettingsPanel() {
           disabled={agentLoading || workerLoading}
           onClick={() => void Promise.all([refreshAgent(), refreshWorkers()])}
         >
-          {agentLoading || workerLoading ? "正在核验" : "刷新状态"}
+          {agentLoading || workerLoading ? ui("正在核验") : ui("刷新状态")}
         </button>
       </header>
 
       <div className="connection-card-grid">
-        <article className="connection-card" aria-label="Agent 运行状态">
+        <article className="connection-card" aria-label={ui("Agent 运行状态")}>
           <header>
             <div>
               <p className="section-label">Agent Runtime</p>
@@ -197,75 +199,75 @@ export function SettingsPanel() {
             <StatusBadge
               tone={agentLoading || (agentReadiness?.ready) ? "warning" : agentReadiness?.ready ? "success" : "danger"}
             >
-              {agentLoading ? "正在核验" : agentReadiness?.ready ? "配置就绪" : "需要处理"}
+              {agentLoading ? ui("正在核验") : agentReadiness?.ready ? ui("配置就绪") : ui("需要处理")}
             </StatusBadge>
           </header>
-          <p>{agentReadinessMessage(agentReadiness, agentLoading)}</p>
+          <p>{ui(agentReadinessMessage(agentReadiness, agentLoading))}</p>
           <dl className="worker-fleet-checks">
-            <div><dt>运行时</dt><dd>{agentReadiness?.runtimeId || "尚未取得"}</dd></div>
-            {agentReadiness?.runtimeId === "provider-tool-loop" ? <div><dt>供应商</dt><dd>{agentReadiness.providerId || "尚未配置"}</dd></div> : null}
-            <div><dt>模型</dt><dd>{agentReadiness?.modelName || "尚未配置"}</dd></div>
+            <div><dt>{ui("运行时")}</dt><dd>{agentReadiness?.runtimeId || ui("尚未取得")}</dd></div>
+            {agentReadiness?.runtimeId === "provider-tool-loop" ? <div><dt>{ui("供应商")}</dt><dd>{agentReadiness.providerId || ui("尚未配置")}</dd></div> : null}
+            <div><dt>{ui("模型")}</dt><dd>{agentReadiness?.modelName || ui("尚未配置")}</dd></div>
           </dl>
-          {agentError ? <InlineNotice tone="danger">{agentError}</InlineNotice> : null}
+          {agentError ? <InlineNotice tone="danger">{ui(agentError)}</InlineNotice> : null}
         </article>
 
-        <article className="connection-card" aria-label="Agent Skills 解析链">
+        <article className="connection-card" aria-label={ui("Agent Skills 解析链")}>
           <header>
-            <div><p className="section-label">Agent Skills</p><h2>受控解析链</h2></div>
-            <StatusBadge tone="success">自动</StatusBadge>
+            <div><p className="section-label">Agent Skills</p><h2>{ui("受控解析链")}</h2></div>
+            <StatusBadge tone="success">{ui("自动")}</StatusBadge>
           </header>
-          <p>Agent 决定何时调用受控工具；来源身份、页码、表格单元格、需求边界和结构合法性仍由宿主校验。</p>
+          <p>{ui("Agent 决定何时调用受控工具；来源身份、页码、表格单元格、需求边界和结构合法性仍由宿主校验。")}</p>
           <ul className="capability-lines">
-            <li><span><strong>AI 阅读</strong><small>reqpilotx-document-reading</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
-            <li><span><strong>PDF 理解</strong><small>reqpilotx-pdf-understanding</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
-            <li><span><strong>结构修订</strong><small>reqpilotx-structure-tree-generation</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
-            <li><span><strong>需求识别</strong><small>reqpilotx-requirement-recognition</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
-            <li><span><strong>内容拆分</strong><small>reqpilotx-requirement-decomposition</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
+            <li><span><strong>{ui("AI 阅读")}</strong><small>reqpilotx-document-reading</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
+            <li><span><strong>{ui("PDF 理解")}</strong><small>reqpilotx-pdf-understanding</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
+            <li><span><strong>{ui("结构修订")}</strong><small>reqpilotx-structure-tree-generation</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
+            <li><span><strong>{ui("需求识别")}</strong><small>reqpilotx-requirement-recognition</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
+            <li><span><strong>{ui("内容拆分")}</strong><small>reqpilotx-requirement-decomposition</small></span><StatusBadge tone="success">Skill</StatusBadge></li>
           </ul>
         </article>
 
-        <article className="connection-card" aria-label="确定性来源捕获">
+        <article className="connection-card" aria-label={ui("确定性来源捕获")}>
           <header>
-            <div><p className="section-label">Source Capture</p><h2>确定性来源捕获</h2></div>
+            <div><p className="section-label">Source Capture</p><h2>{ui("确定性来源捕获")}</h2></div>
             <StatusBadge tone={!readiness ? "neutral" : readiness.runtime_ready ? "success" : "danger"}>
-              {!readiness ? "本地核心状态未取得" : readiness.runtime_ready ? "本地核心就绪" : "本地核心异常"}
+              {!readiness ? ui("本地核心状态未取得") : readiness.runtime_ready ? ui("本地核心就绪") : ui("本地核心异常")}
             </StatusBadge>
           </header>
-          <p>PDF、DOCX、XLSX 先生成不可变 SourceIR，再交给 Agent 工具链理解。这个捕获层是证据工具，不是另一套“本地规则模型”。</p>
+          <p>{ui("PDF、DOCX、XLSX 先生成不可变 SourceIR，再交给 Agent 工具链理解。这个捕获层是证据工具，不是另一套“本地规则模型”。")}</p>
           <ul className="capability-lines">
-            <li><span><strong>PDF</strong><small>原生文字、表格、图片与页坐标</small></span><StatusBadge tone="success">自动</StatusBadge></li>
-            <li><span><strong>DOCX / XLSX</strong><small>段落、表格、单元格与顺序</small></span><StatusBadge tone="success">自动</StatusBadge></li>
-            <li><span><strong>Apply</strong><small>必须通过宿主校验与人工确认</small></span><StatusBadge tone="neutral">受控</StatusBadge></li>
+            <li><span><strong>PDF</strong><small>{ui("原生文字、表格、图片与页坐标")}</small></span><StatusBadge tone="success">{ui("自动")}</StatusBadge></li>
+            <li><span><strong>DOCX / XLSX</strong><small>{ui("段落、表格、单元格与顺序")}</small></span><StatusBadge tone="success">{ui("自动")}</StatusBadge></li>
+            <li><span><strong>Apply</strong><small>{ui("必须通过宿主校验与人工确认")}</small></span><StatusBadge tone="neutral">{ui("受控")}</StatusBadge></li>
           </ul>
         </article>
       </div>
 
-      <section className="worker-fleet-summary" aria-label="后台执行器状态">
+      <section className="worker-fleet-summary" aria-label={ui("后台执行器状态")}>
         <header>
-          <div><p className="section-label">Execution</p><h2>后台执行器</h2></div>
+          <div><p className="section-label">Execution</p><h2>{ui("后台执行器")}</h2></div>
           <StatusBadge tone={workerLoading ? "warning" : workersReady ? "success" : "danger"}>
-            {workerLoading ? "正在确认" : workersReady ? `${workerFleet?.eligible_worker_count || 0} 个槽位可用` : "暂无可用槽位"}
+            {workerLoading ? ui("正在确认") : workersReady ? ui("{0} 个槽位可用", [workerFleet?.eligible_worker_count || 0]) : ui("暂无可用槽位")}
           </StatusBadge>
         </header>
-        {workerError ? <InlineNotice tone="danger">{workerError}</InlineNotice> : null}
+        {workerError ? <InlineNotice tone="danger">{ui(workerError)}</InlineNotice> : null}
         {workerFleet?.workers.length ? (
-          <ul className="worker-slot-list" aria-label="后台解析槽位">
+          <ul className="worker-slot-list" aria-label={ui("后台解析槽位")}>
             {workerFleet.workers.map((worker) => (
               <li key={`${worker.slot}:${worker.claim_profile}`}>
-                <span><strong>槽位 {worker.slot}</strong><small>{worker.claim_profile} · 心跳 {workerLastSeenLabel(worker.last_seen_age_seconds)}</small></span>
-                <StatusBadge tone={worker.eligible ? "success" : worker.fresh ? "warning" : "danger"}>{workerStateLabel(worker)}</StatusBadge>
+                <span><strong>{ui("槽位 ")}{worker.slot}</strong><small>{worker.claim_profile}{ui(" · 心跳 ")}{workerLastSeenLabel(worker.last_seen_age_seconds, ui)}</small></span>
+                <StatusBadge tone={worker.eligible ? "success" : worker.fresh ? "warning" : "danger"}>{ui(workerStateLabel(worker))}</StatusBadge>
               </li>
             ))}
           </ul>
         ) : null}
       </section>
 
-      <section className="settings-project-card" aria-label="当前项目自动方案">
+      <section className="settings-project-card" aria-label={ui("当前项目自动方案")}>
         <header>
-          <div><p className="section-label">当前项目</p><h2>{selectedProject?.name || "尚未选择项目"}</h2></div>
-          <StatusBadge tone="neutral">{!processingProfile ? "方案尚未读取" : processingProfile.llm_provider === "none" ? "仅原文捕获" : "项目解析方案"}</StatusBadge>
+          <div><p className="section-label">{ui("当前项目")}</p><h2>{selectedProject?.name || ui("尚未选择项目")}</h2></div>
+          <StatusBadge tone="neutral">{!processingProfile ? ui("方案尚未读取") : processingProfile.llm_provider === "none" ? ui("仅原文捕获") : ui("项目解析方案")}</StatusBadge>
         </header>
-        <p>项目解析方案用于程序解析。自主 Agent 任务使用服务配置。</p>
+        <p>{ui("项目解析方案用于程序解析。自主 Agent 任务使用服务配置。")}</p>
       </section>
     </section>
   );

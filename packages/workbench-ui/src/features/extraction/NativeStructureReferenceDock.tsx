@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import {
   useCallback,
   useEffect,
@@ -229,8 +230,8 @@ function commandId(prefix = "native-structure-feedback"): string {
   return `${prefix}:${suffix}`;
 }
 
-function pageLabel(pages: readonly number[]): string {
-  if (!pages.length) return "未绑定页面";
+function pageLabel(ui: ReturnType<typeof useUiCopy>, pages: readonly number[]): string {
+  if (!pages.length) return ui("未绑定页面");
   const ranges: string[] = [];
   let start = pages[0];
   let previous = pages[0];
@@ -244,38 +245,38 @@ function pageLabel(pages: readonly number[]): string {
     previous = page;
   }
   ranges.push(start === previous ? `P${start}` : `P${start}–P${previous}`);
-  return ranges.join("、");
+  return ranges.join(ui("、"));
 }
 
 function nodeTitle(node: NativeStructureTreeNodeV1): string {
   return [...new Set([node.label, node.title].filter(Boolean))].join(" ") || "未命名结构节点";
 }
 
-function nodeKindLabel(node: NativeStructureTreeNodeV1): string {
-  if (node.kind === "DOCUMENT_ROOT") return "主文档";
-  if (node.kind === "DOCUMENT_UNIT") return "补充文档";
-  if (node.kind === "FRONT_MATTER") return "文档前置内容";
-  if (node.kind === "SECTION" || node.kind === "CHAPTER") return "章节";
-  return "原文条目";
+function nodeKindLabel(ui: ReturnType<typeof useUiCopy>, node: NativeStructureTreeNodeV1): string {
+  if (node.kind === "DOCUMENT_ROOT") return ui("主文档");
+  if (node.kind === "DOCUMENT_UNIT") return ui("补充文档");
+  if (node.kind === "FRONT_MATTER") return ui("文档前置内容");
+  if (node.kind === "SECTION" || node.kind === "CHAPTER") return ui("章节");
+  return ui("原文条目");
 }
 
-function titleAuthorityLabel(node: NativeStructureTreeNodeV1): string {
-  if (node.title_authority === "AGENT_SURVEY_LABEL") return "Agent 全文概览命名";
+function titleAuthorityLabel(ui: ReturnType<typeof useUiCopy>, node: NativeStructureTreeNodeV1): string {
+  if (node.title_authority === "AGENT_SURVEY_LABEL") return ui("Agent 全文概览命名");
   if (node.title_authority === "DERIVED_FROM_VISIBLE_TABLE_ROLE") {
-    return "Agent 根据表格用途命名";
+    return ui("Agent 根据表格用途命名");
   }
-  if (node.title_authority === "VISIBLE_LABEL_ONLY") return "原文仅有编号";
-  return "原文可见";
+  if (node.title_authority === "VISIBLE_LABEL_ONLY") return ui("原文仅有编号");
+  return ui("原文可见");
 }
 
-function feedbackStatusLabel(feedback: NativeStructureFeedbackV1): string {
-  if (feedback.status === "ACKNOWLEDGED") return "Agent 已读取";
-  if (feedback.status === "CONSUMED") return "已用于新草案";
-  if (feedback.status === "REJECTED") return "未用于当前草案";
-  return "已保存，等待 Agent 读取";
+function feedbackStatusLabel(ui: ReturnType<typeof useUiCopy>, feedback: NativeStructureFeedbackV1): string {
+  if (feedback.status === "ACKNOWLEDGED") return ui("Agent 已读取");
+  if (feedback.status === "CONSUMED") return ui("已用于新草案");
+  if (feedback.status === "REJECTED") return ui("未用于当前草案");
+  return ui("已保存，等待 Agent 读取");
 }
 
-function structureToolIntentLabel(value: string): string {
+function structureToolIntentLabel(ui: ReturnType<typeof useUiCopy>, value: string): string {
   const labels: Record<string, string> = {
     READ_NATIVE_TEXT: "读取原生文字",
     RENDER_SCOPE: "渲染局部原文",
@@ -285,10 +286,10 @@ function structureToolIntentLabel(value: string): string {
     VALIDATE_MATERIALIZATION: "检查物化结果",
     VALIDATE_STRUCTURE_GRANULARITY: "检查标题树粒度",
   };
-  return labels[value] || "局部证据工具";
+  return ui(labels[value] || "局部证据工具");
 }
 
-function activityKindLabel(value: unknown, index: number): string {
+function activityKindLabel(ui: ReturnType<typeof useUiCopy>, value: unknown, index: number): string {
   const labels: Record<string, string> = {
     GOAL_SET: "设定目标",
     SOURCE_LOCKED: "核对来源",
@@ -299,7 +300,8 @@ function activityKindLabel(value: unknown, index: number): string {
     FRESH_REPLAY_COMPARED: "复跑稳定性对照",
     COMPLETED_WITH_UNRESOLVED: "保留局部未决",
   };
-  return labels[String(value || "")] || `执行步骤 ${index + 1}`;
+  const label = labels[String(value || "")];
+  return label ? ui(label) : ui("执行步骤 {0}", [index + 1]);
 }
 
 function activityPublicSummary(activity: Record<string, unknown>): string {
@@ -1393,6 +1395,7 @@ function StructureTreeBranch({
   showStructureFindings = true,
   workingAffectedScopeIds = new Set(),
 }: StructureTreeBranchProps) {
+  const ui = useUiCopy();
   const children = childrenByParent.get(node.node_id) || [];
   const expanded = children.length > 0 && expandedIds.has(node.node_id);
   const selected = selectedId === node.node_id;
@@ -1446,24 +1449,24 @@ function StructureTreeBranch({
           <span>
             <strong>{nodeTitle(node)}</strong>
             <small>
-              {pageLabel(node.pages)}
-              {hasTable ? " · 含表格" : ""}
+              {pageLabel(ui, node.pages)}
+              {hasTable ? ui(" · 含表格") : ""}
             </small>
           </span>
           {["DERIVED_FROM_VISIBLE_TABLE_ROLE", "AGENT_SURVEY_LABEL"].includes(node.title_authority) ? (
-            <em>Agent 命名</em>
+            <em>{ui("Agent 命名")}</em>
           ) : null}
-          {workingAffectedScopeIds.has(node.node_id) ? <em>正在确认</em> : null}
+          {workingAffectedScopeIds.has(node.node_id) ? <em>{ui("正在确认")}</em> : null}
           {recordCounts?.recordCount ? (
             <em className="source-requirement-tree-count">
-              {recordCounts.requirementCount} 需求
+              {recordCounts.requirementCount}{ui(" 需求")}
               {recordCounts.nonRequirementCount
-                ? ` · ${recordCounts.nonRequirementCount} 非需求`
+                ? ui(" · {0} 非需求", [recordCounts.nonRequirementCount])
                 : ""}
             </em>
           ) : null}
           {hasFinding ? (
-            <span className="native-hierarchy-finding-dot" aria-label="有待判断项" />
+            <span className="native-hierarchy-finding-dot" aria-label={ui("有待判断项")} />
           ) : null}
         </button>
       </div>
@@ -1490,11 +1493,11 @@ function StructureTreeBranch({
   );
 }
 
-function sourceItemRoleLabel(record: SourceRequirementOutlineRecordV1): string {
-  if (record.requirementness === "REQUIREMENT") return "需求";
+function sourceItemRoleLabel(ui: ReturnType<typeof useUiCopy>, record: SourceRequirementOutlineRecordV1): string {
+  if (record.requirementness === "REQUIREMENT") return ui("需求");
   const role = record.non_requirement_role;
-  if (!role) return "非需求内容";
-  return (
+  if (!role) return ui("非需求内容");
+  return ui(
     {
       HEADING: "层级标题",
       METADATA: "文控信息",
@@ -1505,18 +1508,18 @@ function sourceItemRoleLabel(record: SourceRequirementOutlineRecordV1): string {
       EXAMPLE: "示例",
       NOTE: "注释",
       REFERENCE: "外部引用",
-    }[role] || "非需求内容"
+    }[role] || "非需求内容",
   );
 }
 
-function sourceItemKindSummary(record: SourceRequirementOutlineRecordV1): string {
+function sourceItemKindSummary(ui: ReturnType<typeof useUiCopy>, record: SourceRequirementOutlineRecordV1): string {
   if (record.requirementness !== "REQUIREMENT") return "";
   return record.requirement_kinds
     .map(
       (value) =>
-        ({ FUNCTIONAL: "功能", QUALITY: "质量", CONSTRAINT: "约束", PROJECT: "项目", PROCESS: "过程" })[
+        ui(({ FUNCTIONAL: "功能", QUALITY: "质量", CONSTRAINT: "约束", PROJECT: "项目", PROCESS: "过程" })[
           value
-        ] || value,
+        ] || value),
     )
     .join(" / ");
 }
@@ -1537,6 +1540,7 @@ function SourceItemLedgerBranch({
   reviewCounts,
   derivedCounts, scopeSummaries,
 }: SourceItemLedgerBranchProps) {
+  const ui = useUiCopy();
   if (visibleRows && !visibleRows.has(row.row_id)) return null;
   const node = nodesById.get(row.structure_node_id);
   if (!node) return null;
@@ -1561,14 +1565,14 @@ function SourceItemLedgerBranch({
     row.is_table_structure && directChildSourceItems.length
       ? [
           directTableItemCount
-            ? `表格条目 ${directTableItemCount}`
+            ? ui("表格条目 {0}", [directTableItemCount])
             : "",
-          directTextItemCount ? `其他原文 ${directTextItemCount}` : "",
+          directTextItemCount ? ui("其他原文 {0}", [directTextItemCount]) : "",
         ]
           .filter(Boolean)
           .join(" · ")
       : row.direct_source_item_count
-        ? `直属原文 ${row.direct_source_item_count}`
+        ? ui("直属原文 {0}", [row.direct_source_item_count])
         : "";
   const expanded = children.length > 0 && expandedIds.has(row.row_id);
   const selected = selectedRowId === row.row_id;
@@ -1582,7 +1586,7 @@ function SourceItemLedgerBranch({
   const identifier = sourceItem
     ? sourceItem.requirement_display_id || sourceItem.source_display_id
     : "";
-  const kindSummary = sourceItem ? sourceItemKindSummary(sourceItem) : "";
+  const kindSummary = sourceItem ? sourceItemKindSummary(ui, sourceItem) : "";
   const review = sourceItem ? reviewContext?.records[sourceItem.source_record_id] : null;
   const scopeCount = reviewCounts?.get(row.row_id);
   const derivedCount = sourceItem ? review?.derived_count || derivedCounts?.get(sourceItem.source_record_id) || 0 : 0;
@@ -1635,33 +1639,33 @@ function SourceItemLedgerBranch({
             size={14}
           />
           <span>
-            <strong>{sourceItem?.source_number !== undefined && <span className="tree-source-number" title="客户原编号">{originalNumber(sourceItem)} </span>}{primaryLabel}</strong>
+            <strong>{sourceItem?.source_number !== undefined && <span className="tree-source-number" title={ui("客户原编号")}>{originalNumber(sourceItem)} </span>}{primaryLabel}</strong>
             <small>
               {identifier ? `${identifier} · ` : ""}
               {sourceItem
                 ? `P${sourceItem.pages.join("–P")}${
                     kindSummary ? ` · ${kindSummary}` : ""
                   }`
-                : `${pageLabel(node.pages)}${
-                    row.is_table_structure ? " · 原表" : ""
+                : `${pageLabel(ui, node.pages)}${
+                    row.is_table_structure ? ui(" · 原表") : ""
                   }`}
             </small>
             {sourceItem && (derivedCount > 0 || review?.has_visual_interpretation || review?.focus_areas.length) ?
               <small className="source-tree-review-signals">{[
-                review?.focus_areas.map(area => FOCUS_LABELS[area]).join(" / "),
-                derivedCount ? `派生 ${derivedCount}` : "",
-                review?.has_visual_interpretation ? "图片释读" : "",
+                review?.focus_areas.map(area => ui(FOCUS_LABELS[area])).join(" / "),
+                derivedCount ? ui("派生 {0}", [derivedCount]) : "",
+                review?.has_visual_interpretation ? ui("图片释读") : "",
               ].filter(Boolean).join(" · ")}</small> : null}
-            {!sourceItem && scopeCount?.focus ? <small className="source-tree-review-signals">重点分析 {scopeCount.focus}{scopeCount.attention ? ` · 待核对 ${scopeCount.attention}` : ""}</small> : null}
+            {!sourceItem && scopeCount?.focus ? <small className="source-tree-review-signals">{ui("重点分析 ")}{scopeCount.focus}{scopeCount.attention ? ui(" · 待核对 {0}", [scopeCount.attention]) : ""}</small> : null}
           </span>
-          {review?.needs_attention || review?.pending_feedback_count ? <em className="source-tree-attention">待核对</em> : review?.focus_areas.length ? <em className="source-tree-focus">重点</em> : sourceItem ? (
+          {review?.needs_attention || review?.pending_feedback_count ? <em className="source-tree-attention">{ui("待核对")}</em> : review?.focus_areas.length ? <em className="source-tree-focus">{ui("重点")}</em> : sourceItem ? (
             <em
               className={cx(
                 "source-item-tree-role",
                 sourceItem.requirementness === "REQUIREMENT" && "is-requirement",
               )}
             >
-              {sourceItemRoleLabel(sourceItem)}
+              {sourceItemRoleLabel(ui, sourceItem)}
             </em>
           ) : directItemCountLabel ? (
             <em className="source-requirement-tree-count" title={scopeCountDetail(scopeSummaries?.[row.structure_node_id])}>
@@ -1717,6 +1721,7 @@ export function NativeStructureReferenceDock({
   initialReasoningState,
   sourceReader,
 }: NativeStructureReferenceDockProps) {
+  const ui = useUiCopy();
   const host = useWorkbenchHost();
   const viewerUrl = host.pdfViewerUrl(sourceFileUrl, 1, true);
   const viewerOrigin = new URL(viewerUrl, window.location.origin).origin;
@@ -4384,86 +4389,84 @@ export function NativeStructureReferenceDock({
 
   const legacyHistory = (
         <details className="native-hierarchy-status-details">
-          <summary>{documentAgent ? "成果生成记录" : "运行轨迹"}</summary>
+          <summary>{documentAgent ? ui("成果生成记录") : ui("运行轨迹")}</summary>
           <div className="native-hierarchy-agent-trace">
             <header>
               <div>
                 <span className="native-hierarchy-live-dot" aria-hidden="true" />
                 <strong>{agentStatusTitle}</strong>
               </div>
-              <small>{sourceRequirementMode ? "原文需求清单" : "文档结构恢复"}</small>
+              <small>{sourceRequirementMode ? ui("原文需求清单") : ui("文档结构恢复")}</small>
               <p>
                 {sourceRequirementMode
-                  ? "沿原文层级逐步生成可定位、可分类、可导出的原文条目"
-                  : "将文档转化为可逐条核对的原文结构"}
+                  ? ui("沿原文层级逐步生成可定位、可分类、可导出的原文条目")
+                  : ui("将文档转化为可逐条核对的原文结构")}
               </p>
             </header>
             <section className="native-hierarchy-agent-current">
-              <span>当前行动</span>
+              <span>{ui("当前行动")}</span>
               <p>{agentCurrentAction}</p>
             </section>
             {!sourceRequirementMode && latestAttempt ? (
               <section className="native-hierarchy-agent-attempt">
-                <span>本轮可核对记录</span>
+                <span>{ui("本轮可核对记录")}</span>
                 <ul>
                   <li>
-                    工具：
+                    {ui("工具：")}
                     {attemptSummary?.tool_call_count
-                      ? `${attemptSummary.tool_call_count} 次 · ${attemptSummary.tool_intents
-                          .map((item) => structureToolIntentLabel(item))
-                          .join("、")
-                        }`
+                      ? ui("{0} 次 · {1}", [attemptSummary.tool_call_count, attemptSummary.tool_intents
+                          .map((item) => structureToolIntentLabel(ui, item))
+                          .join("、")])
                       : latestAttempt.tool_calls.length
                         ? latestAttempt.tool_calls
-                            .map((item) => structureToolIntentLabel(item.intent))
+                            .map((item) => structureToolIntentLabel(ui, item.intent))
                             .join("、")
-                      : "现有证据充分，未额外调用"}
+                      : ui("现有证据充分，未额外调用")}
                   </li>
                   <li>
-                    Agent 修订：
+                    {ui("Agent 修订：")}
                     {attemptSummary?.candidate_revision_count ??
-                      latestAttempt.candidate_revision_count} 次
+                      latestAttempt.candidate_revision_count}{ui(" 次")}
                   </li>
                   {latestAttempt.default_applied_work_item_count ? (
                     <li>
-                      可逆默认处理：
-                      {latestAttempt.default_applied_work_item_count} 项 ·
-                      未决标记保留
+                      {ui("可逆默认处理：")}
+                      {latestAttempt.default_applied_work_item_count}{ui(" 项 · 未决标记保留")}
                     </li>
                   ) : null}
                   <li>
-                    判断依据：
+                    {ui("判断依据：")}
                     {latestAttempt.evidence_state === "CONFLICTING"
-                      ? "证据存在冲突 · 已采用首选可逆方案"
+                      ? ui("证据存在冲突 · 已采用首选可逆方案")
                       : latestAttempt.evidence_state === "INSUFFICIENT"
-                        ? "证据有限 · 已采用首选可逆方案"
-                        : "证据充分"}
+                        ? ui("证据有限 · 已采用首选可逆方案")
+                        : ui("证据充分")}
                   </li>
                   {latestAttempt.affected_scope_ids.length > 1 ? (
                     <li>
-                      范围复验：
+                      {ui("范围复验：")}
                       {latestAttempt.rendered_reopened_scope_ids?.length || 0}/
-                      {latestAttempt.affected_scope_ids.length} · 按来源顺序继续
+                      {latestAttempt.affected_scope_ids.length}{ui(" · 按来源顺序继续")}
                     </li>
                   ) : null}
                   <li>
-                    Host 复验：
+                    {ui("Host 复验：")}
                     {latestAttempt.validation_status === "PASS"
-                      ? "通过"
+                      ? ui("通过")
                       : latestAttempt.status === "VERIFICATION_REQUIRED"
-                        ? "待重新打开确认"
-                      : "未通过，继续修正"}
+                        ? ui("待重新打开确认")
+                      : ui("未通过，继续修正")}
                   </li>
                 </ul>
               </section>
             ) : null}
             <div className="native-hierarchy-agent-trace-heading">
-              <strong>执行步骤</strong>
+              <strong>{ui("执行步骤")}</strong>
               <span>
                 {sourceRequirementMode
                   ? (sourceRequirementOutline?.activity.length || 0) +
                     (sourceRequirementRunJob ? 1 : 0)
-                  : (reference?.activity.length || 0) + liveActivity.length} 步已记录
+                  : (reference?.activity.length || 0) + liveActivity.length}{ui(" 步已记录")}
               </span>
             </div>
             <ol>
@@ -4502,11 +4505,11 @@ export function NativeStructureReferenceDock({
                     <strong>
                       {sourceRequirementRunComplete
                         ? sourceRequirementRunScopePublished
-                          ? "当前表格已长入原文需求清单"
-                          : "当前表格候选已通过 Host 验证"
+                          ? ui("当前表格已长入原文需求清单")
+                          : ui("当前表格候选已通过 Host 验证")
                         : sourceRequirementRunFailed
-                          ? "当前表格处理未完成"
-                          : "正在识别业务记录并逐窗判断"}
+                          ? ui("当前表格处理未完成")
+                          : ui("正在识别业务记录并逐窗判断")}
                     </strong>
                     <p>
                       {sourceRequirementRunStatus?.message}
@@ -4523,7 +4526,7 @@ export function NativeStructureReferenceDock({
                     <Icon name="check" size={11} />
                   </span>
                   <div>
-                    <strong>{activityKindLabel(activity.kind, index)}</strong>
+                    <strong>{activityKindLabel(ui, activity.kind, index)}</strong>
                     <p>{activityPublicSummary(activity)}</p>
                   </div>
                 </li>
@@ -4595,7 +4598,7 @@ export function NativeStructureReferenceDock({
               </li> : null}
             </ol>
             <footer>
-              <span>公开活动摘要，不包含模型隐藏思维链</span>
+              <span>{ui("公开活动摘要，不包含模型隐藏思维链")}</span>
               {activitySyncNotice ? <p role="status">{activitySyncNotice}</p> : null}
               {sourceRequirementMode && sourceRequirementRunError ? (
                 <p role="alert">{sourceRequirementRunError}</p>
@@ -4607,7 +4610,7 @@ export function NativeStructureReferenceDock({
   return (
     <section
       className={cx("native-hierarchy", sourceRequirementMode && "is-source-requirement-mode", purpose === "analysis" && "is-analysis-workbench")}
-      aria-label={host.readOnly ? sourceRequirementMode ? "已保存原文清单" : "已保存原文结构" : sourceRequirementMode ? "Agent 原文需求清单" : "Agent 原文结构草案"}
+      aria-label={host.readOnly ? sourceRequirementMode ? ui("已保存原文清单") : ui("已保存原文结构") : sourceRequirementMode ? ui("Agent 原文需求清单") : ui("Agent 原文结构草案")}
       onKeyDownCapture={event => {
         const target = event.target as HTMLElement;
         if (sourceRequirementMode && event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) && !target.isContentEditable && !target.closest('[role="dialog"]')) {
@@ -4620,23 +4623,23 @@ export function NativeStructureReferenceDock({
           <Icon name="split" size={15} />
         </span>
         <div className="native-hierarchy-identity">
-          <strong>{sourceRequirementMode ? documentAgent && purpose === "analysis" ? "响应分析" : "原文审阅" : host.readOnly ? "原文结构" : "Agent 原文结构草案"}</strong>
+          <strong>{sourceRequirementMode ? documentAgent && purpose === "analysis" ? ui("响应分析") : ui("原文审阅") : host.readOnly ? ui("原文结构") : ui("Agent 原文结构草案")}</strong>
           <span>
             {loading
-              ? "正在读取本轮结果"
+              ? ui("正在读取本轮结果")
               : sourceRequirementMode
-                ? `${sourceReader ? "" : `第 ${sourceRequirementOutline?.baseline.revision || 1} 版 · `}原文 ${sourceRequirementOutline?.summary.source_item_count || 0} · 需求 ${sourceRequirementOutline?.summary.requirement_count || 0} · 保留 ${sourceRequirementOutline?.summary.non_requirement_count || 0}`
-                : sourceReader ? `${tree?.nodes.length || 0} 个结构节点 · 可对照原文` : `文档结构恢复 · 已查看 ${activeVisualSummary.opened_page_count} 页`}
+                ? ui("{0}原文 {1} · 需求 {2} · 保留 {3}", [sourceReader ? "" : `第 ${sourceRequirementOutline?.baseline.revision || 1} 版 · `, sourceRequirementOutline?.summary.source_item_count || 0, sourceRequirementOutline?.summary.requirement_count || 0, sourceRequirementOutline?.summary.non_requirement_count || 0])
+                : sourceReader ? ui("{0} 个结构节点 · 可对照原文", [tree?.nodes.length || 0]) : ui("文档结构恢复 · 已查看 {0} 页", [activeVisualSummary.opened_page_count])}
           </span>
           {workingRevisionActive ? (
             <span>
               {transportReplayActive
-                ? "传输回放 · 非 Agent 重解析"
-                : "工作结构 · Host 已验证"}
+                ? ui("传输回放 · 非 Agent 重解析")
+                : ui("工作结构 · Host 已验证")}
             </span>
           ) : null}
           {workingStructureProjection ? (
-            <span>工作投影 · 待原文复验</span>
+            <span>{ui("工作投影 · 待原文复验")}</span>
           ) : null}
         </div>
         <section
@@ -4659,7 +4662,7 @@ export function NativeStructureReferenceDock({
               : continuation?.status === "QUEUED_FOR_CODEX_APP") && "is-queued",
             sourceRequirementMode && sourceRequirementRunFailed && "is-attention",
           )}
-          aria-label="Agent 下一步"
+          aria-label={ui("Agent 下一步")}
           aria-live="polite"
         >
           <span className="native-hierarchy-live-dot" aria-hidden="true" />
@@ -4677,27 +4680,27 @@ export function NativeStructureReferenceDock({
             onClick={() => setPageAtlasOpen((value) => !value)}
           >
             <Icon name="eye" size={14} />
-            全文概览
+            {ui("全文概览")}
           </button>
         ) : null}
         {!sourceReader && sourceRequirementMode && sourceRequirementOutline && purpose === "analysis" ? <SourceItemDeliveryActions workflow={sourceItemReasoning} /> : null}
         {!sourceReader && sourceRequirementMode && sourceRequirementOutline && <SourceItemAgentLoop projectId={projectId} documentId={documentId}
           sourceSha256={sourceSha256} baselineSha256={sourceRequirementOutline.baseline.artifact_sha256}
           selectedSourceItemId={selectedSourceItemId} selectedLabel={selectedSourceItem?.requirement_display_id || selectedSourceItem?.source_display_id || undefined} onUpdated={() => setSourceRequirementRefreshToken(value => value + 1)} />}
-        {sourceRequirementMode && (documentAgent || sourceReader) && <div className="review-presentation-tabs" role="group" aria-label="审阅方式">
-          <button type="button" aria-pressed={reviewPresentation === "table"} title="逐项检查编号、分类、派生和响应；保持当前查看版本" onClick={() => { setReviewPresentation("table"); setCompactPanel("content"); setWideReading(false); }}><Icon name="matrix" size={14} />条目台账</button>
-          <button type="button" aria-pressed={reviewPresentation === "source"} title="核对结构、完整内容和原页；切换不会重新提取" onClick={() => { setReviewPresentation("source"); setWideReading(false); }}><Icon name="tree" size={14} />原页对照</button>
+        {sourceRequirementMode && (documentAgent || sourceReader) && <div className="review-presentation-tabs" role="group" aria-label={ui("审阅方式")}>
+          <button type="button" aria-pressed={reviewPresentation === "table"} title={ui("逐项检查编号、分类、派生和响应；保持当前查看版本")} onClick={() => { setReviewPresentation("table"); setCompactPanel("content"); setWideReading(false); }}><Icon name="matrix" size={14} />{ui("条目台账")}</button>
+          <button type="button" aria-pressed={reviewPresentation === "source"} title={ui("核对结构、完整内容和原页；切换不会重新提取")} onClick={() => { setReviewPresentation("source"); setWideReading(false); }}><Icon name="tree" size={14} />{ui("原页对照")}</button>
         </div>}
         {sourceRequirementMode && showSourcePreview && (!(documentAgent || sourceReader) || reviewPresentation === "source") && <button type="button" className="button secondary compact source-review-wide-toggle"
           aria-pressed={wideReading} onClick={() => { setWideReading(value => !value); setCompactPanel("content"); }}>
-          {wideReading ? "恢复 PDF 对照" : "宽屏阅读"}</button>}
+          {wideReading ? ui("恢复 PDF 对照") : ui("宽屏阅读")}</button>}
         {!sourceReader && (documentAgent ? documentAgent.historyHost ? createPortal(legacyHistory, documentAgent.historyHost) : null : legacyHistory)}
         <SourceFindingsPanel value={sourceReader?.source_findings || sourceRequirementOutline?.source_findings || reference?.source_findings} sourceSha256={sourceSha256}
           onLocate={(nodeId, page) => { const row = sourceItemLedgerRowsById.get(nodeId); const node = nodesById.get(nodeId); if (row) focusSourceItemLedgerRow(row); else if (node) focusTreeNode(node); if (page) onPageChange(page); setReviewPresentation("source"); setCompactPanel("source"); }} />
         {!sourceReader && !sourceRequirementMode && !documentAgent ? (
           <ol
             className="native-hierarchy-progress-strip"
-            aria-label="原文结构运行阶段"
+            aria-label={ui("原文结构运行阶段")}
           >
             {structureRunSteps.map((step) => (
               <li className={`is-${step.state}`} key={step.label}>
@@ -4714,11 +4717,11 @@ export function NativeStructureReferenceDock({
       </header>
 
       {!sourceReader && purpose === "analysis" && <details className="analysis-knowledge-scope">
-        <summary>下次分析依据 <span>{sourceItemReasoning.knowledgeSelection.ids === null ? "项目默认资料" : `已选 ${sourceItemReasoning.knowledgeSelection.ids.length} 份资料`}</span></summary>
+        <summary>{ui("下次分析依据 ")}<span>{sourceItemReasoning.knowledgeSelection.ids === null ? ui("项目默认资料") : ui("已选 {0} 份资料", [sourceItemReasoning.knowledgeSelection.ids.length])}</span></summary>
         <ProjectKnowledgePanel projectId={projectId} selection={{ ids: sourceItemReasoning.knowledgeSelection.ids, onChange: sourceItemReasoning.knowledgeSelection.setIds, durable: sourceItemReasoning.knowledgeSelection.durable, disabled: sourceItemReasoning.busy }} />
       </details>}
-      {purpose === "analysis" && <section className="response-queue-bar" aria-label="响应工作队列">
-        <div><strong>响应工作队列</strong><span>按实际分析单元计数 · 保留完整原文关系</span></div>
+      {purpose === "analysis" && <section className="response-queue-bar" aria-label={ui("响应工作队列")}>
+        <div><strong>{ui("响应工作队列")}</strong><span>{ui("按实际分析单元计数 · 保留完整原文关系")}</span></div>
         <div className="response-queue-filters">{ANALYSIS_QUEUES.map(([value, label]) => <button key={value} type="button" disabled={!sourceItemReasoning.state} aria-pressed={analysisQueue === value} onClick={() => setAnalysisQueue(value)}>{label}<span>{sourceItemReasoning.state ? responseUnits.filter(unit => inAnalysisQueue(unit, value)).length : "…"}</span></button>)}</div>
       </section>}
       <div className="native-hierarchy-body">
@@ -4738,7 +4741,7 @@ export function NativeStructureReferenceDock({
         ) : null}
         {error ? (
           <div className="native-hierarchy-error" role="alert">
-            <strong>当前操作没有完成</strong>
+            <strong>{ui("当前操作没有完成")}</strong>
             <span>{error}</span>
           </div>
         ) : null}
@@ -4785,7 +4788,7 @@ export function NativeStructureReferenceDock({
                 ref={treeViewportRef}
                 className="native-hierarchy-tree"
                 aria-label={
-                  sourceRequirementMode ? "原文层级与条目" : "文档标题树"
+                  sourceRequirementMode ? ui("原文层级与条目") : ui("文档标题树")
                 }
               >
                 {sourceRequirementMode ? <SourceReviewToolbar analysisMode={purpose === "analysis"}
@@ -4808,11 +4811,11 @@ export function NativeStructureReferenceDock({
                 /> : <>
                 <header>
                   <div>
-                    <strong>{sourceRequirementMode ? "原文层级" : "文档标题树"}</strong>
+                    <strong>{sourceRequirementMode ? ui("原文层级") : ui("文档标题树")}</strong>
                     <span>
-                      {tree.nodes.length} 个层级 · 按原文编号与标题展开
+                      {tree.nodes.length}{ui(" 个层级 · 按原文编号与标题展开")}
                       {sourceRequirementMode
-                        ? ` · 已生成 ${sourceRequirementOutline?.summary.source_item_count || 0} 条原文条目`
+                        ? ui(" · 已生成 {0} 条原文条目", [sourceRequirementOutline?.summary.source_item_count || 0])
                         : ""}
                     </span>
                   </div>
@@ -4829,10 +4832,10 @@ export function NativeStructureReferenceDock({
                         )
                       }
                     >
-                      全部展开
+                      {ui("全部展开")}
                     </button>
                     <button type="button" onClick={() => setExpandedIds(new Set())}>
-                      全部收起
+                      {ui("全部收起")}
                     </button>
                     <button
                       type="button"
@@ -4845,12 +4848,12 @@ export function NativeStructureReferenceDock({
                         }
                       }}
                     >
-                      定位当前
+                      {ui("定位当前")}
                     </button>
                   </div>
                 </header>
                 <div className="native-hierarchy-tree-keyboard-hint">
-                  ↑↓ 浏览 · ←→ 层级 · ⇧←→ 当前分支 · Home/End 首尾
+                  {ui("↑↓ 浏览 · ←→ 层级 · ⇧←→ 当前分支 · Home/End 首尾")}
                 </div>
                 </>}
                 {sourceRequirementMode && reviewPresentation === "table" ? <SourceLedgerTable
@@ -4862,11 +4865,11 @@ export function NativeStructureReferenceDock({
                   onToggleDerived={sourceId => { setCollapsedDerivedIds(values => { const next = new Set(values); if (next.has(sourceId)) next.delete(sourceId); else next.add(sourceId); return next; }); if (selectedDerived?.sourceId === sourceId) setSelectedDerived(null); }}
                   onToggle={id => { if (reviewFilter.active) setFilterCollapsed(values => { const next = new Set(values); if (reviewExpandedIds.has(id)) next.add(id); else next.delete(id); return next; }); else toggleNode(id); }}
                   titleFor={row => { const record = row.source_item_id ? sourceItemsById.get(row.source_item_id) : null; const node = nodesById.get(row.structure_node_id); return record ? record.display_label : node ? nodeTitle(node) : "原文内容"; }}
-                  kindFor={sourceItemKindSummary} reasoning={sourceItemReasoning.state ? { ...sourceItemReasoning.state, analysis_policy: sourceReader?.analysis_policy || sourceItemReasoning.state.analysis_policy } : null} review={reviewRequest.value} scopeSummaries={sourceRequirementOutline?.scope_summaries || sourceReader?.scope_summaries} /> : (
+                  kindFor={item => sourceItemKindSummary(ui, item)} reasoning={sourceItemReasoning.state ? { ...sourceItemReasoning.state, analysis_policy: sourceReader?.analysis_policy || sourceItemReasoning.state.analysis_policy } : null} review={reviewRequest.value} scopeSummaries={sourceRequirementOutline?.scope_summaries || sourceReader?.scope_summaries} /> : (
                 <ul
                   ref={treeRef}
                   role="tree"
-                  aria-label={sourceRequirementMode ? "原文层级与条目" : "原文标题层级"}
+                  aria-label={sourceRequirementMode ? ui("原文层级与条目") : ui("原文标题层级")}
                   onKeyDown={
                     sourceRequirementMode
                       ? handleSourceItemLedgerKeyDown
@@ -4924,20 +4927,20 @@ export function NativeStructureReferenceDock({
                         ))}
                 </ul>
                 )}
-                {sourceRequirementMode && reviewFilter.active && !reviewFilter.matched.size && <p className="source-review-empty">没有匹配条目。清除筛选可恢复全部原文。</p>}
+                {sourceRequirementMode && reviewFilter.active && !reviewFilter.matched.size && <p className="source-review-empty">{ui("没有匹配条目。清除筛选可恢复全部原文。")}</p>}
               </nav>
 
               {hasSourcePreview ? (
                 <div
                   className="native-hierarchy-splitter is-tree-detail"
                   role="separator"
-                  aria-label="调整标题树和原文条目宽度"
+                  aria-label={ui("调整标题树和原文条目宽度")}
                   aria-orientation="vertical"
                   aria-valuemin={18}
                   aria-valuemax={55}
                   aria-valuenow={Math.round(columnShares.tree)}
                   tabIndex={0}
-                  title="拖动调整列宽；方向键微调；双击恢复默认"
+                  title={ui("拖动调整列宽；方向键微调；双击恢复默认")}
                   onPointerDown={(event) =>
                     beginColumnResize("TREE_DETAIL", event)
                   }
@@ -4956,9 +4959,9 @@ export function NativeStructureReferenceDock({
               {hasSourcePreview ? (
                 <div className="native-hierarchy-compact-bar">
                   <span>
-                    查看“{selectedSourceItem?.display_label || nodeTitle(selectedNode)}”
+                    {ui("查看“")}{selectedSourceItem?.display_label || nodeTitle(selectedNode)}”
                   </span>
-                  <div role="group" aria-label="当前节点查看方式">
+                  <div role="group" aria-label={ui("当前节点查看方式")}>
                     <button
                       type="button"
                       className={compactPanel === "content" ? "is-active" : ""}
@@ -4967,9 +4970,9 @@ export function NativeStructureReferenceDock({
                     >
                       {sourceRequirementMode
                         ? selectedSourceItem
-                          ? "条目内容"
-                          : "层级内容"
-                        : "节点内容"}
+                          ? ui("条目内容")
+                          : ui("层级内容")
+                        : ui("节点内容")}
                     </button>
                     <button
                       type="button"
@@ -4977,7 +4980,7 @@ export function NativeStructureReferenceDock({
                       aria-pressed={compactPanel === "source"}
                       onClick={() => setCompactPanel("source")}
                     >
-                      PDF 原文
+                      {ui("PDF 原文")}
                     </button>
                   </div>
                 </div>
@@ -4991,7 +4994,7 @@ export function NativeStructureReferenceDock({
                     "has-source-requirement-records",
                 )}
               >
-                <nav className="native-hierarchy-breadcrumb" aria-label="当前层级路径">
+                <nav className="native-hierarchy-breadcrumb" aria-label={ui("当前层级路径")}>
                   {breadcrumb.filter(node => !selectedSourceItemLedgerRow?.is_one_to_one_item || node.node_id !== selectedNodeId).map((node, index) => (
                     <span key={node.node_id}>
                       {index ? <Icon name="chevron" size={11} /> : null}
@@ -5006,12 +5009,12 @@ export function NativeStructureReferenceDock({
                     <span>
                       {sourceRequirementMode
                         ? selectedTables.length
-                          ? "原文层级 · 总表"
-                          : "原文层级"
-                        : nodeKindLabel(selectedNode)}
+                          ? ui("原文层级 · 总表")
+                          : ui("原文层级")
+                        : nodeKindLabel(ui, selectedNode)}
                     </span>
                     <h3>{nodeTitle(selectedNode)}</h3>
-                    <small>{pageLabel(selectedPages)}</small>
+                    <small>{pageLabel(ui, selectedPages)}</small>
                   </div>
                   <div className="native-hierarchy-detail-badges">
                     <span
@@ -5020,21 +5023,21 @@ export function NativeStructureReferenceDock({
                           "DERIVED_FROM_VISIBLE_TABLE_ROLE" && "is-derived",
                       )}
                     >
-                      {titleAuthorityLabel(selectedNode)}
+                      {titleAuthorityLabel(ui, selectedNode)}
                     </span>
                     {!sourceRequirementMode && autoAppliedProposalCount ? (
                       <span className="is-proposal">
-                        {autoAppliedProposalCount} 项自动处理
+                        {autoAppliedProposalCount}{ui(" 项自动处理")}
                       </span>
                     ) : null}
                     {!sourceRequirementMode && suggestedProposalCount ? (
                       <span className="is-attention">
-                        {suggestedProposalCount} 项处理建议
+                        {suggestedProposalCount}{ui(" 项处理建议")}
                       </span>
                     ) : null}
                     {!sourceRequirementMode && unproposedFindings.length ? (
                       <span className="is-attention">
-                        {unproposedFindings.length} 项待判断
+                        {unproposedFindings.length}{ui(" 项待判断")}
                       </span>
                     ) : null}
                   </div>
@@ -5042,7 +5045,7 @@ export function NativeStructureReferenceDock({
                 ) : null}
 
                 {sourceRequirementMode && reviewFilter.active && selectedSourceItemId && !reviewFilter.matched.has(selectedSourceItemId) &&
-                  <p className="source-review-outside-filter" role="status">当前详情不在筛选结果内；选择左侧结果即可切换，草稿会保留。</p>}
+                  <p className="source-review-outside-filter" role="status">{ui("当前详情不在筛选结果内；选择左侧结果即可切换，草稿会保留。")}</p>}
                 {sourceRequirementMode &&
                 sourceRequirementOutline &&
                 selectedSourceItemId ? (
@@ -5092,16 +5095,16 @@ export function NativeStructureReferenceDock({
                 ) ? (
                   <section
                     className="native-hierarchy-source-content"
-                    aria-label="节点直接原文内容"
+                    aria-label={ui("节点直接原文内容")}
                   >
                   <header>
                     <div>
-                      <span>当前原文条目</span>
-                      <strong>当前标题下的完整原文</strong>
-                      <small>从当前标题到下一个标题；不重复汇总下级节点</small>
+                      <span>{ui("当前原文条目")}</span>
+                      <strong>{ui("当前标题下的完整原文")}</strong>
+                      <small>{ui("从当前标题到下一个标题；不重复汇总下级节点")}</small>
                     </div>
                     <strong className="native-hierarchy-content-count">
-                      {isOfficeSource ? "原件段落与表格" : `${contentSequence.length} 项 · 正文与表格按原页顺序还原`}
+                      {isOfficeSource ? ui("原件段落与表格") : ui("{0} 项 · 正文与表格按原页顺序还原", [contentSequence.length])}
                     </strong>
                   </header>
                   {sourceRequirementMode && selectedSourceContent.length ? (() => {
@@ -5139,23 +5142,23 @@ export function NativeStructureReferenceDock({
                         <div>
                           <strong>
                             {currentRunMatchesText && sourceRequirementRunActive
-                              ? "Agent 正在处理当前直接正文"
+                              ? ui("Agent 正在处理当前直接正文")
                               : currentRunMatchesText &&
                                   sourceRequirementRunComplete
                                 ? sourceRequirementRunScopePublished
-                                  ? "当前正文已长入原文需求清单"
-                                  : "当前正文候选已验证"
+                                  ? ui("当前正文已长入原文需求清单")
+                                  : ui("当前正文候选已验证")
                                 : currentRunMatchesText &&
                                     sourceRequirementRunFailed
-                                  ? "当前正文可从候选检查点重试"
-                                  : "当前直接正文尚未生长原文条目"}
+                                  ? ui("当前正文可从候选检查点重试")
+                                  : ui("当前直接正文尚未生长原文条目")}
                           </strong>
                           <span>
                             {currentRunMatchesText
                               ? sourceRequirementRunStatus?.message
                               : sourceRequirementRunActive
-                                ? "Agent 正在处理另一范围；当前正文仍可核对。"
-                                : "Agent 将保持逐字原文，判断完整条目边界与需求/非需求内容。"}
+                                ? ui("Agent 正在处理另一范围；当前正文仍可核对。")
+                                : ui("Agent 将保持逐字原文，判断完整条目边界与需求/非需求内容。")}
                           </span>
                           {sourceRequirementRunError ? (
                             <small role="alert">{sourceRequirementRunError}</small>
@@ -5173,18 +5176,18 @@ export function NativeStructureReferenceDock({
                           }
                         >
                           {sourceRequirementRunStartingScopeId === textScopeId
-                            ? "正在提交…"
+                            ? ui("正在提交…")
                             : currentRunMatchesText && sourceRequirementRunActive
-                              ? "处理中"
+                              ? ui("处理中")
                               : currentRunMatchesText &&
                                   sourceRequirementRunComplete
                                 ? sourceRequirementRunScopePublished
-                                  ? "已进入清单"
-                                  : "等待合并"
+                                  ? ui("已进入清单")
+                                  : ui("等待合并")
                                 : currentRunMatchesText &&
                                     sourceRequirementRunFailed
-                                  ? "重试当前正文"
-                                  : "让 Agent 处理当前正文"}
+                                  ? ui("重试当前正文")
+                                  : ui("让 Agent 处理当前正文")}
                         </button>
                       </section>
                     );
@@ -5232,8 +5235,8 @@ export function NativeStructureReferenceDock({
                           )}
                           aria-label={
                             item.models.length > 1
-                              ? "跨页表格完整内容"
-                              : "原文表格内容"
+                              ? ui("跨页表格完整内容")
+                              : ui("原文表格内容")
                           }
                         >
                           {showScopeRun ? (
@@ -5255,23 +5258,23 @@ export function NativeStructureReferenceDock({
                               <div>
                                 <strong>
                                   {currentRunMatchesScope && sourceRequirementRunActive
-                                    ? "Agent 正在处理当前原表"
+                                    ? ui("Agent 正在处理当前原表")
                                     : currentRunMatchesScope &&
                                         sourceRequirementRunComplete
                                       ? sourceRequirementRunScopePublished
-                                        ? "当前原表已长入原文需求清单"
-                                        : "当前范围候选已验证"
+                                        ? ui("当前原表已长入原文需求清单")
+                                        : ui("当前范围候选已验证")
                                       : currentRunMatchesScope &&
                                           sourceRequirementRunFailed
-                                        ? "当前范围可从检查点重试"
-                                        : "当前原表尚未生长原文条目"}
+                                        ? ui("当前范围可从检查点重试")
+                                        : ui("当前原表尚未生长原文条目")}
                                 </strong>
                                 <span>
                                   {currentRunMatchesScope
                                     ? sourceRequirementRunStatus?.message
                                     : sourceRequirementRunActive
-                                      ? "Agent 正在处理另一范围；当前原表仍可核对，完成后可继续。"
-                                      : "Agent 将先识别完整业务记录边界，再按窗口判断需求与非需求。"}
+                                      ? ui("Agent 正在处理另一范围；当前原表仍可核对，完成后可继续。")
+                                      : ui("Agent 将先识别完整业务记录边界，再按窗口判断需求与非需求。")}
                                   {currentRunMatchesScope &&
                                   sourceRequirementRunProgressLabel
                                     ? ` · ${sourceRequirementRunProgressLabel}`
@@ -5295,19 +5298,19 @@ export function NativeStructureReferenceDock({
                                 }
                               >
                                 {sourceRequirementRunStartingScopeId === scopeId
-                                  ? "正在提交…"
+                                  ? ui("正在提交…")
                                   : currentRunMatchesScope &&
                                       sourceRequirementRunActive
-                                    ? "处理中"
+                                    ? ui("处理中")
                                     : currentRunMatchesScope &&
                                         sourceRequirementRunComplete
                                       ? sourceRequirementRunScopePublished
-                                        ? "已进入清单"
-                                        : "等待合并"
+                                        ? ui("已进入清单")
+                                        : ui("等待合并")
                                       : currentRunMatchesScope &&
                                           sourceRequirementRunFailed
-                                        ? "重试失败窗口"
-                                        : "让 Agent 处理当前表格"}
+                                        ? ui("重试失败窗口")
+                                        : ui("让 Agent 处理当前表格")}
                               </button>
                             </section>
                           ) : null}
@@ -5319,15 +5322,15 @@ export function NativeStructureReferenceDock({
                               <Icon name="check" size={14} />
                               <div>
                                 <strong>
-                                  PDF 原生表格已恢复为 {item.table.summary.row_count} 行 ×{" "}
+                                  {ui("PDF 原生表格已恢复为 ")}{item.table.summary.row_count}{ui(" 行 ×")}{" "}
                                   {Math.max(
                                     ...item.table.fragments.map(
                                       (fragment) => fragment.column_count,
                                     ),
-                                  )} 列
+                                  )}{ui(" 列")}
                                 </strong>
                                 <span>
-                                  旧合并块已弃用；当前页面与 Agent 共用这份经来源校验的单元格证据。
+                                  {ui("旧合并块已弃用；当前页面与 Agent 共用这份经来源校验的单元格证据。")}
                                 </span>
                               </div>
                             </div>
@@ -5364,7 +5367,7 @@ export function NativeStructureReferenceDock({
                           role="status"
                         >
                           <Icon name="matrix" size={15} />
-                          <span>正在还原“{tableDisplayTitle(table)}”的原始表格…</span>
+                          <span>{ui("正在还原“")}{tableDisplayTitle(table)}{ui("”的原始表格…")}</span>
                         </div>
                       ) : tablePreviewErrors[table.scope_id] ? (
                         <div
@@ -5372,12 +5375,12 @@ export function NativeStructureReferenceDock({
                           className="native-hierarchy-table-state is-error"
                           role="alert"
                         >
-                          <span>“{tableDisplayTitle(table)}”暂时无法显示：{tablePreviewErrors[table.scope_id]}</span>
+                          <span>“{tableDisplayTitle(table)}{ui("”暂时无法显示：")}{tablePreviewErrors[table.scope_id]}</span>
                           <button
                             type="button"
                             onClick={() => void loadTablePreview(table.scope_id)}
                           >
-                            重试
+                            {ui("重试")}
                           </button>
                         </div>
                       ) : tableGridErrors[table.scope_id] ? (
@@ -5387,13 +5390,13 @@ export function NativeStructureReferenceDock({
                           role="alert"
                         >
                           <span>
-                            “{tableDisplayTitle(table)}”暂不显示：{tableGridErrors[table.scope_id]}
+                            “{tableDisplayTitle(table)}{ui("”暂不显示：")}{tableGridErrors[table.scope_id]}
                           </span>
                           <button
                             type="button"
                             onClick={() => void loadTablePreview(table.scope_id)}
                           >
-                            重新读取
+                            {ui("重新读取")}
                           </button>
                         </div>
                       ) : null,
@@ -5408,11 +5411,11 @@ export function NativeStructureReferenceDock({
                       Boolean(tableGridErrors[table.scope_id]),
                     ) ? (
                       <div className="native-hierarchy-content-empty">
-                        <strong>当前标题没有直接正文</strong>
+                        <strong>{ui("当前标题没有直接正文")}</strong>
                         <span>
                           {(childrenByParent.get(selectedNode.node_id) || []).length
-                            ? "正文属于下级标题；请选择子标题查看，不把后代内容重复堆到父级。"
-                            : "只识别到标题或定位证据，尚无可安全还原的直接内容。"}
+                            ? ui("正文属于下级标题；请选择子标题查看，不把后代内容重复堆到父级。")
+                            : ui("只识别到标题或定位证据，尚无可安全还原的直接内容。")}
                         </span>
                       </div>
                     ) : null}
@@ -5427,21 +5430,21 @@ export function NativeStructureReferenceDock({
                   <>
                     <section
                       className="native-hierarchy-agent-brief"
-                      aria-label="Agent 结构说明"
+                      aria-label={ui("Agent 结构说明")}
                     >
                   <span aria-hidden="true">
                     <Icon name="split" size={14} />
                   </span>
                   <div>
-                    <strong>Agent 结构说明</strong>
+                    <strong>{ui("Agent 结构说明")}</strong>
                     <p>
                       {selectedNode.title_authority === "AGENT_SURVEY_LABEL"
-                        ? `“${nodeTitle(selectedNode)}”是 Agent 在全文概览中建立的可修订范围，覆盖 ${pageLabel(selectedPages)}。该名称不是原文标题；具体内容将随局部结构恢复逐步呈现。`
+                        ? ui("“{0}”是 Agent 在全文概览中建立的可修订范围，覆盖 {1}。该名称不是原文标题；具体内容将随局部结构恢复逐步呈现。", [nodeTitle(selectedNode), pageLabel(ui, selectedPages)])
                         : selectedNode.kind === "DOCUMENT_ROOT"
-                        ? `本轮恢复了 ${tree.nodes.length} 个结构节点；${tableNodeCount} 个节点包含表格，${derivedTitleCount} 个补充单元因原文无明确标题而标记为“Agent 命名”，${activeUnresolved.length} 项关系保持待判断。`
+                        ? ui("本轮恢复了 {0} 个结构节点；{1} 个节点包含表格，{2} 个补充单元因原文无明确标题而标记为“Agent 命名”，{3} 项关系保持待判断。", [tree.nodes.length, tableNodeCount, derivedTitleCount, activeUnresolved.length])
                         : parentNode
-                          ? `我将“${nodeTitle(selectedNode)}”放在“${nodeTitle(parentNode)}”下。${titleAuthorityLabel(selectedNode)}，覆盖 ${pageLabel(selectedPages)}；当前绑定 ${selectedSourceContent.length} 个原文内容块${selectedTables.length ? `和 ${selectedTables.length} 张表格` : ""}${autoAppliedProposalCount ? `，已自动处理 ${autoAppliedProposalCount} 个高置信证据归属` : ""}${suggestedProposalCount ? `，提供 ${suggestedProposalCount} 项不阻断建议` : ""}${unproposedFindings.length ? `，另保留 ${unproposedFindings.length} 项待判断` : ""}。`
-                          : `“${nodeTitle(selectedNode)}”是一个独立文档单元，覆盖 ${pageLabel(selectedPages)}。${titleAuthorityLabel(selectedNode)}。`}
+                          ? ui("我将“{0}”放在“{1}”下。{2}，覆盖 {3}；当前绑定 {4} 个原文内容块{5}{6}{7}{8}。", [nodeTitle(selectedNode), nodeTitle(parentNode), titleAuthorityLabel(ui, selectedNode), pageLabel(ui, selectedPages), selectedSourceContent.length, selectedTables.length ? ui("和 {0} 张表格", [selectedTables.length]) : "", autoAppliedProposalCount ? ui("，已自动处理 {0} 个高置信证据归属", [autoAppliedProposalCount]) : "", suggestedProposalCount ? ui("，提供 {0} 项不阻断建议", [suggestedProposalCount]) : "", unproposedFindings.length ? ui("，另保留 {0} 项待判断", [unproposedFindings.length]) : ""])
+                          : ui("“{0}”是一个独立文档单元，覆盖 {1}。{2}。", [nodeTitle(selectedNode), pageLabel(ui, selectedPages), titleAuthorityLabel(ui, selectedNode)])}
                     </p>
                   </div>
                 </section>
@@ -5449,13 +5452,13 @@ export function NativeStructureReferenceDock({
                 {selectedProposalGroups.length ? (
                   <section
                     className="native-hierarchy-proposals"
-                    aria-label="Agent 处理建议"
+                    aria-label={ui("Agent 处理建议")}
                   >
                     <header>
                       <Icon name="check" size={15} />
                       <div>
-                        <strong>Agent 发现与处理建议</strong>
-                        <span>安全项自动处理；其余建议不阻止其他节点继续</span>
+                        <strong>{ui("Agent 发现与处理建议")}</strong>
+                        <span>{ui("安全项自动处理；其余建议不阻止其他节点继续")}</span>
                       </div>
                     </header>
                     <div>
@@ -5482,8 +5485,8 @@ export function NativeStructureReferenceDock({
                               <div>
                                 <strong>
                                   {imageGroup
-                                    ? `${proposals.length} 张图片的父级归属`
-                                    : first.proposal_title || "结构处理建议"}
+                                    ? ui("{0} 张图片的父级归属", [proposals.length])
+                                    : first.proposal_title || ui("结构处理建议")}
                                 </strong>
                                 <span
                                   className={cx(
@@ -5494,32 +5497,32 @@ export function NativeStructureReferenceDock({
                                 >
                                   {undone
                                     ? statuses.has("KEPT_UNRESOLVED")
-                                      ? "保持未决"
-                                      : "已撤销"
+                                      ? ui("保持未决")
+                                      : ui("已撤销")
                                     : confirmed
-                                      ? "已确认"
+                                      ? ui("已确认")
                                       : autoApplied
-                                        ? "已自动应用 · 待抽查"
+                                        ? ui("已自动应用 · 待抽查")
                                         : unresolved
-                                          ? "等待局部恢复 · 可继续"
+                                          ? ui("等待局部恢复 · 可继续")
                                           : proposed
-                                            ? "建议待确认 · 可继续"
-                                            : "可继续"}
+                                            ? ui("建议待确认 · 可继续")
+                                            : ui("可继续")}
                                 </span>
                               </div>
                               <p>
                                 {imageGroup
-                                  ? `这些图片均完整落在“${nodeTitle(selectedNode)}”的已验证表格区域内，且没有竞争表格区域。`
+                                  ? ui("这些图片均完整落在“{0}”的已验证表格区域内，且没有竞争表格区域。", [nodeTitle(selectedNode)])
                                   : first.observation}
                               </p>
                               {first.recommendation ? (
                                 <p>
-                                  <strong>建议：</strong>
+                                  <strong>{ui("建议：")}</strong>
                                   {first.recommendation}
                                 </p>
                               ) : null}
                               <small>
-                                影响：{first.impact}
+                                {ui("影响：")}{first.impact}
                               </small>
                             </div>
                             <div className="native-hierarchy-proposal-actions">
@@ -5528,7 +5531,7 @@ export function NativeStructureReferenceDock({
                                 className="button ghost compact"
                                 onClick={() => locateProposal(proposals)}
                               >
-                                框选原文位置
+                                {ui("框选原文位置")}
                               </button>
                               {undone ? (
                                 <button
@@ -5539,7 +5542,7 @@ export function NativeStructureReferenceDock({
                                     void decideProposalGroup(proposals, "CONFIRM")
                                   }
                                 >
-                                  恢复建议
+                                  {ui("恢复建议")}
                                 </button>
                               ) : (
                                 <>
@@ -5553,10 +5556,10 @@ export function NativeStructureReferenceDock({
                                       }
                                     >
                                       {imageGroup
-                                        ? "确认归属"
+                                        ? ui("确认归属")
                                         : unresolved
-                                          ? "确认处理方向"
-                                          : "采用建议"}
+                                          ? ui("确认处理方向")
+                                          : ui("采用建议")}
                                     </button>
                                   ) : null}
                                   {autoApplied || confirmed ? (
@@ -5568,7 +5571,7 @@ export function NativeStructureReferenceDock({
                                         void decideProposalGroup(proposals, "UNDO")
                                       }
                                     >
-                                      {autoApplied ? "撤销" : "撤销确认"}
+                                      {autoApplied ? ui("撤销") : ui("撤销确认")}
                                     </button>
                                   ) : (
                                     <button
@@ -5582,7 +5585,7 @@ export function NativeStructureReferenceDock({
                                         )
                                       }
                                     >
-                                      保持未决
+                                      {ui("保持未决")}
                                     </button>
                                   )}
                                 </>
@@ -5601,10 +5604,10 @@ export function NativeStructureReferenceDock({
                 ) : null}
 
                 {unproposedFindings.length ? (
-                  <section className="native-hierarchy-findings" aria-label="Agent 待判断">
+                  <section className="native-hierarchy-findings" aria-label={ui("Agent 待判断")}>
                     <header>
                       <Icon name="evidence" size={15} />
-                      <strong>Agent 保留的待判断</strong>
+                      <strong>{ui("Agent 保留的待判断")}</strong>
                     </header>
                     <ul>
                       {unproposedFindings.map((finding) => (
@@ -5616,8 +5619,8 @@ export function NativeStructureReferenceDock({
                   </section>
                 ) : null}
 
-                <section className="native-hierarchy-pages" aria-label="来源页面">
-                  <span>来源页面</span>
+                <section className="native-hierarchy-pages" aria-label={ui("来源页面")}>
+                  <span>{ui("来源页面")}</span>
                   <div>
                     {selectedPages.map((page) => (
                       <button
@@ -5633,20 +5636,20 @@ export function NativeStructureReferenceDock({
                   </div>
                 </section>
 
-                {host.readOnly ? <div className="native-hierarchy-feedback-actions"><button type="button" className="button secondary compact" disabled={!documentAgent?.collaborationAvailable} onClick={() => documentAgent?.show("", "selected")}>在会话中讨论此节点</button></div> : sourceReader && documentAgent?.producer === "EXTERNAL_PLUGIN" && !message && !externalDraft.otherDrafts.length
-                  ? <div className="native-hierarchy-feedback-actions"><small>修改意见将绑定当前节点，在协作区统一记录。</small><button type="button" className="button secondary compact" onClick={() => documentAgent.show("", "selected")}>在协作中调整此节点</button></div>
+                {host.readOnly ? <div className="native-hierarchy-feedback-actions"><button type="button" className="button secondary compact" disabled={!documentAgent?.collaborationAvailable} onClick={() => documentAgent?.show("", "selected")}>{ui("在会话中讨论此节点")}</button></div> : sourceReader && documentAgent?.producer === "EXTERNAL_PLUGIN" && !message && !externalDraft.otherDrafts.length
+                  ? <div className="native-hierarchy-feedback-actions"><small>{ui("修改意见将绑定当前节点，在协作区统一记录。")}</small><button type="button" className="button secondary compact" onClick={() => documentAgent.show("", "selected")}>{ui("在协作中调整此节点")}</button></div>
                   : <><label className="native-hierarchy-feedback">
                   <span>
-                    告诉 Agent 这个节点应如何调整
-                    <strong>保存后等待 Agent 读取</strong>
+                    {ui("告诉 Agent 这个节点应如何调整")}
+                    <strong>{ui("保存后等待 Agent 读取")}</strong>
                   </span>
                   <textarea
-                    aria-label="给 Agent 的节点指引"
+                    aria-label={ui("给 Agent 的节点指引")}
                     rows={3}
                     maxLength={4000}
                     disabled={!reference}
                     value={message}
-                    placeholder="例如：P23、P24 和 P25–29 应保持三个独立的补充文档。"
+                    placeholder={ui("例如：P23、P24 和 P25–29 应保持三个独立的补充文档。")}
                     onChange={(event) => sourceReader ? externalDraft.update(event.target.value) :
                       setDraftsByNode((current) => ({
                         ...current,
@@ -5656,17 +5659,17 @@ export function NativeStructureReferenceDock({
                   />
                 </label>
                 <div className="native-hierarchy-feedback-actions">
-                  <small>指引将绑定到“{nodeTitle(selectedNode)}”，不会修改其他节点。</small>
+                  <small>{ui("指引将绑定到“")}{nodeTitle(selectedNode)}{ui("”，不会修改其他节点。")}</small>
                   <button
                     type="button"
                     className="button primary compact"
                     disabled={!reference || !message.trim() || submitting || Boolean(sourceReader?.feedbackCapability && !sourceReader.feedbackCapability.enabled)}
                     onClick={() => void submitFeedback()}
                   >
-                    {submitting ? "正在保存…" : "保存指引"}
+                    {submitting ? ui("正在保存…") : ui("保存指引")}
                   </button>
                 </div>
-                {sourceReader?.feedbackCapability && !sourceReader.feedbackCapability.enabled && <p className="agent-policy-note">{sourceReader.feedbackCapability.reason || "当前版本暂不可提交指引。"}</p>}
+                {sourceReader?.feedbackCapability && !sourceReader.feedbackCapability.enabled && <p className="agent-policy-note">{sourceReader.feedbackCapability.reason || ui("当前版本暂不可提交指引。")}</p>}
                 </>}
                 {feedbackNotice ? (
                   <p className="native-hierarchy-feedback-notice" role="status">
@@ -5674,19 +5677,19 @@ export function NativeStructureReferenceDock({
                   </p>
                 ) : null}
                 {sourceReader && externalDraft.otherDrafts.length > 0 && <details>
-                  <summary>其他版本的未提交指引（{externalDraft.otherDrafts.length}）</summary>
+                  <summary>{ui("其他版本的未提交指引（")}{externalDraft.otherDrafts.length}）</summary>
                   {externalDraft.otherDrafts.map(other => <article key={other.key}><strong>v{other.revision}</strong><p>{other.text}</p>
-                    <button type="button" onClick={() => externalDraft.update([message, other.text].filter(Boolean).join("\n\n"))}>追加到当前草稿</button>
+                    <button type="button" onClick={() => externalDraft.update([message, other.text].filter(Boolean).join("\n\n"))}>{ui("追加到当前草稿")}</button>
                   </article>)}
                 </details>}
                 {selectedFeedbacks.length ? (
                   <section className="native-hierarchy-feedback-history">
-                    <strong>此节点最近的指引</strong>
+                    <strong>{ui("此节点最近的指引")}</strong>
                     <ul>
                       {selectedFeedbacks.map((feedback) => (
                         <li key={feedback.feedback_id}>
                           <span>{feedback.message}</span>
-                          <small>{feedbackStatusLabel(feedback)}</small>
+                          <small>{feedbackStatusLabel(ui, feedback)}</small>
                         </li>
                       ))}
                     </ul>
@@ -5700,7 +5703,7 @@ export function NativeStructureReferenceDock({
                 <div
                   className="native-hierarchy-splitter is-detail-source"
                   role="separator"
-                  aria-label="调整原文条目和 PDF 宽度"
+                  aria-label={ui("调整原文条目和 PDF 宽度")}
                   aria-orientation="vertical"
                   aria-valuemin={45}
                   aria-valuemax={82}
@@ -5708,7 +5711,7 @@ export function NativeStructureReferenceDock({
                     columnShares.tree + columnShares.detail,
                   )}
                   tabIndex={0}
-                  title="拖动调整列宽；方向键微调；双击恢复默认"
+                  title={ui("拖动调整列宽；方向键微调；双击恢复默认")}
                   onPointerDown={(event) =>
                     beginColumnResize("DETAIL_SOURCE", event)
                   }
@@ -5725,7 +5728,7 @@ export function NativeStructureReferenceDock({
               ) : null}
 
               {hasSourcePreview && isOfficeSource ? (
-                <section className="native-hierarchy-source" aria-label="Office 原文对照">
+                <section className="native-hierarchy-source" aria-label={ui("Office 原文对照")}>
                   <NativeOfficeSourceView projectId={projectId} documentId={documentId} sourceSha256={sourceSha256}
                     sourceFileUrl={sourceFileUrl} focusIds={nativeFocusIds.length ? nativeFocusIds
                       : (selectedNode.source_anchors || []).map(anchor => anchor.source_handle || anchor.anchor_id)} />
@@ -5733,17 +5736,17 @@ export function NativeStructureReferenceDock({
               ) : hasSourcePreview ? (
                 <section
                   className="native-hierarchy-source"
-                  aria-label="原文 PDF 对照"
+                  aria-label={ui("原文 PDF 对照")}
                 >
                   <header>
                     <div>
-                      <strong>原文 PDF</strong>
+                      <strong>{ui("原文 PDF")}</strong>
                       <span>
                         {selectedOverlays.length
                           ? approximateOverlayCount
-                            ? `${selectedOverlays.length} 个框 · ${approximateOverlayCount} 个粗定位`
-                            : `${selectedOverlays.length} 个精确框`
-                          : "当前页"}
+                            ? ui("{0} 个框 · {1} 个粗定位", [selectedOverlays.length, approximateOverlayCount])
+                            : ui("{0} 个精确框", [selectedOverlays.length])
+                          : ui("当前页")}
                       </span>
                     </div>
                     <a
@@ -5751,8 +5754,8 @@ export function NativeStructureReferenceDock({
                       href={host.pdfViewerUrl(sourceFileUrl, activePage, false)}
                       target="_blank"
                       rel="noreferrer"
-                      aria-label="在新窗口打开原文 PDF"
-                      title="在新窗口打开原文 PDF"
+                      aria-label={ui("在新窗口打开原文 PDF")}
+                      title={ui("在新窗口打开原文 PDF")}
                     >
                       <Icon name="external" size={14} />
                     </a>
@@ -5760,7 +5763,7 @@ export function NativeStructureReferenceDock({
                   <iframe
                     key={sourceFileUrl}
                     ref={pdfFrameRef}
-                    title={`原文 PDF · 第 ${activePage} 页`}
+                    title={ui("原文 PDF · 第 {0} 页", [activePage])}
                     src={viewerUrl}
                     onLoad={syncPdf}
                     loading="eager"
@@ -5771,13 +5774,13 @@ export function NativeStructureReferenceDock({
 
             {!documentAgent && !sourceReader && <footer className="native-hierarchy-disclosure">
               <span>
-                默认只显示原文层级和用户可理解的内容；解析器编号与文件校验信息保留在后台证据中。
+                {ui("默认只显示原文层级和用户可理解的内容；解析器编号与文件校验信息保留在后台证据中。")}
               </span>
               <span>
                 {sourceRequirementMode
-                  ? "当前反馈能力：保存并应用指引 · Agent 局部修订 · 可撤销 · 来源完整性检查"
+                  ? ui("当前反馈能力：保存并应用指引 · Agent 局部修订 · 可撤销 · 来源完整性检查")
                   : continuation?.status === "CONSUMED"
-                  ? "当前反馈能力：保存交接 · Agent 局部修订 · Host 复验 · 刷新恢复"
+                  ? ui("当前反馈能力：保存交接 · Agent 局部修订 · Host 复验 · 刷新恢复")
                   : [
                         "QUEUED_FOR_CODEX_APP",
                         "ACKNOWLEDGED",
@@ -5785,14 +5788,14 @@ export function NativeStructureReferenceDock({
                         "VERIFYING",
                         "REVISION_REQUIRED",
                       ].includes(continuation?.status || "")
-                    ? "当前反馈能力：真实运行状态同步 · 局部修订 · Host 后置验证"
-                    : "当前反馈能力：保存节点指引 · 整文交接 · 无反馈时继续"}
+                    ? ui("当前反馈能力：真实运行状态同步 · 局部修订 · Host 后置验证")
+                    : ui("当前反馈能力：保存节点指引 · 整文交接 · 无反馈时继续")}
               </span>
             </footer>}
           </>
         ) : loading ? (
           <div className="native-hierarchy-loading" role="status">
-            正在读取标题层级与来源证据…
+            {ui("正在读取标题层级与来源证据…")}
           </div>
         ) : null}
       </div>

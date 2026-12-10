@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import {
   useEffect,
   useMemo,
@@ -170,6 +171,7 @@ export function BoundaryCalibrationWorkbench({
   onDraftChange,
   onSegmentSelect,
 }: BoundaryCalibrationWorkbenchProps) {
+  const ui = useUiCopy();
   const normalizedPlan = useMemo(
     () =>
       isNormalizedPlan(plan) ? plan : normalizeBoundaryCalibrationPlan(plan),
@@ -390,13 +392,13 @@ export function BoundaryCalibrationWorkbench({
     return (
       <section
         className="structure-workbench boundary-calibration-workbench"
-        aria-label="版面边界校准"
+        aria-label={ui("版面边界校准")}
       >
         <div className="inline-notice is-warning">
           <span className="notice-pip" />
           <div>
-            <strong>当前页面还不能校准</strong>
-            <p>缺少与当前结构版本绑定的页面几何计划。</p>
+            <strong>{ui("当前页面还不能校准")}</strong>
+            <p>{ui("缺少与当前结构版本绑定的页面几何计划。")}</p>
           </div>
         </div>
       </section>
@@ -413,7 +415,7 @@ export function BoundaryCalibrationWorkbench({
   return (
     <section
       className="structure-workbench boundary-calibration-workbench"
-      aria-label="版面边界校准"
+      aria-label={ui("版面边界校准")}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -423,18 +425,18 @@ export function BoundaryCalibrationWorkbench({
       <header className="structure-command-bar boundary-calibration-command-bar">
         <div>
           <p className="section-label">SOURCE-BOUND CALIBRATION</p>
-          <h2>版面边界校准</h2>
-          <span>拖动只会吸附到已验证的原文行，不会改写 PDF。</span>
+          <h2>{ui("版面边界校准")}</h2>
+          <span>{ui("拖动只会吸附到已验证的原文行，不会改写 PDF。")}</span>
         </div>
         <div className="boundary-calibration-status">
           <span className="status-badge is-info">
-            第 {normalizedPlan.page.number} 页
+            {ui("第 ")}{normalizedPlan.page.number}{ui(" 页")}
           </span>
           <span className="status-badge is-success">
-            {editableCount} 个可调边界
+            {editableCount}{ui(" 个可调边界")}
           </span>
           <span className="status-badge">
-            结构版本 {normalizedPlan.binding.revisionNumber}
+            {ui("结构版本 ")}{normalizedPlan.binding.revisionNumber}
           </span>
         </div>
       </header>
@@ -442,11 +444,11 @@ export function BoundaryCalibrationWorkbench({
       <div className="boundary-calibration-layout">
         <nav
           className="boundary-calibration-index"
-          aria-label="当前页结构边界"
+          aria-label={ui("当前页结构边界")}
         >
           <header>
-            <strong>边界轨道</strong>
-            <small>{normalizedPlan.boundaries.length} 条</small>
+            <strong>{ui("边界轨道")}</strong>
+            <small>{normalizedPlan.boundaries.length}{ui(" 条")}</small>
           </header>
           <div className="boundary-calibration-index-list">
             {normalizedPlan.boundaries.map((boundary, index) => {
@@ -469,7 +471,7 @@ export function BoundaryCalibrationWorkbench({
                   </span>
                   <span className="clause-state-column">
                     <span className="clause-state-badge">
-                      {boundary.editable ? "可校准" : "已锁定"}
+                      {boundary.editable ? ui("可校准") : ui("已锁定")}
                     </span>
                   </span>
                 </button>
@@ -481,21 +483,21 @@ export function BoundaryCalibrationWorkbench({
         <main className="boundary-calibration-canvas-pane">
           <div className="boundary-calibration-canvas-toolbar">
             <div>
-              <strong>提取版面画布</strong>
+              <strong>{ui("提取版面画布")}</strong>
               <small>
                 {pageSnapshot?.blocks.filter((block) => block.locatable).length ||
                   0}{" "}
-                个已定位内容块
+                {ui("个已定位内容块")}
               </small>
             </div>
-            <span className="status-badge is-info">原页坐标</span>
+            <span className="status-badge is-info">{ui("原页坐标")}</span>
           </div>
 
           <div className="boundary-calibration-page-scroll">
             <div
               ref={pageRef}
               className="boundary-calibration-page"
-              aria-label={`第 ${normalizedPlan.page.number} 页提取版面`}
+              aria-label={ui("第 {0} 页提取版面", [normalizedPlan.page.number])}
               style={{
                 aspectRatio: `${normalizedPlan.page.width} / ${normalizedPlan.page.height}`,
                 position: "relative",
@@ -537,7 +539,7 @@ export function BoundaryCalibrationWorkbench({
                   data-editable={segment.editable}
                   data-node-id={segment.nodeId}
                   aria-label={`${kindLabel(segment.kind)}：${segmentTrail(segment)}`}
-                  title="选择该条目并建立可验证的内部拆分边界"
+                  title={ui("选择该条目并建立可验证的内部拆分边界")}
                   style={{
                     ...overlayStyleFor({
                       bbox: segment.bbox,
@@ -573,7 +575,7 @@ export function BoundaryCalibrationWorkbench({
                     key={boundary.boundaryId}
                     className={`boundary-calibration-rail${active ? " is-active" : ""}${boundary.editable ? "" : " is-locked"}`}
                     type="button"
-                    aria-label={`${boundaryLabel(normalizedPlan, boundary)}，字符偏移 ${offset}${boundary.editable ? "，可用上下方向键逐行调整" : "，已锁定"}`}
+                    aria-label={ui("{0}，字符偏移 {1}{2}", [boundaryLabel(normalizedPlan, boundary), offset, boundary.editable ? "，可用上下方向键逐行调整" : "，已锁定"])}
                     aria-pressed={active}
                     aria-disabled={!boundary.editable || controlsBusy}
                     style={{
@@ -627,18 +629,18 @@ export function BoundaryCalibrationWorkbench({
         <aside className="boundary-calibration-inspector">
           <header>
             <p className="section-label">BOUNDARY INSPECTOR</p>
-            <h3>{selectedBoundary ? "校准选中边界" : "选择一个边界"}</h3>
+            <h3>{selectedBoundary ? ui("校准选中边界") : ui("选择一个边界")}</h3>
           </header>
 
           {selectedBoundary ? (
             <>
               <dl>
                 <div>
-                  <dt>归属</dt>
+                  <dt>{ui("归属")}</dt>
                   <dd>{segmentTrail(selectedSegment)}</dd>
                 </div>
                 <div>
-                  <dt>类型</dt>
+                  <dt>{ui("类型")}</dt>
                   <dd>
                     {selectedSegment
                       ? kindLabel(selectedSegment.kind)
@@ -646,14 +648,14 @@ export function BoundaryCalibrationWorkbench({
                   </dd>
                 </div>
                 <div>
-                  <dt>字符偏移</dt>
+                  <dt>{ui("字符偏移")}</dt>
                   <dd>
                     {selectedBoundary.currentOffset} → {selectedOffset}
                   </dd>
                 </div>
                 <div>
-                  <dt>安全锚点</dt>
-                  <dd>{selectedBoundary.anchors.length} 个原文行位置</dd>
+                  <dt>{ui("安全锚点")}</dt>
+                  <dd>{selectedBoundary.anchors.length}{ui(" 个原文行位置")}</dd>
                 </div>
               </dl>
 
@@ -661,10 +663,9 @@ export function BoundaryCalibrationWorkbench({
                 <div className="inline-notice is-info">
                   <span className="notice-pip" />
                   <div>
-                    <strong>按原文行吸附</strong>
+                    <strong>{ui("按原文行吸附")}</strong>
                     <p>
-                      拖动横线，或用 ↑ / ↓ 逐行移动。Enter
-                      预览，Escape 取消。
+                      {ui("拖动横线，或用 ↑ / ↓ 逐行移动。Enter 预览，Escape 取消。")}
                     </p>
                   </div>
                 </div>
@@ -672,10 +673,10 @@ export function BoundaryCalibrationWorkbench({
                 <div className="inline-notice is-warning">
                   <span className="notice-pip" />
                   <div>
-                    <strong>当前边界已锁定</strong>
+                    <strong>{ui("当前边界已锁定")}</strong>
                     <p>
                       {lockedReasonLabel(selectedBoundary.lockedReason) ||
-                        "该内容不能安全映射到唯一原文边界。"}
+                        ui("该内容不能安全映射到唯一原文边界。")}
                     </p>
                   </div>
                 </div>
@@ -692,7 +693,7 @@ export function BoundaryCalibrationWorkbench({
                 <div className="inline-notice is-success" role="status">
                   <span className="notice-pip" />
                   <div>
-                    <strong>预览已通过</strong>
+                    <strong>{ui("预览已通过")}</strong>
                     <p>{previewImpactSummary(previewResult)}</p>
                   </div>
                 </div>
@@ -706,7 +707,7 @@ export function BoundaryCalibrationWorkbench({
                   onClick={() => void runPreview()}
                 >
                   <Icon name="eye" />
-                  {localAction === "preview" ? "正在预览" : "预览修订"}
+                  {localAction === "preview" ? ui("正在预览") : ui("预览修订")}
                 </button>
                 <button
                   className="button primary"
@@ -715,7 +716,7 @@ export function BoundaryCalibrationWorkbench({
                   onClick={() => void runApply()}
                 >
                   <Icon name="check" />
-                  {localAction === "apply" ? "正在应用" : "应用修订"}
+                  {localAction === "apply" ? ui("正在应用") : ui("应用修订")}
                 </button>
                 <button
                   className="button ghost"
@@ -723,7 +724,7 @@ export function BoundaryCalibrationWorkbench({
                   disabled={controlsBusy}
                   onClick={cancel}
                 >
-                  取消
+                  {ui("取消")}
                 </button>
               </div>
             </>
@@ -731,10 +732,9 @@ export function BoundaryCalibrationWorkbench({
             <div className="inline-notice is-info">
               <span className="notice-pip" />
               <div>
-                <strong>选择边界，或点击画布中的条目</strong>
+                <strong>{ui("选择边界，或点击画布中的条目")}</strong>
                 <p>
-                  点击条目可建立内部拆分候选；边界会显示它所属的
-                  Section、Clause 和 Item。
+                  {ui("点击条目可建立内部拆分候选；边界会显示它所属的 Section、Clause 和 Item。")}
                 </p>
               </div>
             </div>

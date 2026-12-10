@@ -1,3 +1,4 @@
+import { useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from "react";
 import { SourceItemAgentLoop, type AgentLoopTask } from "../extraction/SourceItemAgentLoop";
 import { SourceDocumentStageResults, type SourceStage } from "../extraction/SourceDocumentStageResults";
@@ -22,6 +23,7 @@ export function DocumentWorkSurface({ children }: PropsWithChildren) {
   return <DocumentSurface key={`${route.projectId}:${route.documentId}:${selectedDocument!.source_sha256}`}>{children}</DocumentSurface>;
 }
 function DocumentSurface({ children }: PropsWithChildren) {
+  const ui = useUiCopy();
   const { route, updateRoute, selectedDocument, refreshDocument } = useWorkspace();
   const sourceSha256 = String(selectedDocument?.source_sha256 || "");
   const isExternal = Boolean(route.pluginSessionId);
@@ -47,7 +49,7 @@ function DocumentSurface({ children }: PropsWithChildren) {
   const bindingRef = useRef(binding); bindingRef.current = binding;
   const trigger = useRef<HTMLButtonElement>(null);
   const currentTask = isExternal ? null : task || summary?.task || null;
-  const workflowLabel = documentWorkflowLabel(currentTask);
+  const workflowLabel = documentWorkflowLabel(currentTask, ui);
   const focusedStage = focusedSourceStage(currentTask?.stages || [], currentTask?.workflow?.phase, currentTask?.map_confirmation_required);
   const baseline = (!binding?.revisionId ? binding?.baselineSha256 : "") || summary?.delivery?.baseline_sha256 || "";
   const bind = useCallback((next: DocumentAgentBinding) => {
@@ -124,12 +126,12 @@ function DocumentSurface({ children }: PropsWithChildren) {
       ...(route.task === "extraction" ? { mode: "organize", checkpoint: selected.checkpoint } : {}) });
   };
   return <DocumentAgentContext.Provider value={context}>
-    <section className={`document-work-surface${opened ? " is-agent-open" : ""}`} aria-label="文档任务与成果" data-producer={isExternal ? "EXTERNAL_PLUGIN" : "NATIVE"} data-viewed-revision={isExternal ? plugin.pinned || "" : baseline}>
+    <section className={`document-work-surface${opened ? " is-agent-open" : ""}`} aria-label={ui("文档任务与成果")} data-producer={isExternal ? "EXTERNAL_PLUGIN" : "NATIVE"} data-viewed-revision={isExternal ? plugin.pinned || "" : baseline}>
       <header className="document-work-status">
         <div className="document-work-current">
-          {isExternal && plugin.state ? <span role="status">{!plugin.state.revision_id ? "尚无阶段成果" : !plugin.current && plugin.pinned ? "正在核对历史版本" : plugin.state.map_confirmation_required ? "待核对结构" : "成果已保存"}</span> : null}
+          {isExternal && plugin.state ? <span role="status">{!plugin.state.revision_id ? ui("尚无阶段成果") : !plugin.current && plugin.pinned ? ui("正在核对历史版本") : plugin.state.map_confirmation_required ? ui("待核对结构") : ui("成果已保存")}</span> : null}
           {!isExternal && <span className="document-work-phase" role="status">
-            {summary?.taskError || workflowLabel || (currentTask ? agentTaskLabel(currentTask) : summary?.delivery ? documentDeliveryLabel(summary) : summary ? "尚未发起任务" : "正在同步任务…")}
+            {summary?.taskError || workflowLabel || (currentTask ? agentTaskLabel(currentTask, ui) : summary?.delivery ? documentDeliveryLabel(summary, ui) : summary ? ui("尚未发起任务") : ui("正在同步任务…"))}
           </span>}
           {!opened && !stageCurrent && (focusedStage?.stage === "DECOMPOSITION" || focusedStage?.stage === "ASSESSMENT") &&
             <button type="button" className="button ghost compact" onClick={() => openStage(focusedStage)}>
@@ -138,30 +140,30 @@ function DocumentSurface({ children }: PropsWithChildren) {
         </div>
         <div className="document-work-actions">
           {!isExternal && workflowLabel && summary?.delivery && <span className="document-saved-label">v{summary.delivery.baseline_revision}</span>}
-          {isExternal && Boolean(plugin.state?.versions.length) && <label className="work-version-picker"><select aria-label="核对版本" value={plugin.pinned || ""} onChange={event => plugin.selectRevision(event.target.value)}>{plugin.state!.versions.map(value => <option key={value.revision_id} value={value.revision_id}>v{value.number}{value.revision_id === plugin.state?.revision_id ? " · 最新" : ""}</option>)}</select></label>}
+          {isExternal && Boolean(plugin.state?.versions.length) && <label className="work-version-picker"><select aria-label={ui("核对版本")} value={plugin.pinned || ""} onChange={event => plugin.selectRevision(event.target.value)}>{plugin.state!.versions.map(value => <option key={value.revision_id} value={value.revision_id}>v{value.number}{value.revision_id === plugin.state?.revision_id ? ui(" · 最新") : ""}</option>)}</select></label>}
           <DocumentWorkPicker projectId={route.projectId} documentId={route.documentId} sourceSha256={sourceSha256}
             selectedSession={route.pluginSessionId} selectedTitle={plugin.state?.goal || undefined} summary={summary} onSelect={selectWork} />
-          <button ref={trigger} type="button" className="button ghost compact" aria-expanded={opened} onClick={() => opened ? setOpened(false) : show()}><Icon name="spark" size={15} />{opened ? "收起协作" : "Agent 协作"}</button>
+          <button ref={trigger} type="button" className="button ghost compact" aria-expanded={opened} onClick={() => opened ? setOpened(false) : show()}><Icon name="spark" size={15} />{opened ? ui("收起协作") : ui("Agent 协作")}</button>
         </div>
       </header>
-      {isExternal && plugin.error && <p className="agent-inline-notice is-error" role="alert">{plugin.error} <button className="button ghost compact" onClick={plugin.refresh}>重新同步</button></p>}
+      {isExternal && plugin.error && <p className="agent-inline-notice is-error" role="alert">{plugin.error} <button className="button ghost compact" onClick={plugin.refresh}>{ui("重新同步")}</button></p>}
       {isExternal && plugin.notice && <p className="agent-inline-notice" role="status">{plugin.notice}</p>}
-      {isExternal && plugin.state?.revision_id && plugin.pinned && !plugin.current && <p className="stage-update-notice" role="status">有新成果，正在核对的版本保持不变。<button className="button secondary compact" onClick={() => plugin.selectRevision(plugin.state!.revision_id!)}>查看最新成果</button></p>}
+      {isExternal && plugin.state?.revision_id && plugin.pinned && !plugin.current && <p className="stage-update-notice" role="status">{ui("有新成果，正在核对的版本保持不变。")}<button className="button secondary compact" onClick={() => plugin.selectRevision(plugin.state!.revision_id!)}>{ui("查看最新成果")}</button></p>}
       <div className="document-work-layout">
         <div className="document-work-main">
-          {!isExternal && !summary && <div className="document-loading" role="status"><Icon name="refresh" size={18} /><strong>正在读取当前文档成果</strong></div>}
+          {!isExternal && !summary && <div className="document-loading" role="status"><Icon name="refresh" size={18} /><strong>{ui("正在读取当前文档成果")}</strong></div>}
           <div className="document-existing-surface" hidden={!isExternal && (Boolean(stageCurrent) || !summary)}>{isExternal ? <PluginWorkbench provider={plugin} projectId={route.projectId} documentId={route.documentId} sourceSha256={sourceSha256} documentName={selectedDocument!.file_name}/> : children}</div>
-          {stageCurrent && <section className="document-stage-workspace" aria-label="阶段成果工作区">
+          {stageCurrent && <section className="document-stage-workspace" aria-label={ui("阶段成果工作区")}>
             <header><h2>{sourceStagePresentation[stageCurrent.stage].title}</h2>
-              <button className="button ghost compact" type="button" onClick={() => setStage(null)}>{baseline ? "返回当前工作版" : "返回文档"}</button></header>
-            {stageChanged && <p className="stage-update-notice" role="status">当前任务的阶段成果有更新，正在核对的版本保持不变。{stageLatest && <button type="button" className="button secondary compact" onClick={() => openStage(stageLatest)}>查看最新成果</button>}</p>}
+              <button className="button ghost compact" type="button" onClick={() => setStage(null)}>{baseline ? ui("返回当前工作版") : ui("返回文档")}</button></header>
+            {stageChanged && <p className="stage-update-notice" role="status">{ui("当前任务的阶段成果有更新，正在核对的版本保持不变。")}{stageLatest && <button type="button" className="button secondary compact" onClick={() => openStage(stageLatest)}>{ui("查看最新成果")}</button>}</p>}
             <SourceDocumentStageResults root={root} taskId={stageCurrent.taskId} sourceSha256={stageCurrent.sourceSha256}
               stages={[stageCurrent]} confirmationRequired={Boolean(!stageChanged && stageCurrent.taskId === currentTask?.task_id && currentTask.map_confirmation_required)}
               initialStage={stageCurrent.stage} workspace sourceFileUrl={sourceFileUrl}
               onConfirmed={value => { acceptTask(value as AgentLoopTask); updated(); }} />
           </section>}
         </div>
-        <aside className="document-agent-pane" hidden={!opened} aria-label="Agent 任务工作区">
+        <aside className="document-agent-pane" hidden={!opened} aria-label={ui("Agent 任务工作区")}>
           {isExternal ? <ExternalAgentPanel provider={plugin} projectId={route.projectId} documentId={route.documentId} documentName={selectedDocument!.file_name} binding={activeBinding} openRequest={openRequest}
             requestedScope={requestedFeedbackScope || undefined}
             onClose={() => { setOpened(false); trigger.current?.focus(); }} onViewStage={(value, resultRevision) => { updateRoute({ task:"extraction",mode:"organize",checkpoint:value.stage === "MAP" ? "structure" : "list", ...(resultRevision ? {resultRevision} : {}) }); if (window.innerWidth < 1300) setOpened(false); }}/>
