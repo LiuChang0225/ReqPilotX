@@ -7,6 +7,10 @@ from tempfile import TemporaryDirectory
 from threading import Barrier
 from unittest import TestCase
 
+from .runtime_isolation import activate_test_runtime
+
+activate_test_runtime()
+
 from reqpilotx_server.adapters.persistence.postgres_jobs import JobConflictError
 from reqpilotx_server.adapters.persistence.sqlite_jobs import SQLiteJobQueue, source_item_semantic_head_job_id_sqlite
 from reqpilotx_server.infrastructure.sqlite import SQLiteDatabase

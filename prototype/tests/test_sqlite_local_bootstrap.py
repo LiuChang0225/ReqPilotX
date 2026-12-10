@@ -8,6 +8,10 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+from .runtime_isolation import activate_test_runtime
+
+activate_test_runtime()
+
 from reqpilotx_server.infrastructure.runtime_settings import DatabaseBackend, RuntimeSettings
 from reqpilotx_server.infrastructure.sqlite_migrations import SQLiteMigrationStateError, init_local_sqlite
 
