@@ -173,8 +173,8 @@ def project_source_requirement_outline(bundle, *, feedbacks=(), metadata=None):
     """Shared workbench projection, independent of the artifact producer/store."""
     document_map = bundle["document_map"]
     artifact = bundle["baseline"]
-    receipt = bundle["receipt"]
     source_sha256 = artifact.source_sha256
+    requirement_count = sum(item.requirementness is Requirementness.REQUIREMENT for item in artifact.records)
     feedbacks_by_record: dict[str, list[dict[str, Any]]] = {}
     for item in feedbacks:
         feedbacks_by_record.setdefault(str(item["source_record_id"]), []).append(item)
@@ -235,10 +235,10 @@ def project_source_requirement_outline(bundle, *, feedbacks=(), metadata=None):
             "authority": bundle["manifest"]["authority"],
         },
         "summary": {
-            "record_count": receipt.record_count,
-            "source_item_count": receipt.record_count,
-            "requirement_count": receipt.requirement_count,
-            "non_requirement_count": receipt.non_requirement_count,
+            "record_count": len(artifact.records),
+            "source_item_count": len(artifact.records),
+            "requirement_count": requirement_count,
+            "non_requirement_count": len(artifact.records) - requirement_count,
             "feedback_count": len(feedbacks),
         },
         "records": [

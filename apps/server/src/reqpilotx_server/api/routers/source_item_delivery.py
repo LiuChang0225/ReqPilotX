@@ -2,6 +2,7 @@ from reqpilotx_server.application.agent_workflow import source_item_delivery_bri
 from reqpilotx_server.application.agent_workflow import source_item_review_context as review_context
 from reqpilotx_server.application.agent_workflow import source_item_loop_jobs as loop
 from reqpilotx_server.application.agent_workflow import source_document_loop_jobs as source_loop
+from reqpilotx_server.application.agent_workflow import source_document_stage_reader as stage_reader
 from reqpilotx_server.application.agent_workflow import source_workflow_continuation as continuation
 from reqpilotx_server.application.agent_workflow import native_loop_capabilities as capabilities
 from reqpilotx_server.application.agent_workflow import source_item_manual_decision_api as engineer
@@ -46,6 +47,8 @@ SPECS = (
     RouteSpec(f"{ROOT}/extraction-loop/latest", source_loop.get_latest_source_document_loop, "GET"),
     RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}", source_loop.get_source_document_loop, "GET"),
     RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}/stages/{{stage}}", source_loop.get_source_document_stage, "GET"),
+    RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}/stages/{{stage}}/reader", stage_reader.get_stage_reader, "GET"),
+    RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}/stages/{{stage}}/records/{{source_record_id}}", stage_reader.get_stage_record, "GET"),
     RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}/confirm-map", source_loop.confirm_source_document_map, "POST"),
     RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}/events", source_loop.get_source_document_loop_events, "GET"),
     RouteSpec(f"{ROOT}/extraction-loop/{{task_id}}/steer", source_loop.steer_source_document_loop, "POST"),

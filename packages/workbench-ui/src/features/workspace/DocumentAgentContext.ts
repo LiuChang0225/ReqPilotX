@@ -21,6 +21,7 @@ export type DocumentAgentContextValue = {
   show: (goal?: string, scope?: "selected" | "document") => void;
   openStage: (stage: SourceStage) => void;
   historyHost: HTMLElement | null;
+  extractionActionsHost?: HTMLElement | null;
 };
 export const DocumentAgentContext = createContext<DocumentAgentContextValue | null>(null);
 export const useDocumentAgent = () => useContext(DocumentAgentContext);

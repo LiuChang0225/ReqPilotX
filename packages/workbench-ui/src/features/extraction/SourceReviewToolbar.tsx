@@ -4,8 +4,8 @@ import type { ReviewFilter } from "./sourceItemReviewContext";
 
 export function SourceReviewToolbar({ query, onQuery, view, onView, category, onCategory, topic, onTopic,
   more, onMore, total, matched, focus, attention, changed, ready, focusStatus, historyKnown, error, onRetry,
-  onExpand, onCollapse, onLocate, onChooseFirst, inputRef, analysisMode = false }: {
-  analysisMode?: boolean;
+  onExpand, onCollapse, onLocate, onChooseFirst, inputRef, analysisMode = false, compact = false }: {
+  analysisMode?: boolean; compact?: boolean;
   query: string; onQuery: (value: string) => void; view: ReviewFilter; onView: (value: ReviewFilter) => void;
   category: string; onCategory: (value: string) => void; topic: string; onTopic: (value: string) => void;
   more: boolean; onMore: (value: boolean) => void; total: number; matched: number;
@@ -20,20 +20,20 @@ export function SourceReviewToolbar({ query, onQuery, view, onView, category, on
   const focusAvailable = ready && focusStatus !== "UNAVAILABLE";
   const focusHint = error ? "审阅提示暂不可读取，请重试。" : !ready ? "正在读取审阅提示。" : focusStatus === "PARTIAL" ? "重点提示仅覆盖部分原文；未标记内容仍需审阅。"
     : focusStatus === "UNAVAILABLE" ? "当前版本尚无重点标记，不能据此判断没有技术重点。" : "重点提示用于优先分析，不代表存在不符合。";
-  return <header className="source-review-tree-toolbar" aria-label={ui("条目搜索与筛选")}>
+  return <header className={compact ? "source-review-tree-toolbar is-compact-source-toolbar" : "source-review-tree-toolbar"} aria-label={ui("条目搜索与筛选")}>
     <div className="source-review-toolbar-main">
     <input ref={inputRef} type="search" aria-label={ui("搜索原文条目")} value={query} onChange={event => onQuery(event.target.value)}
       title={ui("按 / 搜索，回车定位首个匹配项")} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); onChooseFirst(); } }}
-      placeholder={ready ? ui("搜索编号、标题或原文 /") : ui("搜索编号或标题 /")} />
-      <div className="native-hierarchy-tree-actions">
+      placeholder={compact ? ui("搜索编号或原文") : ready ? ui("搜索编号、标题或原文 /") : ui("搜索编号或标题 /")} />
+      {!compact && <div className="native-hierarchy-tree-actions">
         <button type="button" aria-label={ui("全部展开")} onClick={onExpand}>{ui("展开")}</button>
         <button type="button" aria-label={ui("全部收起")} onClick={onCollapse}>{ui("收起")}</button>
         <button type="button" aria-label={ui("定位当前")} onClick={onLocate}>{ui("定位")}</button>
-      </div>
+      </div>}
     </div>
     <div className="source-review-toolbar-filters">
     <div className="source-review-quick-filters" aria-label={ui("审阅范围")}>
-      {!analysisMode && <><button type="button" aria-pressed={view === "ALL"} onClick={() => onView("ALL")}>{ui("全部 ")}{total}</button>
+      {!analysisMode && !compact && <><button type="button" aria-pressed={view === "ALL"} onClick={() => onView("ALL")}>{ui("全部 ")}{total}</button>
       <button type="button" disabled={!focusAvailable} title={focusHint} aria-pressed={view === "FOCUS"} onClick={() => onView("FOCUS")}>{ui("重点 ")}{focusAvailable ? focus : ready || error ? "—" : "…"}</button>
       <button type="button" disabled={!ready} aria-pressed={view === "ATTENTION"} onClick={() => onView("ATTENTION")}>{ui("需关注 ")}{ready ? attention : error ? "—" : "…"}</button></>}
       <button type="button" className={category || topic || !["ALL", "FOCUS", "ATTENTION"].includes(view) ? "has-active-filters" : undefined} aria-expanded={more} onClick={() => onMore(!more)}>{ui("筛选")}</button>
@@ -44,7 +44,7 @@ export function SourceReviewToolbar({ query, onQuery, view, onView, category, on
     </div>}
     </div>
     {more && <div className="source-review-more-filters">
-      <small>{focusHint}</small>
+      {!compact && <small>{focusHint}</small>}
       <label>{ui("范围")}<select aria-label={ui("筛选审阅状态")} value={view} onChange={event => onView(event.target.value as ReviewFilter)}>
         <option value="ALL">{ui("全部原文")}</option><option value="REQUIREMENTS">{ui("仅需求")}</option>
         <option value="FOCUS" disabled={!focusAvailable}>{ui("重点分析")}</option><option value="PARAMETERS" disabled={!focusAvailable}>{ui("技术参数")}</option>

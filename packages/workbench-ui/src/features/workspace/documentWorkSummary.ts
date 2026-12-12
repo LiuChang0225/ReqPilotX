@@ -32,6 +32,10 @@ const workflowPhases: Record<NonNullable<AgentLoopTask["workflow"]>["phase"], st
 export function documentWorkflowLabel(task: AgentLoopTask | null, ui: UiCopy = originalUiCopy): string | null {
   const workflow = task?.workflow;
   if (!task || !workflow) return null;
+  if (task.job_status === "CANCEL_REQUESTED" || task.job_status === "CANCELLED" ||
+      task.job_status === "FAILED" || task.runtime_status === "INTERRUPTED") {
+    return agentTaskLabel(task, ui);
+  }
   const phase = ui(workflowPhases[workflow.phase] ?? workflow.phase);
   if (task.job_status === "SUCCEEDED" && task.result?.application_saved) {
     if (workflow.source_ir_unreadable_pages) return ui("草稿已保存 · {0} 页待补读", [workflow.source_ir_unreadable_pages]);
@@ -75,7 +79,7 @@ export function documentDeliveryLabel(summary: DocumentWorkSummary | null, ui: U
   return summary.deliveryError ? ui("成果状态待同步") : ui("尚无原文工作版");
 }
 export function documentWorkCheckpoint(summary: DocumentWorkSummary | null): "list" | "structure" {
-  return summary?.delivery ? "list" : "structure";
+  return !summary?.delivery && summary?.task?.map_confirmation_required ? "structure" : "list";
 }
 export async function readDocumentWorkSummary(projectId: string, documentId: string, sourceSha256: string, signal: AbortSignal): Promise<DocumentWorkSummary | null> {
   const root = `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/delivery`;

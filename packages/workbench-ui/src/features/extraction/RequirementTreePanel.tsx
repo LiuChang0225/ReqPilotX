@@ -2895,6 +2895,7 @@ function RequirementTreeOrganizePanel() {
   const showSourceEvidenceLens = Boolean(
     activeCheckpoint === "structure" && sourceEvidenceOpen,
   );
+  const unifiedSourceReview = documentAgent?.producer === "NATIVE";
   const showDocumentTaskHome = Boolean(documentAgent && nativeReferenceLookupReady &&
     !nativeStructureReferenceAvailable && !showSourceEvidenceLens);
   useEffect(() => {
@@ -7010,12 +7011,12 @@ function RequirementTreeOrganizePanel() {
             {selectedDocument.file_name}
           </strong>
         </div>
-        <RequirementTreeStageRail
+        {!unifiedSourceReview && !showDocumentTaskHome && <RequirementTreeStageRail
           value={activeCheckpoint}
           reviewAvailable={!reviewStageUnavailable}
           workingLedger={Boolean(documentAgent) || sourceRequirementReady && requestedCheckpoint !== "review"}
           onChange={requestCheckpoint}
-        />
+        />}
         {treeState === "READY" && activeCheckpoint === "structure" && (
           <Tabs
             className="boundary-view-switch"
@@ -7035,7 +7036,8 @@ function RequirementTreeOrganizePanel() {
             ]}
           />
         )}
-        <div className="tree-command-actions" hidden={Boolean(documentAgent) && !nativeStructureReferenceAvailable && !showSourceEvidenceLens}>
+        <div className="tree-command-actions"
+          hidden={Boolean(documentAgent) && (unifiedSourceReview || !nativeStructureReferenceAvailable) && !showSourceEvidenceLens}>
           {activeCheckpoint === "structure" && (
             <button
               className={cx(
@@ -7173,13 +7175,25 @@ function RequirementTreeOrganizePanel() {
       </header>
 
       <div className="requirement-tree-status-stack">
-        {(activeCheckpoint === "structure" || !sourceRequirementReady) && <SourceDocumentActions
+        {(unifiedSourceReview || activeCheckpoint === "structure" || !sourceRequirementReady) && <SourceDocumentActions
           projectId={route.projectId} documentId={route.documentId}
           sourceSha256={String(selectedDocument.source_sha256 || sourcePages.source_sha256 || "")}
           mapArtifactId={nativeStructureAdvancement.artifactId || ""}
           ready={nativeReferenceLookupReady && (!nativeStructureReferenceAvailable || !!nativeStructureAdvancement.artifactId)}
           externalJobs={sourceGraphJobs}
-          showStatus={!showDocumentTaskHome}
+          showStatus={!documentAgent}
+          showBuild={!unifiedSourceReview || !sourceRequirementReady}
+          sourceFileUrl={sourceFileUrl}
+          onInspectSource={unifiedSourceReview ? () => {
+            if (showSourceEvidenceLens) { setSourceEvidenceOpen(false); navigateToCheckpoint("list"); }
+            else { setSourceEvidenceOpen(true); navigateToCheckpoint("diagnose"); }
+          } : undefined}
+          inspectingSource={showSourceEvidenceLens}
+          onStarted={() => {
+            if (showDocumentTaskHome && activeCheckpoint !== "list") {
+              updateRoute({ checkpoint: "list" }, { replace: true });
+            }
+          }}
           onActivityChange={setSourceDocumentActivity}
           collaborationRequest={sourceCollaborationRequest}
           onUpdated={() => setSourceGraphRefresh(value => value + 1)} />}
@@ -7233,19 +7247,19 @@ function RequirementTreeOrganizePanel() {
             pageCount={nativeStructurePageLimit}
             showSourcePreview
             mode={
-              requestedCheckpoint === "list" && sourceRequirementReady
+              (unifiedSourceReview || requestedCheckpoint === "list") && sourceRequirementReady
                 ? "SOURCE_REQUIREMENTS"
                 : "STRUCTURE"
             }
           />
         ) : null}
-        {!showSourceEvidenceLens && activeCheckpoint === "list" &&
+        {!unifiedSourceReview && !showSourceEvidenceLens && activeCheckpoint === "list" &&
         nativeStructureReferenceAvailable && !sourceRequirementReady ? (
           <InlineNotice title={ui("原文条目尚未生成")}>
             {ui("当前先展示同一份已恢复的原文结构、正文与表格。可以继续核对或返回原文结构；切换步骤不会重新解析文档。")}
           </InlineNotice>
         ) : null}
-        {!showSourceEvidenceLens &&
+        {!unifiedSourceReview && !showSourceEvidenceLens &&
         activeCheckpoint === "structure" &&
         nativeStructureReferenceAvailable &&
         (sourceRequirementReady || nativeAdvanceRunning || nativeAdvanceError) ? (
@@ -7273,7 +7287,7 @@ function RequirementTreeOrganizePanel() {
             ) : null}
           </InlineNotice>
         ) : null}
-        {!showSourceEvidenceLens &&
+        {!unifiedSourceReview && !showSourceEvidenceLens &&
         activeCheckpoint === "structure" &&
         treeState === "READY" ? (
           <AgentStructureProposalDock
@@ -7857,7 +7871,7 @@ function RequirementTreeOrganizePanel() {
       </div>
 
       {showDocumentTaskHome ? (
-        <DocumentTaskHome fileName={selectedDocument.file_name} sourceFileUrl={sourceFileUrl} />
+        <DocumentTaskHome />
       ) : showSourceDocumentTask && !showSourceEvidenceLens ? (
         <EmptyState
           icon="spark"

@@ -701,6 +701,45 @@ class CompiledStagePairTests(unittest.TestCase):
             self.assertEqual(client.get(url, params={'artifact_sha256': 'f'*64}).status_code, 409)
         self.assertEqual(self.get('MAP')['artifact_sha256'], self.maps['b']['artifact_sha256'])
 
+    def test_stage_reader_reopens_exact_historical_map_and_source_boxes(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.routers import source_item_delivery
+        from reqpilotx_server.api.errors import application_error_handler
+        from reqpilotx_server.application.errors import ApplicationError
+        from app.application.agent_workflow import source_document_loop_jobs as api
+        from reqpilotx_server.application.agent_workflow import source_document_stage_reader as reader
+
+        self.publish('map', 'a')
+        items = self.publish('items', 'a')
+        self.publish('map', 'b')
+        app = FastAPI()
+        app.add_exception_handler(ApplicationError, application_error_handler)
+        app.include_router(source_item_delivery.build())
+        base = source_item_delivery.ROOT.format(project_id='p', document_id='d')
+        url = base + f"/extraction-loop/{self.meta['task_id']}/stages/ITEMS"
+        with (
+            patch.object(api, '_raw_existing', return_value=(None, self.root, self.meta)),
+            patch.object(api, '_require_project_document', return_value={'source_sha256': self.sha, 'page_count': 1}),
+            patch.object(reader, 'resolve_source_record_path', return_value=self.source),
+            TestClient(app) as client,
+        ):
+            params = {'stage_version_id': items['stage_version_id']}
+            response = client.get(url + '/reader', params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            draft = response.json()
+            self.assertEqual(draft['revision_id'], items['stage_version_id'])
+            self.assertEqual(draft['outline']['document_map']['artifact_sha256'], self.maps['a']['artifact_sha256'])
+            self.assertEqual(draft['reference']['document_tree']['root_ids'], self.maps['a']['root_node_ids'])
+            item = next(record for record in draft['outline']['records'] if record['has_owned_text'])
+            detail = client.get(url + '/records/' + item['source_record_id'], params=params)
+            self.assertEqual(detail.status_code, 200, detail.text)
+            record = detail.json()
+            self.assertEqual(record['baseline_artifact_sha256'], items['artifact_sha256'])
+            self.assertTrue(all(len(part['bbox']) == 4 and len(part['source_bounds']) == 4
+                for part in record['record']['text_bindings']))
+            self.assertEqual(client.get(url + '/records/missing', params=params).status_code, 404)
+
     def test_resumed_host_reads_stage_json_without_promoting_it_to_a_compiler_bundle(self):
         # The fixture host already owns a trust ledger. Simulate interruption
         # after stage registration but before its final _record_artifacts call.

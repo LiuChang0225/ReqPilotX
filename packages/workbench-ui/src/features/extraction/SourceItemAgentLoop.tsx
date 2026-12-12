@@ -70,6 +70,7 @@ export interface SourceItemAgentLoopProps {
   embedded?: boolean; onClose?: () => void; onOpenStage?: (stage: SourceStage) => void;
   historyHostRef?: (element: HTMLDivElement | null) => void; taskOverride?: AgentLoopTask | null;
   startReady?: boolean;
+  primaryExtractionAction?: boolean;
 }
 function BoundAgentEntry(props: SourceItemAgentLoopProps) {
   const workspace = useDocumentAgent()!;
@@ -89,7 +90,7 @@ export function SourceItemAgentLoop(props: SourceItemAgentLoopProps) {
 }
 function SourceItemAgentLoopController({ projectId, documentId, sourceSha256, baselineSha256, selectedSourceItemId,
   selectedLabel, documentName, baselineRevision, onUpdated, mode = "review", openRequest = 0, onTaskChange, initialGoal = "",
-  embedded = false, onClose, onOpenStage, historyHostRef, taskOverride, startReady = true }: SourceItemAgentLoopProps) {
+  embedded = false, onClose, onOpenStage, historyHostRef, taskOverride, startReady = true, primaryExtractionAction = false }: SourceItemAgentLoopProps) {
   const ui = useUiCopy();
   const locale = useUiLocale();
   const root = `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure/delivery/${mode === "extract" ? "extraction-loop" : "loop"}`;
@@ -290,6 +291,8 @@ function SourceItemAgentLoopController({ projectId, documentId, sourceSha256, ba
     "复核当前分类": "结合完整原文、所属章节和适用条件，复核当前范围的需求属性与分类，说明需要修正的地方。",
     "检查原文与派生": "核对当前范围的原文与已有派生，检查条件、阈值、单位和例外是否完整保留，修订实际不一致的内容。",
   };
+  const stageResume = primaryExtractionAction && mode === "extract" && task?.stages?.some(stage => stage.stage === "MAP");
+  const canResumeHere = task?.can_resume && (!stageResume || !!text.trim());
   const panel = <AgentPanelFrame id={`${id}-panel`} hidden={!embedded && !expanded} embedded={embedded} onClose={closePanel}
     footer={<>
         {(!embedded || baselineSha256 || selectedSourceItemId && scope === "selected") && <div className="agent-context-chips" aria-label={ui("任务上下文")}>
@@ -309,14 +312,14 @@ function SourceItemAgentLoopController({ projectId, documentId, sourceSha256, ba
               </select>
             </label>
             <div className="source-agent-loop-actions">
-              {!active && <button type="button" className="button primary compact" disabled={!startReady || pending || !sourceSha256 || mode === "review" && !baselineSha256 || !text.trim()} onClick={() => void mutate("start")}>{ui("开始新任务")}<Icon name="arrow" size={14} /></button>}
+              {!active && (!primaryExtractionAction || mode !== "extract" || !task && !!text.trim()) && <button type="button" className="button primary compact" disabled={!startReady || pending || !sourceSha256 || mode === "review" && !baselineSha256 || !text.trim()} onClick={() => void mutate("start")}>{ui("开始新任务")}<Icon name="arrow" size={14} /></button>}
               {active && task?.can_steer && <button type="button" className="button primary compact" disabled={pending || !text.trim()} onClick={() => void mutate("steer")}>{ui("补充给 Agent")}<Icon name="arrow" size={14} /></button>}
             </div>
           </div>
         </div>
-        {(draftStorageUnavailable || text || task?.can_interrupt || task?.can_resume) && <div className="agent-composer-footnote"><span>{draftStorageUnavailable ? ui("本机草稿暂存不可用，未发送文字仅保留在当前页面。") : text ? ui("草稿 · 尚未发送") : ""}</span>
+        {(draftStorageUnavailable || text || task?.can_interrupt || canResumeHere) && <div className="agent-composer-footnote"><span>{draftStorageUnavailable ? ui("本机草稿暂存不可用，未发送文字仅保留在当前页面。") : text ? ui("草稿 · 尚未发送") : ""}</span>
           <div>{task?.can_interrupt && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void mutate("interrupt")}><Icon name="stop" size={12} />{ui("暂停任务")}</button>}
-            {task?.can_resume && <button type="button" className="button secondary compact" disabled={pending || !!task.map_confirmation_required && !text.trim()} onClick={() => void mutate("resume")}>{ui("继续此任务")}<Icon name="play" size={12} /></button>}
+            {canResumeHere && <button type="button" className="button secondary compact" disabled={pending || !!task?.map_confirmation_required && !text.trim()} onClick={() => void mutate("resume")}>{stageResume ? ui("提交意见并继续") : ui("继续此任务")}<Icon name="play" size={12} /></button>}
           </div>
         </div>}
 </>}>

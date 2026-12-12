@@ -385,10 +385,9 @@ def publish_stage(task_root, workspace, operation, arguments, source_sha256):
         return _status(pointer, current)
 
 
-def read_stage(root, stage, *, artifact_sha256=None, stage_version_id=None):
+def _select_stage(inventory, stage, *, artifact_sha256=None, stage_version_id=None):
     if stage not in _FILENAMES:
         raise ValueError('Unknown source document stage')
-    inventory = stage_inventory(root)
     current = inventory['current']
     if artifact_sha256 is None and stage_version_id is None:
         pointer = current.get(stage)
@@ -402,12 +401,18 @@ def read_stage(root, stage, *, artifact_sha256=None, stage_version_id=None):
         pointer = candidates[0] if candidates else None
     if pointer is None:
         raise ValueError('This stage has no matching current artifact; retained versions may be available')
+    return pointer
+
+
+def read_stage(root, stage, *, artifact_sha256=None, stage_version_id=None):
+    inventory = stage_inventory(root)
+    pointer = _select_stage(inventory, stage, artifact_sha256=artifact_sha256, stage_version_id=stage_version_id)
     workspace = (Path(root) / 'workspace').resolve(strict=True)
     raw, attachments = _load_pointer(workspace, pointer)
     if pointer['current']:
         for dependency in STAGE_NAMES[:STAGE_NAMES.index(stage)]:
-            if dependency in current:
-                _load_pointer(workspace, current[dependency])
+            if dependency in inventory['current']:
+                _load_pointer(workspace, inventory['current'][dependency])
     if stage in _REVIEW_STAGES:
         return pointer, {'rows': json.loads(attachments['review_rows'])}
     artifact = json.loads(raw)
@@ -422,6 +427,44 @@ def read_stage(root, stage, *, artifact_sha256=None, stage_version_id=None):
                          for cell in fragment['cells'] if cell['cell_id'] in wanted]
                 record['source_text'] = '\n'.join(cell['text'] for cell in cells)
     return pointer, artifact
+
+
+def read_workbench_stage(root, stage, *, artifact_sha256=None, stage_version_id=None):
+    if stage not in {'MAP', 'ITEMS', 'ASSESSMENT'}:
+        raise ValueError('This stage has no source workbench')
+    inventory = stage_inventory(root)
+    pointer = _select_stage(inventory, stage, artifact_sha256=artifact_sha256, stage_version_id=stage_version_id)
+    workspace = (Path(root) / 'workspace').resolve(strict=True)
+    raw, attachments = _load_pointer(workspace, pointer)
+    if stage == 'MAP':
+        return pointer, core.DocumentMapArtifactV1.model_validate_json(raw), None, json.loads(attachments.get('table_previews', b'{}')), None
+
+    items = pointer
+    reasoning = None
+    if stage == 'ASSESSMENT':
+        items = _select_stage(inventory, 'ITEMS', artifact_sha256=pointer['baseline_sha256'])
+        decomposition = None
+        if pointer['decomposition_sha256']:
+            derived = _select_stage(inventory, 'DECOMPOSITION', artifact_sha256=pointer['decomposition_sha256'])
+            derived_raw, _ = _load_pointer(workspace, derived)
+            if derived['baseline_sha256'] != items['artifact_sha256']:
+                raise ValueError('Assessment decomposition belongs to another item baseline')
+            decomposition = json.loads(derived_raw)
+        reasoning = {'assessments': json.loads(raw), 'decomposition': decomposition}
+        raw, attachments = _load_pointer(workspace, items)
+
+    mapping = inventory['current'].get('MAP')
+    if not _paired(mapping, items):
+        mapping = _select_stage(inventory, 'MAP', artifact_sha256=items['map_sha256'])
+    if not _paired(mapping, items):
+        raise ValueError('The item stage has no matching Map for this source')
+    map_raw, map_attachments = _load_pointer(workspace, mapping)
+    return (
+        pointer, core.DocumentMapArtifactV1.model_validate_json(map_raw),
+        core.SourceRequirementBaselineArtifactV1.model_validate_json(raw),
+        json.loads(attachments.get('table_previews', map_attachments.get('table_previews', b'{}'))),
+        reasoning,
+    )
 
 
 def stage_rows(stage, artifact):

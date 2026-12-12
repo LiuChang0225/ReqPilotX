@@ -1,5 +1,6 @@
 import { useUiCopy } from "../../shared/i18n/locale";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, request } from "../../shared/api/client";
 import { Icon } from "../../shared/ui/Icon";
 import { useDocumentAgent } from "../workspace/DocumentAgentContext";
@@ -76,10 +77,11 @@ export async function startSourceDocumentGraph(projectId: string, documentId: st
   }
 }
 
-export function SourceDocumentActions({ projectId, documentId, sourceSha256, mapArtifactId, onUpdated, externalJobs = EMPTY_JOBS, ready = true, onActivityChange, collaborationRequest = 0, showStatus = true }: {
+export function SourceDocumentActions({ projectId, documentId, sourceSha256, mapArtifactId, onUpdated, externalJobs = EMPTY_JOBS, ready = true, onActivityChange, collaborationRequest = 0, showStatus = true, showBuild = true, sourceFileUrl, onStarted, onInspectSource, inspectingSource }: {
   projectId: string; documentId: string; sourceSha256: string; mapArtifactId: string; onUpdated: () => void;
   externalJobs?: Job[]; ready?: boolean; onActivityChange?: (activity: SourceDocumentActivity) => void; collaborationRequest?: number;
-  showStatus?: boolean;
+  showStatus?: boolean; showBuild?: boolean; sourceFileUrl?: string; onStarted?: () => void;
+  onInspectSource?: () => void; inspectingSource?: boolean;
 }) {
   const ui = useUiCopy();
   const documentAgent = useDocumentAgent();
@@ -106,7 +108,7 @@ export function SourceDocumentActions({ projectId, documentId, sourceSha256, map
   useEffect(() => { if (externalJobs.length) setJobs(externalJobs); }, [externalJobs, setJobs]);
   useEffect(() => {
     setJobState({ key, jobs: [], checking: true, unavailable: false }); setNotice(""); setError(""); setCapture(null); setPending(""); setSavedTaskMap(null);
-    if (!sourceSha256) return;
+    if (!showBuild || !sourceSha256) return;
     const controller = new AbortController();
     const acceptDiscoveredJobs = (next: Job[]) => setJobState(previous => previous.key === key
       && previous.jobs.some(job => job.kind === "agent.source-item.extract-loop" && sourceGraphJobActive(job))
@@ -136,7 +138,7 @@ export function SourceDocumentActions({ projectId, documentId, sourceSha256, map
       }
     })();
     return () => controller.abort();
-  }, [key, root, sourceSha256, mapArtifactId, retry, setJobs]);
+  }, [key, root, sourceSha256, mapArtifactId, retry, setJobs, showBuild]);
   const active = jobs.some(sourceGraphJobActive);
   useEffect(() => { activityChanged.current?.({ projectId, documentId, sourceSha256, jobs, checking, statusUnavailable, submitting: pending === "agent" }); },
     [projectId, documentId, sourceSha256, jobs, checking, statusUnavailable, pending]);
@@ -173,6 +175,7 @@ export function SourceDocumentActions({ projectId, documentId, sourceSha256, map
       const result = await startSourceDocumentGraph(projectId, documentId, sourceSha256, mapArtifactId, currentSavedMap);
       if (current.current !== started) return;
       if (result.task) documentAgent?.acceptTask?.(result.task);
+      onStarted?.();
       setJobs(result.jobs || [result]);
       setNotice(result.continuationMode === "FILL_SOURCE_ITEMS"
         ? result.jobs?.length ? "当前文档已有结构。先补齐缺失的原文条目，完成后可继续拆分和分析。" : "当前原文范围已经处理，可继续拆分与分析。"
@@ -198,26 +201,33 @@ export function SourceDocumentActions({ projectId, documentId, sourceSha256, map
   const actions = (
     <div className="source-item-delivery-actions">
       <button className="button primary compact" disabled={!ready || !sourceSha256 || !!pending || active || checking || statusUnavailable} onClick={() => void start()}>
-        <Icon name="play" size={14} />{pending === "agent" || active ? ui("Agent 处理中…") : checking ? ui("正在同步任务…") : mapArtifactId || currentSavedMap ? ui("继续处理文档") : ui("Agent 提取与分析")}</button>
+        <Icon name="play" size={14} />{pending === "agent" || active ? ui("Agent 处理中…") : checking ? ui("正在同步任务…") : mapArtifactId || currentSavedMap ? ui("继续构建") : ui("构建需求表")}</button>
       {showStatus && <span role="status">{jobs.find(job => job.status === "RUNNING")?.progress?.message || notice}</span>}
       {!documentAgent && !mapArtifactId && <SourceItemAgentLoop projectId={projectId} documentId={documentId} sourceSha256={sourceSha256}
         baselineSha256="" selectedSourceItemId="" mode="extract" onUpdated={onUpdated} openRequest={collaborationRequest} onTaskChange={receiveExtractionTask}
         initialGoal="完整阅读当前客户文档，先给出可核对结构，再提取原文条目和分类，按已定义粒度进行必要拆分，最终保存同版本Matrix草稿。" />}
     </div>
   );
-  return <section className="source-document-actions" aria-label={ui("原文处理方式")}>
-    {actions}
-    <details className="document-tools"><summary>{ui("文档工具")}</summary>
-      <button className="button secondary compact" disabled={!sourceSha256 || !!pending} onClick={() => void fast()}>
-        {pending === "fast" ? ui("正在读取…") : ui("快速读取 · 无 AI")}</button>
+  const controls = <section className="source-document-actions" aria-label={ui("原文处理方式")}>
+    {showBuild && actions}
+    <details className="document-tools"><summary>{ui("原文工具")}</summary>
+      <div className="document-tools-content">
+        {sourceFileUrl && <a className="button ghost compact" href={sourceFileUrl} target="_blank" rel="noreferrer">{ui("打开原文件")}</a>}
+        {onInspectSource && <button type="button" className="button ghost compact"
+          onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); onInspectSource(); }}>
+          {ui(inspectingSource ? "返回需求表" : "解析诊断")}</button>}
+        <button className="button ghost compact" disabled={!sourceSha256 || !!pending} onClick={() => void fast()}>
+          {pending === "fast" ? ui("正在读取…") : ui("快速读取")}</button>
+        {capture && <div className="document-capture-result">
+          <p>{ui("已读取 {0} 页 · {1} 秒", [capture.page_facts.length, capture.elapsed_seconds.toFixed(2)])}</p>
+          <p>{ui("表格 ")}{capture.capture_counts.table || 0}{ui(" · 图像 ")}{(capture.capture_counts.image || 0) + (capture.capture_counts.figure || 0)}{ui(" · 结构候选 ")}{capture.structure_proposal?.nodes.length || 0}</p>
+          {capture.gaps.map(gap => <p key={gap.code}>{gap.pages?.length ? `P${gap.pages.join("、")}：` : ""}{gap.message}</p>)}
+          <button className="button ghost compact" onClick={downloadCapture}>{ui("下载捕获详情")}</button>
+        </div>}
+      </div>
     </details>
     {error && <p role="alert">{error}</p>}
-    {statusUnavailable && <p role="alert">{ui("任务状态暂时无法读取，请重新同步后再发起任务。 ")}<button type="button" className="button ghost compact" onClick={() => setRetry(value => value + 1)}>{ui("重新同步任务")}</button></p>}
-    {capture && <details open><summary>{ui("快速读取结果 · ")}{capture.page_facts.length ? ui("{0} 页 · ", [capture.page_facts.length]) : ""}{capture.elapsed_seconds.toFixed(2)}{ui(" 秒")}{capture.cache_reused ? ui(" · 复用已存原文") : ""}</summary>
-      <p>{ui("文字、表格和图像已保留。结构是算法候选，尚未判断需求属性；当前原文基线保持不变。")}</p>
-      <p>{ui("表格 ")}{capture.capture_counts.table || 0}{ui(" · 图像 ")}{(capture.capture_counts.image || 0) + (capture.capture_counts.figure || 0)}{ui(" · 结构候选 ")}{capture.structure_proposal?.nodes.length || 0}</p>
-      {capture.gaps.map(gap => <p key={gap.code}>{gap.pages?.length ? `P${gap.pages.join("、")}：` : ""}{gap.message}</p>)}
-      <button className="button ghost compact" onClick={downloadCapture}>{ui("下载捕获详情")}</button>
-    </details>}
+    {showBuild && statusUnavailable && <p role="alert">{ui("任务状态暂时无法读取，请重新同步后再发起任务。 ")}<button type="button" className="button ghost compact" onClick={() => setRetry(value => value + 1)}>{ui("重新同步任务")}</button></p>}
   </section>;
+  return documentAgent?.extractionActionsHost ? createPortal(controls, documentAgent.extractionActionsHost) : controls;
 }

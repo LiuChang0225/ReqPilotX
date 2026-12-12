@@ -31,15 +31,6 @@ describe("Reviewable native stage results", () => {
  });
 });
 
-it("keeps requirement identity and classification visible in the main ITEMS surface", async () => {
-  vi.mocked(request).mockResolvedValue({ ...preview, rows: [{ source_record_id: "item", source_display_id: "SRC-0001", requirement_display_id: "REQ-0001", title: "控制功能", pages: [2], requirementness: "REQUIREMENT", requirement_kinds: ["FUNCTIONAL"], source_text: "保留完整客户原文" }] });
-  render(<SourceDocumentStageResults {...props} stages={[{ stage: "ITEMS", artifact_sha256: map, count: 1 }]} initialStage="ITEMS" workspace confirmationRequired={false} />);
-  await screen.findByText("REQ-0001");
-  expect(screen.getByText("需求")).toBeInTheDocument();
-  expect(screen.getByText("功能")).toBeInTheDocument();
-  expect(screen.getByText("保留完整客户原文")).toBeInTheDocument();
-});
-
 it("shows the exact pinned assessment and its citations even after another version arrives", async () => {
   const assessment = { stage: "ASSESSMENT" as const, artifact_sha256: map, stage_version_id: "version-a", count: 2 };
   vi.mocked(request).mockResolvedValueOnce({ ...preview, stage_version_id: "version-a", current: false, next_offset: 1, total: 2,

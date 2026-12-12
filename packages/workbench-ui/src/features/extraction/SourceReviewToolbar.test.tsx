@@ -12,6 +12,13 @@ const props = {
 };
 
 describe("review focus coverage", () => {
+  it("keeps search and filters as the compact review controls", () => {
+    render(<SourceReviewToolbar {...props} compact more={false} focusStatus="UNAVAILABLE" />);
+    expect(screen.getByRole("searchbox", { name: "搜索原文条目" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "筛选" })).toBeVisible();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
   it("does not present an unavailable annotation as zero technical priorities", () => {
     render(<SourceReviewToolbar {...props} focusStatus="UNAVAILABLE" />);
     expect(screen.getByRole("button", { name: "重点 —" })).toBeDisabled();

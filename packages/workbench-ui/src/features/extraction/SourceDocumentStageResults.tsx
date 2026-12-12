@@ -31,6 +31,25 @@ function stagePreviewUrl(root: string, taskId: string, stage: SourceStage, revis
   return `${root}/${encodeURIComponent(taskId)}/stages/${stage.stage}?${query}`;
 }
 
+export async function confirmSavedStageMap(root: string, taskId: string, sourceSha256: string, mapSha256: string,
+  revisionId?: string) {
+  const storageKey = `reqpilotx:confirm-map:${root}:${taskId}`;
+  const commandId = retainedCommand(storageKey, `${sourceSha256}:${mapSha256}`);
+  try {
+    const value = await request(`${root}/${encodeURIComponent(taskId)}/confirm-map`, {
+      method: "POST", body: JSON.stringify({
+        command_id: commandId, expected_source_sha256: sourceSha256, expected_map_sha256: mapSha256,
+        ...(revisionId ? { expected_revision_id: revisionId } : {}),
+      }),
+    });
+    settleCommand(storageKey, commandId);
+    return value;
+  } catch (cause) {
+    settleCommand(storageKey, commandId, cause);
+    throw cause;
+  }
+}
+
 function samePreview(value: Preview, stage: SourceStage, sourceSha256: string) {
   return value.source_sha256 === sourceSha256 && value.artifact_sha256 === stage.artifact_sha256 &&
     (!stage.stage_version_id || value.stage_version_id === stage.stage_version_id);
@@ -71,12 +90,11 @@ function DerivedReviewDetail({ row, stage }: { row: StageRow; stage: SourceStage
   </div>;
 }
 
-export function SourceDocumentStageResults({ root, taskId, sourceSha256, stages, confirmationRequired, onConfirmed, initialStage, workspace = false, sourceFileUrl, revisionId, onSelectionChange, confirmationDescription, confirmationLabel }: {
+export function SourceDocumentStageResults({ root, taskId, sourceSha256, stages, confirmationRequired, onConfirmed, initialStage, workspace = false, sourceFileUrl, revisionId, onSelectionChange }: {
   root: string; taskId: string; sourceSha256: string; stages: SourceStage[]; confirmationRequired: boolean;
   onConfirmed: (value: unknown) => void;
   initialStage?: SourceStage["stage"]; workspace?: boolean; sourceFileUrl?: string;
   revisionId?: string; onSelectionChange?: (row: StageRow | null) => void;
-  confirmationDescription?: string; confirmationLabel?: string;
 }) {
   const ui = useUiCopy();
   const [selected, setSelected] = useState<SourceStage | null>(null);
@@ -125,17 +143,12 @@ export function SourceDocumentStageResults({ root, taskId, sourceSha256, stages,
     if (!selected || selected.stage !== "MAP" || !preview) return;
     const current = selectionIdentity;
     setPending(true); setError("");
-    const storageKey = `reqpilotx:confirm-map:${root}:${taskId}`;
-    const signature = `${sourceSha256}:${preview.artifact_sha256}`;
-    const commandId = retainedCommand(storageKey, signature);
     try {
-      const value = await request(`${root}/${encodeURIComponent(taskId)}/confirm-map`, { method: "POST", body: JSON.stringify({
-        command_id: commandId, expected_source_sha256: sourceSha256, expected_map_sha256: preview.artifact_sha256,
-        ...(revisionId ? { expected_revision_id: revisionId } : {}),
-      }) });
-      settleCommand(storageKey, commandId);
+      const value = await confirmSavedStageMap(root, taskId, sourceSha256, preview.artifact_sha256, revisionId);
       if (selectedIdentity.current === current) onConfirmed(value);
-    } catch (cause) { settleCommand(storageKey, commandId, cause); if (selectedIdentity.current === current) setError(cause instanceof Error ? cause.message : "确认未保存。"); }
+    } catch (cause) {
+      if (selectedIdentity.current === current) setError(cause instanceof Error ? cause.message : "确认未保存。");
+    }
     finally { if (selectedIdentity.current === current) setPending(false); }
   };
   const stageRowsById = new Map((preview?.rows || []).map(row => [row.node_id, row]));
@@ -166,44 +179,35 @@ export function SourceDocumentStageResults({ root, taskId, sourceSha256, stages,
     })}</div>}
     {confirmationRequired && !preview && <p role="status">{ui("文档结构已形成，确认后继续提取条目；可先补充结构修改意见。")}</p>}
     {error && <p role="alert">{error}</p>}
-    {workspace && preview ? <>
-      {canConfirm && <section className="stage-approval-card" aria-label={ui("确认文档结构")}>
-        <Icon name="requirement" size={19} /><div><strong>{ui("这一版结构是否可以继续？")}</strong><p>{confirmationDescription || ui("核对下面的结构与原页。确认后继续提取原文条目；有问题可在 Agent 协作中补充修改意见。")}</p></div>
-        <button type="button" className="button primary" disabled={pending} onClick={() => void confirm()}>{confirmationLabel || ui("确认此结构并继续")}</button>
-      </section>}
+    {workspace && preview && derived ? <>
       <p className="stage-scope-note">
         {preview.current === false ? ui("历史阶段草稿") : ui("阶段草稿")}{ui(" · 已显示 ")}{preview.rows.length} / {preview.total}{ui(" 项")}
-        {derived ? ui(" · 待工程师核对") : ui(" · 内容可核对，不代表全文或人工响应已完成")}
+        {ui(" · 待工程师核对")}
       </p>
       <div className="stage-review-layout">
-        <div className={`stage-records${stageName === "ITEMS" ? " is-items" : ""}`} aria-label={region}>
-          <table><thead><tr><th>{derived ? ui("需求") : ui("原文结构与内容")}</th>{stageName !== "MAP" && <th>{derived ? ui("核对状态") : ui("判定 / 类别")}</th>}<th>{ui("来源")}</th></tr></thead>
+        <div className="stage-records" aria-label={region}>
+          <table><thead><tr><th>{ui("需求")}</th><th>{ui("核对状态")}</th><th>{ui("来源")}</th></tr></thead>
           <tbody>{preview.rows.map((row, index) => {
             const pages = rowPages(row);
-            const depth = derived ? 0 : Math.min(depthFor(row), 6);
             return <tr key={row.unit_id || row.source_record_id || row.node_id || index} className={selectedRow === index ? "is-selected" : ""}>
-              <td><button type="button" aria-pressed={selectedRow === index} style={{ paddingLeft: `${10 + depth * 12}px` }}
+              <td><button type="button" aria-pressed={selectedRow === index}
                 onClick={() => { setSelectedRow(index); if (pages[0]) setSourcePage(pages[0]); }}>
                 <Icon name={row.kind?.includes("TABLE") ? "matrix" : "document"} size={14} /><span>{rowLabel(row)}</span>
               </button></td>
-              {stageName !== "MAP" && <td className="stage-item-classification">
+              <td className="stage-item-classification">
                 <strong>{row.requirement_display_id || row.source_display_id}</strong><span>{reviewRowStatus(row, stageName)}</span>
-                {!derived && <small>{row.requirement_kinds?.map(kind => ({ FUNCTIONAL: "功能", QUALITY: "质量", CONSTRAINT: "约束", PROJECT: "项目", PROCESS: "过程" }[kind] || kind)).join(" / ")}</small>}
-              </td>}
+              </td>
               <td>{sourcePageLabel(pages)}</td>
             </tr>;
           })}</tbody></table>
           {preview.next_offset !== null && <button type="button" className="button ghost compact" disabled={pending} onClick={() => void more()}>{ui("显示更多")}</button>}
         </div>
         <div className="stage-source-detail">
-          {selectedRecord && <div className="stage-original-copy"><strong>{selectedRecord.title || selectedRecord.label || ui("原文内容")}</strong>
-            {derived ? <DerivedReviewDetail row={selectedRecord} stage={stageName} /> : <p>{
-              Boolean(selectedRecord.logical_table_scope_id || selectedRecord.source_form?.startsWith("TABLE"))
-                ? ui("表格请对照原页核对表头、共享单元格与完整内容。")
-                : selectedRecord.source_text || [...(selectedRecord.source_content || []), ...(selectedRecord.text_bindings || [])].map(c => c.text).join("\n")
-            }</p>}
+          {selectedRecord && <div className="stage-original-copy">
+            <strong>{selectedRecord.title || selectedRecord.label || ui("原文内容")}</strong>
+            <DerivedReviewDetail row={selectedRecord} stage={stageName} />
           </div>}
-          {sourceFileUrl && (!derived || !!selectedRecord && rowPages(selectedRecord).length > 0) && <iframe title={ui("阶段原文 PDF 对照")} src={`/pdf-viewer?embedded=1&fit=page&pdf=${encodeURIComponent(sourceFileUrl)}&page=${sourcePage}`} />}
+          {sourceFileUrl && selectedRecord && rowPages(selectedRecord).length > 0 && <iframe title={ui("阶段原文 PDF 对照")} src={`/pdf-viewer?embedded=1&fit=page&pdf=${encodeURIComponent(sourceFileUrl)}&page=${sourcePage}`} />}
         </div>
       </div>
     </> : preview && <div aria-label={region}>

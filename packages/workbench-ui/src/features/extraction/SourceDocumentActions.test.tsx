@@ -29,8 +29,8 @@ describe("source document Agent entry", () => {
   it("starts complete processing from the document button without a separate form", async () => {
     vi.mocked(request).mockResolvedValueOnce(null).mockResolvedValue({ task_id: "task", job_id: "job", job_status: "PENDING" });
     render(<SourceDocumentActions projectId="project" documentId="document" sourceSha256={"a".repeat(64)} mapArtifactId="" onUpdated={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Agent 提取与分析" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Agent 提取与分析" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "构建需求表" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "构建需求表" }));
     await waitFor(() => expect(vi.mocked(request).mock.calls.some(([url, options]) =>
       String(url).endsWith("/extraction-loop") && options?.method === "POST" && JSON.parse(String(options.body)).full_workflow === true,
     )).toBe(true));
@@ -49,7 +49,7 @@ describe("source document Agent entry", () => {
       stages: [{ stage: "MAP", artifact_sha256: "b".repeat(64) }] });
     vi.mocked(request).mockResolvedValue({ mode: "NATIVE_TASK", task: { job_id: "new-job", job_status: "PENDING" }, job_kind: "agent.source-item.extract-loop" });
     render(<SourceDocumentActions projectId="project" documentId="document" sourceSha256={"a".repeat(64)} mapArtifactId="" onUpdated={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "继续处理文档" }));
+    fireEvent.click(await screen.findByRole("button", { name: "继续构建" }));
     await waitFor(() => {
       const post = vi.mocked(request).mock.calls.find(([, options]) => options?.method === "POST");
       expect(post?.[0]).toContain("/delivery/continue-workflow");
@@ -68,7 +68,7 @@ describe("source document Agent entry", () => {
       show: vi.fn(), openStage: vi.fn(), historyHost: null }}>
       <SourceDocumentActions projectId="project" documentId="document" sourceSha256={sourceSha256} mapArtifactId="" onUpdated={vi.fn()} />
     </DocumentAgentContext.Provider>);
-    fireEvent.click(await screen.findByRole("button", { name: "继续处理文档" }));
+    fireEvent.click(await screen.findByRole("button", { name: "继续构建" }));
     await waitFor(() => expect(acceptTask).toHaveBeenCalledWith(resumed));
   });
 
@@ -76,7 +76,7 @@ describe("source document Agent entry", () => {
     vi.mocked(request).mockResolvedValueOnce(null);
     vi.mocked(request).mockResolvedValue({ mode: "FILL_SOURCE_ITEMS", status: "QUEUED", jobs: [{ job_id: "items", status: "PENDING" }] });
     render(<SourceDocumentActions projectId="project" documentId="document" sourceSha256={"a".repeat(64)} mapArtifactId="saved-map" onUpdated={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "继续处理文档" }));
+    fireEvent.click(await screen.findByRole("button", { name: "继续构建" }));
     expect(await screen.findByText(/先补齐缺失的原文条目，完成后可继续拆分和分析/)).toBeInTheDocument();
   });
 
@@ -102,10 +102,10 @@ describe("source document Agent entry", () => {
     const props = { projectId: "project", sourceSha256: "a".repeat(64), mapArtifactId: "", onUpdated: vi.fn(), onActivityChange: changed };
     const view = render(<SourceDocumentActions {...props} documentId="old" />);
     view.rerender(<SourceDocumentActions {...props} documentId="new" />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Agent 提取与分析" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "构建需求表" })).toBeEnabled());
     await act(async () => resolveOld({ job_id: "old-loop", job_status: "RUNNING" }));
     expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ documentId: "new", jobs: [], checking: false }));
-    expect(screen.getByRole("button", { name: "Agent 提取与分析" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "构建需求表" })).toBeEnabled();
   });
 
   it("immediately locks sibling entry points when collaboration starts, even before task discovery finishes", async () => {

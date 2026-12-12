@@ -89,6 +89,8 @@ interface NativeStructureReferenceDockProps {
   purpose?: "review" | "analysis";
   onChangePurpose?: (purpose: "review" | "analysis") => void;
   initialReasoningState?: SourceItemDeliveryState;
+  responseFocusRequest?: number;
+  onDeliveryUpdated?: () => void;
 }
 
 export interface NativeStructureAdvancementState {
@@ -134,6 +136,7 @@ interface SourceItemLedgerBranchProps {
   reviewCounts?: ReadonlyMap<string, { focus: number; attention: number; changed: number }>;
   derivedCounts?: ReadonlyMap<string, number>;
   scopeSummaries?: Record<string, SourceScopeSummaryV1>;
+  compact?: boolean;
 }
 
 type StructureColumnShares = {
@@ -1538,7 +1541,7 @@ function SourceItemLedgerBranch({
   visibleRows,
   reviewContext,
   reviewCounts,
-  derivedCounts, scopeSummaries,
+  derivedCounts, scopeSummaries, compact = false,
 }: SourceItemLedgerBranchProps) {
   const ui = useUiCopy();
   if (visibleRows && !visibleRows.has(row.row_id)) return null;
@@ -1581,8 +1584,10 @@ function SourceItemLedgerBranch({
     if (sourceItem) onSelectSourceItem(sourceItem, node);
     else onSelectStructure(node);
   };
-  const primaryLabel =
-    isSourceItem && sourceItem ? sourceItem.display_label : nodeTitle(node);
+  const originalLabel = isSourceItem && sourceItem ? sourceItem.display_label : nodeTitle(node);
+  const sourceNumber = sourceItem ? originalNumber(sourceItem) : "";
+  const primaryLabel = compact && sourceNumber && originalLabel.startsWith(`${sourceNumber} `)
+    ? originalLabel.slice(sourceNumber.length + 1) : originalLabel;
   const identifier = sourceItem
     ? sourceItem.requirement_display_id || sourceItem.source_display_id
     : "";
@@ -1639,8 +1644,8 @@ function SourceItemLedgerBranch({
             size={14}
           />
           <span>
-            <strong>{sourceItem?.source_number !== undefined && <span className="tree-source-number" title={ui("客户原编号")}>{originalNumber(sourceItem)} </span>}{primaryLabel}</strong>
-            <small>
+            <strong>{sourceItem?.source_number && <span className="tree-source-number" title={ui("客户原编号")}>{sourceNumber} </span>}{primaryLabel}</strong>
+            {!compact && <small>
               {identifier ? `${identifier} · ` : ""}
               {sourceItem
                 ? `P${sourceItem.pages.join("–P")}${
@@ -1649,16 +1654,16 @@ function SourceItemLedgerBranch({
                 : `${pageLabel(ui, node.pages)}${
                     row.is_table_structure ? ui(" · 原表") : ""
                   }`}
-            </small>
-            {sourceItem && (derivedCount > 0 || review?.has_visual_interpretation || review?.focus_areas.length) ?
+            </small>}
+            {!compact && sourceItem && (derivedCount > 0 || review?.has_visual_interpretation || review?.focus_areas.length) ?
               <small className="source-tree-review-signals">{[
                 review?.focus_areas.map(area => ui(FOCUS_LABELS[area])).join(" / "),
                 derivedCount ? ui("派生 {0}", [derivedCount]) : "",
                 review?.has_visual_interpretation ? ui("图片释读") : "",
               ].filter(Boolean).join(" · ")}</small> : null}
-            {!sourceItem && scopeCount?.focus ? <small className="source-tree-review-signals">{ui("重点分析 ")}{scopeCount.focus}{scopeCount.attention ? ui(" · 待核对 {0}", [scopeCount.attention]) : ""}</small> : null}
+            {!compact && !sourceItem && scopeCount?.focus ? <small className="source-tree-review-signals">{ui("重点分析 ")}{scopeCount.focus}{scopeCount.attention ? ui(" · 待核对 {0}", [scopeCount.attention]) : ""}</small> : null}
           </span>
-          {review?.needs_attention || review?.pending_feedback_count ? <em className="source-tree-attention">{ui("待核对")}</em> : review?.focus_areas.length ? <em className="source-tree-focus">{ui("重点")}</em> : sourceItem ? (
+          {!compact && (review?.needs_attention || review?.pending_feedback_count ? <em className="source-tree-attention">{ui("待核对")}</em> : review?.focus_areas.length ? <em className="source-tree-focus">{ui("重点")}</em> : sourceItem ? (
             <em
               className={cx(
                 "source-item-tree-role",
@@ -1671,7 +1676,7 @@ function SourceItemLedgerBranch({
             <em className="source-requirement-tree-count" title={scopeCountDetail(scopeSummaries?.[row.structure_node_id])}>
               {directItemCountLabel}
             </em>
-          ) : null}
+          ) : null)}
         </button>
       </div>
       {expanded ? (
@@ -1694,6 +1699,7 @@ function SourceItemLedgerBranch({
               reviewCounts={reviewCounts}
               derivedCounts={derivedCounts}
               scopeSummaries={scopeSummaries}
+              compact={compact}
             />
           ))}
         </ul>
@@ -1719,6 +1725,8 @@ export function NativeStructureReferenceDock({
   purpose = "review",
   onChangePurpose,
   initialReasoningState,
+  responseFocusRequest,
+  onDeliveryUpdated,
   sourceReader,
 }: NativeStructureReferenceDockProps) {
   const ui = useUiCopy();
@@ -1726,8 +1734,11 @@ export function NativeStructureReferenceDock({
   const viewerUrl = host.pdfViewerUrl(sourceFileUrl, 1, true);
   const viewerOrigin = new URL(viewerUrl, window.location.origin).origin;
   const documentAgent = useDocumentAgent();
+  const threeColumn = documentAgent?.producer === "NATIVE";
   const externalContentIdentity = sourceReader ? `${sourceReader.reference.artifact_id}:${sourceReader.outline?.baseline?.artifact_sha256 || sourceReader.revision_id}` : undefined;
   const [reviewPresentation, setReviewPresentation] = useState<"table" | "source">(() => documentAgent ? "table" : "source");
+  const sourceRequirementMode = mode === "SOURCE_REQUIREMENTS";
+  const showLedger = sourceRequirementMode && (threeColumn || reviewPresentation === "table");
 
   const [reference, setReference] =
     useState<NativeStructureReferencePublicV1 | null>(null);
@@ -1778,14 +1789,16 @@ export function NativeStructureReferenceDock({
   const [sourceRequirementOutline, setSourceRequirementOutline] =
     useState<SourceRequirementBaselineOutlineV1 | null>(null);
   const nativeReasoning = useSourceItemReasoning(projectId, documentId,
-    !sourceReader && mode === "SOURCE_REQUIREMENTS" ? sourceRequirementOutline?.baseline.artifact_sha256 || "" : "", initialReasoningState);
+    !sourceReader && mode === "SOURCE_REQUIREMENTS" ? sourceRequirementOutline?.baseline.artifact_sha256 || "" : "", initialReasoningState, onDeliveryUpdated);
   const sourceItemReasoning = sourceReader ? { ...nativeReasoning,
     scopeKey: sourceReader.responseScope || `${projectId}:${documentId}:${sourceSha256}:${sourceReader.outline?.baseline?.artifact_sha256 || sourceReader.revision_id}`,
     state: sourceReader.reasoning ? { ...sourceReader.reasoning, analysis_policy: sourceReader.analysis_policy } : null,
     saveEngineerResponse: sourceReader.saveEngineerResponse || (async () => { throw new Error("当前连接尚未提供人工响应保存能力。"); }),
     loadEngineerResponses: sourceReader.loadEngineerResponses || (async () => { throw new Error("当前连接尚未提供人工响应读取能力。"); }),
     run: async () => { throw new Error("请在关联外部会话中发起分析或拆分。"); },
-  } : nativeReasoning;
+  } : onDeliveryUpdated ? { ...nativeReasoning, saveEngineerResponse: async (
+    ...args: Parameters<typeof nativeReasoning.saveEngineerResponse>
+  ) => { await nativeReasoning.saveEngineerResponse(...args); onDeliveryUpdated(); } } : nativeReasoning;
   const previewReader = useMemo<SourcePreviewReader | undefined>(() => sourceRequirementOutline ? {
     scope: `${projectId}:${documentId}:${sourceSha256}:${sourceReader?.revision_id || sourceRequirementOutline.baseline.artifact_sha256}`,
     sourceSha256, baselineSha256: sourceRequirementOutline.baseline.artifact_sha256,
@@ -2521,9 +2534,11 @@ export function NativeStructureReferenceDock({
       }
       return next;
     });
-    const firstPage = savedStructure ? firstNode.pages[0] : firstSourceItem.pages[0];
-    if (firstPage) onPageChange(firstPage);
+    const restoredSelection = Boolean(savedStructure) || saved.sourceItemId === firstSourceItem.source_record_id;
+    const pages = savedStructure ? firstNode.pages : firstSourceItem.pages;
+    if (pages[0] && !(restoredSelection && pages.includes(activePage))) onPageChange(pages[0]);
   }, [
+    activePage,
     documentId,
     mode,
     onPageChange,
@@ -2913,7 +2928,7 @@ export function NativeStructureReferenceDock({
   const visibleDerivedIds = useMemo(() => new Set(visibleResponseUnits.filter(unit => baseReviewFilter.matched.has(unit.sourceId)).map(unit => unit.id)), [visibleResponseUnits, baseReviewFilter]);
   useEffect(() => { setSelectedDerived(null); setCollapsedDerivedIds(new Set()); }, [analysisQueue, deferredReviewQuery, reviewCategory, reviewView, reviewTopic, positionKey]);
   const reviewFilter = useMemo(() => {
-    if (purpose !== "analysis" || !sourceItemReasoning.state) return baseReviewFilter;
+    if (threeColumn || purpose !== "analysis" || !sourceItemReasoning.state) return baseReviewFilter;
     const matched = new Set(visibleResponseUnits.map(unit => unit.sourceId).filter(id => baseReviewFilter.matched.has(id)));
     const visible = new Set<string>(), ancestors = new Set<string>();
     for (const row of sourceItemLedgerRowsById.values()) {
@@ -2923,7 +2938,7 @@ export function NativeStructureReferenceDock({
       while (parent && !ancestors.has(parent)) { ancestors.add(parent); visible.add(parent); parent = sourceItemLedgerRowsById.get(parent)?.parent_row_id || null; }
     }
     return { ...baseReviewFilter, matched, visible, ancestors, active: true };
-  }, [purpose, sourceItemReasoning.state, visibleResponseUnits, baseReviewFilter, sourceItemLedgerRowsById]);
+  }, [threeColumn, purpose, sourceItemReasoning.state, visibleResponseUnits, baseReviewFilter, sourceItemLedgerRowsById]);
   useEffect(() => setFilterCollapsed(new Set()), [deferredReviewQuery, reviewView, reviewCategory, reviewTopic, analysisQueue]);
   const reviewExpandedIds = useMemo(() => {
     if (!reviewFilter.active) return expandedIds;
@@ -2985,7 +3000,7 @@ export function NativeStructureReferenceDock({
     const key = `${positionKey}:${selectedTableRowId}:${reviewPresentation}:${reviewRequest.value ? "indexed" : "basic"}`;
     if (mode !== "SOURCE_REQUIREMENTS" || !selectedLedgerRowId || locatedReviewRow.current === key) return;
     const frame = requestAnimationFrame(() => {
-      const element = reviewPresentation === "table"
+      const element = showLedger
         ? treeViewportRef.current?.querySelector<HTMLElement>(`[data-ledger-row="${CSS.escape(selectedTableRowId)}"]`)
         : treeRef.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(selectedLedgerRowId)}"]`);
       if (element) {
@@ -3002,7 +3017,7 @@ export function NativeStructureReferenceDock({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [positionKey, selectedLedgerRowId, selectedTableRowId, selectedDerivedId, mode, visibleSourceItemLedgerRows, reviewRequest.value, reviewPresentation]);
+  }, [positionKey, selectedLedgerRowId, selectedTableRowId, selectedDerivedId, mode, visibleSourceItemLedgerRows, reviewRequest.value, showLedger]);
   const selectedSourceItem = selectedSourceItemId
     ? sourceItemsById.get(selectedSourceItemId) || null
     : null;
@@ -3540,6 +3555,17 @@ export function NativeStructureReferenceDock({
     return () => window.removeEventListener("message", listener);
   }, [activePage, onPageChange, syncPdf, viewerOrigin]);
 
+  const handledResponseRequest = useRef(0);
+  useEffect(() => {
+    if (!responseFocusRequest || handledResponseRequest.current === responseFocusRequest ||
+        purpose !== "analysis" || !reference || !sourceRequirementOutline) return;
+    handledResponseRequest.current = responseFocusRequest;
+    if (selectedSourceItem?.requirementness === "REQUIREMENT") return;
+    const item = sourceRequirementOutline.records.find(record => record.requirementness === "REQUIREMENT");
+    const node = item && nodesById.get(item.node_id);
+    if (item && node) selectSourceItem(item, node);
+  }, [responseFocusRequest, purpose, reference, sourceRequirementOutline, selectedSourceItem, nodesById]);
+
   if (
     (loading && !reference && !displayWorkingRevision) ||
     (notAvailable && !displayWorkingRevision)
@@ -3630,7 +3656,7 @@ export function NativeStructureReferenceDock({
     else selectNode(owner);
     if (derivedId && sourceItem) selectDerivedUnit(row, derivedId);
     requestAnimationFrame(() => {
-      const element = reviewPresentation === "table"
+      const element = showLedger
         ? treeViewportRef.current?.querySelector<HTMLElement>(`[data-ledger-row="${CSS.escape(derivedId ? derivedTableRowId(derivedId) : row.row_id)}"] .ledger-select`)
         : treeRef.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(row.row_id)}"]`);
       element?.focus(); element?.scrollIntoView?.({ block: "nearest" });
@@ -4184,7 +4210,8 @@ export function NativeStructureReferenceDock({
     : hostVerifiedD2Active
       ? `第 ${displayWorkingRevision?.revision || 0} 版工作结构已通过来源验证。${workingRevisionActive ? "当前为局部结果，其余范围尚未发布；可先核对已恢复的正文和表格。" : ""}`
       : legacyStructureAgentCurrentAction;
-  const sourceRequirementMode = mode === "SOURCE_REQUIREMENTS";
+  const showOriginalInTable = !threeColumn && showLedger && compactPanel === "source";
+  const sourceFindings = sourceReader?.source_findings || sourceRequirementOutline?.source_findings || reference?.source_findings;
   const sourceRequirementRunJob = sourceRequirementRunStatus?.job || null;
   const sourceRequirementRunJobStatus =
     sourceRequirementRunJob?.status || sourceRequirementRunStatus?.status || "IDLE";
@@ -4618,8 +4645,8 @@ export function NativeStructureReferenceDock({
         }
       }}
     >
-      <header className="native-hierarchy-header">
-        <span className="native-hierarchy-agent-mark" aria-hidden="true">
+      {(!threeColumn || !!sourceFindings?.findings?.length) && <header className="native-hierarchy-header">
+        {!threeColumn && <><span className="native-hierarchy-agent-mark" aria-hidden="true">
           <Icon name="split" size={15} />
         </span>
         <div className="native-hierarchy-identity">
@@ -4641,7 +4668,7 @@ export function NativeStructureReferenceDock({
           {workingStructureProjection ? (
             <span>{ui("工作投影 · 待原文复验")}</span>
           ) : null}
-        </div>
+        </div></>}
         <section
           hidden={Boolean(documentAgent) || Boolean(sourceReader) || sourceRequirementMode && !sourceRequirementRunActive && !sourceRequirementRunFailed}
           className={cx(
@@ -4669,7 +4696,7 @@ export function NativeStructureReferenceDock({
           <strong>{agentStatusTitle}</strong>
           <span title={agentCurrentAction}>{agentCurrentAction}</span>
         </section>
-        {!sourceRequirementMode && tree ? (
+        {!threeColumn && !sourceRequirementMode && tree ? (
           <button
             type="button"
             className={cx(
@@ -4683,20 +4710,20 @@ export function NativeStructureReferenceDock({
             {ui("全文概览")}
           </button>
         ) : null}
-        {!sourceReader && sourceRequirementMode && sourceRequirementOutline && purpose === "analysis" ? <SourceItemDeliveryActions workflow={sourceItemReasoning} /> : null}
+        {!threeColumn && !sourceReader && sourceRequirementMode && sourceRequirementOutline && purpose === "analysis" ? <SourceItemDeliveryActions workflow={sourceItemReasoning} /> : null}
         {!sourceReader && sourceRequirementMode && sourceRequirementOutline && <SourceItemAgentLoop projectId={projectId} documentId={documentId}
           sourceSha256={sourceSha256} baselineSha256={sourceRequirementOutline.baseline.artifact_sha256}
           selectedSourceItemId={selectedSourceItemId} selectedLabel={selectedSourceItem?.requirement_display_id || selectedSourceItem?.source_display_id || undefined} onUpdated={() => setSourceRequirementRefreshToken(value => value + 1)} />}
-        {sourceRequirementMode && (documentAgent || sourceReader) && <div className="review-presentation-tabs" role="group" aria-label={ui("审阅方式")}>
+        {!threeColumn && sourceRequirementMode && (documentAgent || sourceReader) && <div className="review-presentation-tabs" role="group" aria-label={ui("审阅方式")}>
           <button type="button" aria-pressed={reviewPresentation === "table"} title={ui("逐项检查编号、分类、派生和响应；保持当前查看版本")} onClick={() => { setReviewPresentation("table"); setCompactPanel("content"); setWideReading(false); }}><Icon name="matrix" size={14} />{ui("条目台账")}</button>
           <button type="button" aria-pressed={reviewPresentation === "source"} title={ui("核对结构、完整内容和原页；切换不会重新提取")} onClick={() => { setReviewPresentation("source"); setWideReading(false); }}><Icon name="tree" size={14} />{ui("原页对照")}</button>
         </div>}
-        {sourceRequirementMode && showSourcePreview && (!(documentAgent || sourceReader) || reviewPresentation === "source") && <button type="button" className="button secondary compact source-review-wide-toggle"
+        {!threeColumn && sourceRequirementMode && showSourcePreview && (!(documentAgent || sourceReader) || reviewPresentation === "source") && <button type="button" className="button secondary compact source-review-wide-toggle"
           aria-pressed={wideReading} onClick={() => { setWideReading(value => !value); setCompactPanel("content"); }}>
           {wideReading ? ui("恢复 PDF 对照") : ui("宽屏阅读")}</button>}
         {!sourceReader && (documentAgent ? documentAgent.historyHost ? createPortal(legacyHistory, documentAgent.historyHost) : null : legacyHistory)}
-        <SourceFindingsPanel value={sourceReader?.source_findings || sourceRequirementOutline?.source_findings || reference?.source_findings} sourceSha256={sourceSha256}
-          onLocate={(nodeId, page) => { const row = sourceItemLedgerRowsById.get(nodeId); const node = nodesById.get(nodeId); if (row) focusSourceItemLedgerRow(row); else if (node) focusTreeNode(node); if (page) onPageChange(page); setReviewPresentation("source"); setCompactPanel("source"); }} />
+        {(!threeColumn || !!sourceFindings?.findings?.length) && <SourceFindingsPanel value={sourceFindings} sourceSha256={sourceSha256}
+          onLocate={(nodeId, page) => { const row = sourceItemLedgerRowsById.get(nodeId); const node = nodesById.get(nodeId); if (row) focusSourceItemLedgerRow(row); else if (node) focusTreeNode(node); if (page) onPageChange(page); setCompactPanel("source"); if (!threeColumn) setReviewPresentation("source"); }} />}
         {!sourceReader && !sourceRequirementMode && !documentAgent ? (
           <ol
             className="native-hierarchy-progress-strip"
@@ -4714,13 +4741,15 @@ export function NativeStructureReferenceDock({
             ))}
           </ol>
         ) : null}
-      </header>
+      </header>}
 
       {!sourceReader && purpose === "analysis" && <details className="analysis-knowledge-scope">
         <summary>{ui("下次分析依据 ")}<span>{sourceItemReasoning.knowledgeSelection.ids === null ? ui("项目默认资料") : ui("已选 {0} 份资料", [sourceItemReasoning.knowledgeSelection.ids.length])}</span></summary>
         <ProjectKnowledgePanel projectId={projectId} selection={{ ids: sourceItemReasoning.knowledgeSelection.ids, onChange: sourceItemReasoning.knowledgeSelection.setIds, durable: sourceItemReasoning.knowledgeSelection.durable, disabled: sourceItemReasoning.busy }} />
+        {threeColumn && <button type="button" className="button secondary compact"
+          disabled={!sourceItemReasoning.state || sourceItemReasoning.busy} onClick={() => void sourceItemReasoning.run("analysis")}>{ui("分析全部需求")}</button>}
       </details>}
-      {purpose === "analysis" && <section className="response-queue-bar" aria-label={ui("响应工作队列")}>
+      {!threeColumn && purpose === "analysis" && <section className="response-queue-bar" aria-label={ui("响应工作队列")}>
         <div><strong>{ui("响应工作队列")}</strong><span>{ui("按实际分析单元计数 · 保留完整原文关系")}</span></div>
         <div className="response-queue-filters">{ANALYSIS_QUEUES.map(([value, label]) => <button key={value} type="button" disabled={!sourceItemReasoning.state} aria-pressed={analysisQueue === value} onClick={() => setAnalysisQueue(value)}>{label}<span>{sourceItemReasoning.state ? responseUnits.filter(unit => inAnalysisQueue(unit, value)).length : "…"}</span></button>)}</div>
       </section>}
@@ -4773,7 +4802,9 @@ export function NativeStructureReferenceDock({
                 hasSourcePreview && "has-source",
                 sourceRequirementMode && "is-source-requirement-workbench",
                 wideReading && "is-wide-reading",
-                sourceRequirementMode && reviewPresentation === "table" && "is-table-view",
+                !threeColumn && showLedger && "is-table-view",
+                showOriginalInTable && "is-table-source",
+                threeColumn && "is-source-three-column",
               )}
               data-compact-panel={compactPanel}
               style={
@@ -4791,7 +4822,7 @@ export function NativeStructureReferenceDock({
                   sourceRequirementMode ? ui("原文层级与条目") : ui("文档标题树")
                 }
               >
-                {sourceRequirementMode ? <SourceReviewToolbar analysisMode={purpose === "analysis"}
+                {sourceRequirementMode ? <SourceReviewToolbar analysisMode={purpose === "analysis"} compact={threeColumn}
                   query={reviewQuery} onQuery={setReviewQuery} view={reviewView} onView={setReviewView}
                   category={reviewCategory} onCategory={setReviewCategory} topic={reviewTopic} onTopic={setReviewTopic}
                   more={reviewMore} onMore={setReviewMore}
@@ -4808,7 +4839,7 @@ export function NativeStructureReferenceDock({
                     const exact = visibleResponseUnits.find(unit => unit.sourceId === row.source_item_id && unit.displayId?.toLocaleLowerCase() === reviewQuery.trim().toLocaleLowerCase());
                     focusSourceItemLedgerRow(row, exact && exact.id !== row.source_item_id ? exact.id : undefined);
                   } }}
-                /> : <>
+                /> : !threeColumn && <>
                 <header>
                   <div>
                     <strong>{sourceRequirementMode ? ui("原文层级") : ui("文档标题树")}</strong>
@@ -4856,11 +4887,17 @@ export function NativeStructureReferenceDock({
                   {ui("↑↓ 浏览 · ←→ 层级 · ⇧←→ 当前分支 · Home/End 首尾")}
                 </div>
                 </>}
-                {sourceRequirementMode && reviewPresentation === "table" ? <SourceLedgerTable
-                  previewReader={previewReader}
+                {showLedger ? <SourceLedgerTable
+                  sidebar={threeColumn} previewReader={threeColumn ? undefined : previewReader}
                   rows={visibleSourceItemLedgerRows} nodes={nodesById} records={sourceItemsById} selectedId={selectedLedgerRowId}
-                  expandedIds={reviewExpandedIds} onSelect={focusSourceItemLedgerRow}
-                  selectedDerivedId={selectedDerivedId} onSelectDerived={focusSourceItemLedgerRow}
+                  expandedIds={reviewExpandedIds} onSelect={row => {
+                    focusSourceItemLedgerRow(row);
+                    if (hasSourcePreview) setCompactPanel("source");
+                  }}
+                  selectedDerivedId={selectedDerivedId} onSelectDerived={(row, derivedId) => {
+                    focusSourceItemLedgerRow(row, derivedId);
+                    if (hasSourcePreview) setCompactPanel("source");
+                  }}
                   collapsedDerivedIds={collapsedDerivedIds} visibleDerivedIds={visibleDerivedIds}
                   onToggleDerived={sourceId => { setCollapsedDerivedIds(values => { const next = new Set(values); if (next.has(sourceId)) next.delete(sourceId); else next.add(sourceId); return next; }); if (selectedDerived?.sourceId === sourceId) setSelectedDerived(null); }}
                   onToggle={id => { if (reviewFilter.active) setFilterCollapsed(values => { const next = new Set(values); if (reviewExpandedIds.has(id)) next.add(id); else next.delete(id); return next; }); else toggleNode(id); }}
@@ -4903,6 +4940,7 @@ export function NativeStructureReferenceDock({
                             reviewCounts={reviewCountsByRow}
                             derivedCounts={derivedCounts}
                             scopeSummaries={sourceRequirementOutline?.scope_summaries || sourceReader?.scope_summaries}
+                            compact={threeColumn}
                           />
                         ))
                     : tree.root_ids
@@ -4921,7 +4959,7 @@ export function NativeStructureReferenceDock({
                             selectedId={selectedNode.node_id}
                             onSelect={selectNode}
                             onToggle={toggleNode}
-                            showStructureFindings
+                            showStructureFindings={!threeColumn}
                             workingAffectedScopeIds={workingAffectedScopeIds}
                           />
                         ))}
@@ -5064,9 +5102,11 @@ export function NativeStructureReferenceDock({
                     review={reviewRequest.value?.records[selectedSourceItemId]}
                     capabilities={reviewRequest.value?.capabilities}
                     analysisMode={purpose === "analysis"}
-                    onChangePurpose={onChangePurpose}
+                    inlineSource={threeColumn}
+                    focusResponseRequest={responseFocusRequest}
+                    onChangePurpose={!threeColumn || purpose === "analysis" ? onChangePurpose : undefined}
                     analysisUnitIds={purpose === "analysis" || reviewPresentation === "table" ? visibleResponseUnits.filter(unit => unit.sourceId === selectedSourceItemId && baseReviewFilter.matched.has(unit.sourceId)).map(unit => unit.id) : undefined}
-                    tableView={reviewPresentation === "table"} selectedDerivedUnitId={selectedDerivedId}
+                    tableView={!threeColumn && showLedger} selectedDerivedUnitId={selectedDerivedId}
                     onAnalysisUnitChange={unitId => { if (selectedSourceItemLedgerRow) selectDerivedUnit(selectedSourceItemLedgerRow, unitId); }}
                     sourceHeading={selectedSourceItemLedgerRow?.is_one_to_one_item && !["AGENT_SURVEY_LABEL", "DERIVED_FROM_VISIBLE_TABLE_ROLE"].includes(selectedNode.title_authority) ? nodeTitle(selectedNode) : undefined}
                     onNextReviewItem={() => { if (nextReviewRow) focusSourceItemLedgerRow(nextReviewRow); }}
@@ -5076,8 +5116,8 @@ export function NativeStructureReferenceDock({
                     tableModelsById={verifiedTableModelsById}
                     activePage={activePage}
                     onPageChange={onPageChange}
-                    onShowSource={() => { setReviewPresentation("source"); setCompactPanel("source"); }}
-                    onLocateNative={ids => { setReviewPresentation("source"); setNativeFocusIds(ids); setCompactPanel("source"); }}
+                    onShowSource={() => { if (!threeColumn) setReviewPresentation("source"); setCompactPanel("source"); }}
+                    onLocateNative={ids => { if (!threeColumn) setReviewPresentation("source"); setNativeFocusIds(ids); setCompactPanel("source"); }}
                     onEvidenceChange={setSourceRequirementOverlays}
                     onFeedbackSaved={() =>
                       setSourceRequirementRefreshToken((value) => value + 1)
@@ -5729,6 +5769,7 @@ export function NativeStructureReferenceDock({
 
               {hasSourcePreview && isOfficeSource ? (
                 <section className="native-hierarchy-source" aria-label={ui("Office 原文对照")}>
+                  {showOriginalInTable && <button type="button" className="button ghost compact" onClick={() => setCompactPanel("content")}>{ui("收起原文")}</button>}
                   <NativeOfficeSourceView projectId={projectId} documentId={documentId} sourceSha256={sourceSha256}
                     sourceFileUrl={sourceFileUrl} focusIds={nativeFocusIds.length ? nativeFocusIds
                       : (selectedNode.source_anchors || []).map(anchor => anchor.source_handle || anchor.anchor_id)} />
@@ -5741,15 +5782,17 @@ export function NativeStructureReferenceDock({
                   <header>
                     <div>
                       <strong>{ui("原文 PDF")}</strong>
-                      <span>
+                      {(!threeColumn || approximateOverlayCount > 0) && <span>
                         {selectedOverlays.length
                           ? approximateOverlayCount
                             ? ui("{0} 个框 · {1} 个粗定位", [selectedOverlays.length, approximateOverlayCount])
                             : ui("{0} 个精确框", [selectedOverlays.length])
                           : ui("当前页")}
-                      </span>
+                      </span>}
                     </div>
-                    <a
+                    {threeColumn && !host.readOnly && selectedSourceItemId && <button type="button" className="button ghost compact" onClick={() => documentAgent?.show("", "selected")}>{ui("补充意见")}</button>}
+                    {showOriginalInTable && <button type="button" className="button ghost compact" onClick={() => setCompactPanel("content")}>{ui("收起原文")}</button>}
+                    {!threeColumn && <a
                       className="button ghost compact native-hierarchy-source-open"
                       href={host.pdfViewerUrl(sourceFileUrl, activePage, false)}
                       target="_blank"
@@ -5758,7 +5801,7 @@ export function NativeStructureReferenceDock({
                       title={ui("在新窗口打开原文 PDF")}
                     >
                       <Icon name="external" size={14} />
-                    </a>
+                    </a>}
                   </header>
                   <iframe
                     key={sourceFileUrl}

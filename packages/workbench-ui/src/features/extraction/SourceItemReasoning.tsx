@@ -43,7 +43,7 @@ function agentRoot(projectId: string, documentId: string) {
   return `/api/projects/${encodeURIComponent(projectId)}/sor-documents/${encodeURIComponent(documentId)}/agent-structure`;
 }
 
-export function useSourceItemReasoning(projectId: string, documentId: string, baselineSha: string, initialState?: SourceItemDeliveryState | null) {
+export function useSourceItemReasoning(projectId: string, documentId: string, baselineSha: string, initialState?: SourceItemDeliveryState | null, onDeliveryUpdated?: () => void) {
   const host = useWorkbenchHost();
   const root = agentRoot(projectId, documentId);
   const key = `${root}:${baselineSha}`;
@@ -82,14 +82,15 @@ export function useSourceItemReasoning(projectId: string, documentId: string, ba
         setJob(next);
         if (!["PENDING", "RUNNING"].includes(next.status)) {
           setRefresh(value => value + 1);
-          if (next.status !== "SUCCEEDED") setError(next.progress?.message || "本次任务未完成，已有结果仍保留。可重试当前操作。");
+          if (next.status === "SUCCEEDED") onDeliveryUpdated?.();
+          else setError(next.progress?.message || "本次任务未完成，已有结果仍保留。可重试当前操作。");
         }
       }).catch(cause => {
         if (!controller.signal.aborted) setError(`读取任务进度失败：${cause.message}。请刷新状态。`);
       });
     }, 3000);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [job, root]);
+  }, [job, root, onDeliveryUpdated]);
 
   const run = useCallback(async (action: "decomposition" | "analysis", sourceItemId?: string) => {
     if (!state || pending || ["PENDING", "RUNNING"].includes(job?.status || "")) return;
@@ -300,9 +301,6 @@ export function SourceItemReasoningDetail({ workflow, sourceItemId, requirementI
         {showUnitText && unit.text && <p>{unit.text}</p>}
         {unit.source_excerpts?.length ? <details><summary>{ui("派生依据")}</summary>{unit.source_excerpts.map((part, index) =>
           <p key={index}>{part.text}{part.page ? <button type="button" onClick={() => onPageChange(part.page!)}>P{part.page}</button> : null}</p>)}</details> : null}
-        {!reviewMode && purpose !== "review" && <EngineerOpinion unitId={unit.unitId} view={state?.engineer_responses} onSave={workflow.saveEngineerResponse} onLoad={workflow.loadEngineerResponses} readOnly={engineerReadOnly}
-          defaultExpanded draftScope={workflow.scopeKey} suggestion={decision} />}
-        {!reviewMode && purpose !== "review" && host.nativeEvidence === true && !host.readOnly && !readOnly && workflow.sourceEvidenceScope?.projectId && <button type="button" className="button secondary compact native-evidence-review-trigger" disabled={!state || workflow.busy} onClick={() => setEvidenceUnit({ id: unit.unitId, label: unit.requirement_display_id })}>{ui("核对证据并准备评审草稿")}</button>}
         {decision && <div className="analysis-suggestion"><strong>{engineer?.state === "CURRENT" ? ui("AI分析建议（保留）") : ui("Agent 分析建议")}</strong><details className="analysis-rationale" open={reviewMode}><summary>{ui("判断依据")}</summary><p>{decision.reason}</p></details>{decision.clarification_question && <p><strong>{ui("待补充：")}</strong>{decision.clarification_question}</p>}
           {decision.evidence.map((citation, index) => {
             const fact = state?.assessments?.evidence_catalog[citation.fact_id];
@@ -311,6 +309,9 @@ export function SourceItemReasoningDetail({ workflow, sourceItemId, requirementI
               {sourceUrl ? <a href={`${sourceUrl}${fact?.source_ref?.location?.page_number ? `#page=${fact.source_ref.location.page_number}` : ""}`} target="_blank" rel="noreferrer">{fact?.document_name || ui("打开引用原件")}{fact?.source_ref?.location?.page_number ? ` · P${fact.source_ref.location.page_number}` : ""}</a> : <>{fact?.document_name || fact?.document_id || ui("内部资料")}{fact?.source_ref?.location?.page_number ? ` · P${fact.source_ref.location.page_number}` : ""}</>}
             </cite></blockquote>;
           })}</div>}
+        {!reviewMode && purpose !== "review" && <EngineerOpinion unitId={unit.unitId} view={state?.engineer_responses} onSave={workflow.saveEngineerResponse} onLoad={workflow.loadEngineerResponses} readOnly={engineerReadOnly}
+          defaultExpanded draftScope={workflow.scopeKey} suggestion={decision} />}
+        {!reviewMode && purpose !== "review" && host.nativeEvidence === true && !host.readOnly && !readOnly && workflow.sourceEvidenceScope?.projectId && <button type="button" className="button secondary compact native-evidence-review-trigger" disabled={!state || workflow.busy} onClick={() => setEvidenceUnit({ id: unit.unitId, label: unit.requirement_display_id })}>{ui("核对证据并准备评审草稿")}</button>}
       </article>;
     })}
     {evidenceUnit && state && <NativeEvidenceReview key={`${workflow.scopeKey}:${evidenceUnit.id}`} scope={workflow.sourceEvidenceScope} unitIds={[evidenceUnit.id]} unitLabel={evidenceUnit.label}

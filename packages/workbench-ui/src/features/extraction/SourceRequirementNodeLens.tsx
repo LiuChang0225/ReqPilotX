@@ -48,6 +48,8 @@ interface SourceItemLensProps {
   nextReviewLabel?: string;
   capabilities?: SourceItemReviewContext["capabilities"];
   analysisMode?: boolean;
+  inlineSource?: boolean;
+  focusResponseRequest?: number;
   onChangePurpose?: (purpose: "review" | "analysis") => void;
   analysisUnitIds?: string[];
   tableView?: boolean; selectedDerivedUnitId?: string; onAnalysisUnitChange?: (unitId: string) => void;
@@ -144,6 +146,8 @@ export function SourceItemLens({
   nextReviewLabel = "下一项",
   capabilities,
   analysisMode = false,
+  inlineSource = false,
+  focusResponseRequest,
   onChangePurpose,
   analysisUnitIds,
   tableView = false, selectedDerivedUnitId, onAnalysisUnitChange,
@@ -200,6 +204,17 @@ export function SourceItemLens({
   const reviewHeaderRef = useRef<HTMLElement | null>(null);
   const originalRef = useRef<HTMLElement | null>(null);
   const derivedRef = useRef<HTMLDivElement | null>(null);
+  const lastResponseRequest = useRef(0);
+  useEffect(() => {
+    if (!focusResponseRequest || lastResponseRequest.current === focusResponseRequest || !responseMode || !detail) return;
+    const opinion = derivedRef.current?.querySelector<HTMLElement>(".engineer-opinion");
+    if (!opinion) return;
+    lastResponseRequest.current = focusResponseRequest;
+    const form = opinion.querySelector("details");
+    if (form) form.open = true;
+    opinion.scrollIntoView?.({ block: "start" });
+    (opinion.querySelector("select") || form?.querySelector("summary"))?.focus({ preventScroll: true });
+  }, [detail, focusResponseRequest, responseMode, selectedAnalysisUnit]);
   const imageReadingRef = useRef<HTMLElement | null>(null);
   const changesRef = useRef<HTMLElement | null>(null);
 
@@ -554,6 +569,11 @@ export function SourceItemLens({
     requestAnimationFrame(() => feedbackInputRef.current?.focus({ preventScroll: true }));
   };
   const history = detail?.record.feedbacks || [];
+  const ownedImages = detail?.record.image_bindings || [];
+  const ownedImageIds = new Set(ownedImages.map(binding => binding.anchor_id));
+  const originalImages = inlineSource
+    ? [...ownedImages, ...(detail?.record.related_images || []).filter(binding => !ownedImageIds.has(binding.anchor_id))]
+    : ownedImages;
 
   const originalBlock = detail ? (
 <section ref={originalRef} className="source-review-original" aria-label={ui("本条原文与证据")}>
@@ -577,7 +597,7 @@ export function SourceItemLens({
                 fitContainer compactRecord recordFocus={recordFocus} projectId={projectId} documentId={documentId} sourceSha256={sourceSha256}
                 onPageChange={page => { onPageChange(page); onShowSource(); }} />
             </section> : selected.logical_table_scope_id ? <div className="source-requirement-state" role="status">{ui("正在还原当前原文条目的结构化表格内容…")}</div> : null}
-            {detail.record.image_bindings?.map(binding => <SourceItemImage key={binding.anchor_id} binding={binding}
+            {originalImages.map(binding => <SourceItemImage key={binding.anchor_id} binding={binding}
               projectId={projectId} documentId={documentId} sourceId={selected.source_display_id} onLocateNative={onLocateNative}
               onLocate={page => { onPageChange(page); onShowSource(); }} />)}
           </section>
@@ -614,7 +634,7 @@ export function SourceItemLens({
               </div>
             </div>
             <nav className="source-review-shortcuts" aria-label={ui("本条审阅操作")}>
-              <button type="button" onClick={() => { setOriginalOpen(true); requestAnimationFrame(() => jump(originalRef.current)); }}>{ui("原文")}</button>
+              {!inlineSource && <button type="button" onClick={() => { setOriginalOpen(true); requestAnimationFrame(() => jump(originalRef.current)); }}>{ui("原文")}</button>}
               {children.length > 0 && !parentOverview && !selectedChild && <button type="button" onClick={() => jump(derivedRef.current)}>{ui("派生 ")}{children.length}</button>}
               {detail.record.visual_interpretation?.text && <button type="button" onClick={() => jump(imageReadingRef.current)}>{ui("图与释读")}</button>}
               {review?.changed_from_previous === true && <button type="button" onClick={() => jump(changesRef.current)}>{ui("本次变化")}</button>}
@@ -633,8 +653,8 @@ export function SourceItemLens({
             {!analysisMode && <button type="button" className="button secondary compact" disabled={Boolean(sourceReader) || reasoning?.busy} onClick={() => void reasoning?.run("decomposition", selectedSourceItemId)}>{ui("检查本条拆分")}</button>}
             {analysisMode && <button type="button" className="button secondary compact" disabled={Boolean(sourceReader) || reasoning?.busy} onClick={() => void reasoning?.run("analysis", selectedSourceItemId)}>{ui("分析本条派生项")}</button>}
           </div></section>}
-          {responseMode && analysisBlock}
-          {responseMode ? <details className="analysis-original" open={originalOpen} onToggle={event => setOriginalOpen(event.currentTarget.open)}><summary>{ui("客户原文与图表 · 展开核对完整内容")}</summary>{originalBlock}</details> : originalBlock}
+          {!inlineSource && responseMode && analysisBlock}
+          {responseMode && !inlineSource ? <details className="analysis-original" open={originalOpen} onToggle={event => setOriginalOpen(event.currentTarget.open)}><summary>{ui("客户原文与图表 · 展开核对完整内容")}</summary>{originalBlock}</details> : originalBlock}
 
           {Boolean(detail.record.context_source_items?.length) && <details className="source-requirement-shared-context">
             <summary>{ui("关联原文与条件 · ")}{detail.record.context_source_items!.length}{ui(" 项")}</summary>
@@ -655,7 +675,9 @@ export function SourceItemLens({
             </article>)}
           </details>}
 
-          {detail.record.visual_interpretation?.text ? <section ref={imageReadingRef} className="source-review-image-reading" aria-label={ui("Agent 图片释读")}>
+          {inlineSource && detail.record.visual_interpretation?.text ? <details ref={element => { imageReadingRef.current = element; }} className="source-review-image-reading">
+            <summary>{ui("Agent 图片释读")}</summary><p>{detail.record.visual_interpretation.text}</p>
+          </details> : !inlineSource && detail.record.visual_interpretation?.text ? <section ref={imageReadingRef} className="source-review-image-reading" aria-label={ui("Agent 图片释读")}>
             <header><strong>{ui("Agent 图片释读")}</strong><span>{ui("待核对 · 以原图为准")}</span></header>
             {detail.record.related_images?.length ? <details className="source-review-original-images"><summary>{ui("放大本条原图（")}{detail.record.related_images.length}）</summary>
               {detail.record.related_images.map(binding => <SourceItemImage key={binding.anchor_id} binding={binding}
@@ -663,14 +685,14 @@ export function SourceItemLens({
                 onLocate={page => { onPageChange(page); onShowSource(); }} />)}
             </details> : null}
             <p>{detail.record.visual_interpretation.text}</p>
-          </section> : detail.record.related_images?.length ? <details className="source-requirement-shared-context">
+          </section> : !inlineSource && detail.record.related_images?.length ? <details className="source-requirement-shared-context">
             <summary>{ui("本条来源图像（")}{detail.record.related_images.length}）</summary>
             {detail.record.related_images.map(binding => <SourceItemImage key={binding.anchor_id} binding={binding}
               projectId={projectId} documentId={documentId} sourceId={selected.source_display_id} onLocateNative={onLocateNative}
               onLocate={page => { onPageChange(page); onShowSource(); }} />)}
           </details> : null}
 
-          {!responseMode && analysisBlock}
+          {(inlineSource ? analysisMode : !responseMode) && analysisBlock}
 
           <details className="source-requirement-agent-explanation" open={explanationOpen}
             onToggle={event => setExplanationOpen(event.currentTarget.open)}>
@@ -686,7 +708,7 @@ export function SourceItemLens({
               </div>
             </details>}
           </section>}
-          {reasoning && <SourceItemReasoningStatus workflow={reasoning} showSummary={false} />}
+          {reasoning && (!inlineSource || analysisMode) && <SourceItemReasoningStatus workflow={reasoning} showSummary={false} />}
 
           {(feedbackOpen || feedback || history.length > 0 || feedbackState) && <section className={`source-feedback-dock${feedbackOpen ? " is-open" : ""}`} aria-label={ui("本条反馈")}>
             <div className="source-feedback-dock-bar">

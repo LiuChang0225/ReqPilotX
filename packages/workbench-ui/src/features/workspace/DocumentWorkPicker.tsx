@@ -40,7 +40,7 @@ export function DocumentWorkPicker(props: Props) {
   useEffect(() => setOpen(false), [props.projectId, props.documentId, props.sourceSha256]);
   return <div ref={root} className="document-work-picker" onKeyDown={event => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
     <button ref={trigger} type="button" className="work-picker-trigger" aria-label={ui("选择当前文档工作")} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <Icon name="document" size={14}/><span title={props.selectedTitle || ""}>{props.selectedSession ? props.selectedTitle || ui("外部任务 {0}", [props.selectedSession.slice(-8)]) : ui("原生工作")}</span><Icon name="chevron-down" size={13}/>
+      <Icon name="document" size={14}/><span title={props.selectedTitle || ""}>{props.selectedSession ? props.selectedTitle || ui("外部任务 {0}", [props.selectedSession.slice(-8)]) : ui("切换工作")}</span><Icon name="chevron-down" size={13}/>
     </button>
     {open && <div className="work-picker-popover"><DocumentWorkChoices {...props} nativeSelected={!props.selectedSession} onSelect={item => { props.onSelect(item); setOpen(false); trigger.current?.focus(); }}/></div>}
   </div>;
