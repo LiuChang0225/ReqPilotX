@@ -39,6 +39,10 @@ type RecordRow = {
   page: number;
   section: string;
   method: string;
+  continuation_of?: string;
+  pending_binding?: boolean;
+  header_from?: string;
+  row_key?: string;
 };
 type Decision = {
   category: string;
@@ -173,7 +177,7 @@ export function ProgramPage() {
               data.warnings.some((w) => w[0] === i.page)) ||
             (filter === "需求" &&
               ["功能", "质量", "约束", "项目", "过程"].includes(
-                data.results[i.id]?.category,
+                data.results[i.continuation_of || i.id]?.category,
               ))) &&
           (i.text + i.id + i.section)
             .toLowerCase()
@@ -475,6 +479,7 @@ export function ProgramPage() {
                         "章节",
                         "表",
                         "图",
+                        "公式",
                         "待核对",
                       ].map((v) => (
                         <option key={v}>{v}</option>
@@ -505,7 +510,7 @@ export function ProgramPage() {
                       ))}
                     </details>
                     {rows.map((r) => {
-                      const a = data.results[r.id];
+                      const a = data.results[r.continuation_of || r.id];
                       return (
                         <button
                           key={r.id}
@@ -528,6 +533,14 @@ export function ProgramPage() {
                           </span>
                           {r.section && r.section !== r.text && (
                             <small>{r.section}</small>
+                          )}
+                          {r.header_from && (
+                            <small>
+                              表头 {r.header_from}
+                              {r.row_key && "　行键 " + r.row_key}
+                              {r.continuation_of && "　续接 " + r.continuation_of}
+                              {r.pending_binding && "　归属待核对"}
+                            </small>
                           )}
                           {r.context && <small>{r.context}</small>}
                           <span className="pv-body">

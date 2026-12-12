@@ -156,6 +156,33 @@ def reread_crop(page, box, scale):
     return text, float(score)
 
 
+def verify_homoglyphs(page, line):
+    """Treat suspicious terms as triggers only. Never replace from a dictionary."""
+    import re
+
+    text = line["text"]
+    proposed = re.sub(r"(?<=[插输投进加注引接])人(?=[力速度口量设备端电])", "入", text)
+    proposed = re.sub("情性(?=[物材气介])", "惰性", proposed)
+    if proposed == text:
+        return
+    x, y, right, bottom = line["box"]
+    readings = [
+        reread_crop(page, [x - d, y - d, right + d, bottom + d], s)
+        for s, d in ((4, 2), (3, 1), (3, 0), (4, 0))
+    ]
+    # The rest of the line, including every digit, unit and sign, must agree.
+    if (
+        sum(
+            "".join(v.split()) == "".join(proposed.split()) and score >= 0.96
+            for v, score in readings
+        )
+        >= 3
+    ):
+        line.update(text=proposed, first_read=text)
+    else:
+        line["ambiguous_glyph"] = True
+
+
 def refine_lines(page, lines):
     """Resolve overlapping list labels and unit ambiguities against a second crop."""
     import re
@@ -163,6 +190,7 @@ def refine_lines(page, lines):
     if page.rotation:
         return
     for line in lines:
+        verify_homoglyphs(page, line)
         t = line["text"]
         x, y, right, bottom = line["box"]
         candidate = None

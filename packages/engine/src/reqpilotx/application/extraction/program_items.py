@@ -17,12 +17,12 @@ from .program_layout import (
     figure_regions,
     inside,
     reconcile,
-    table_units,
     union,
 )
 from .program_ocr import render_annotations
+from .program_rows import table_records
 
-VERSION = "program-items/1"
+VERSION = "program-items/2"
 
 
 def read(path):
@@ -134,7 +134,7 @@ def paragraphs(lines, width):
             delta = b[1] - prev["box"][3]
             continuation = (
                 l["ref"] == prev["refs"][-1]
-                or prev["box"][2] > 0.73 * width
+                or (prev["box"][2] > 0.73 * width and prev["box"][0] < 0.55 * width)
                 or (len(before) < 5 and MARKER.match(before))
             )
             if (
@@ -160,6 +160,153 @@ def paragraphs(lines, width):
             }
         )
     return result
+
+
+def mark_running_headers(items, heights):
+    """Preserve repeated OCR header text outside body paragraphs."""
+    pages = defaultdict(set)
+    candidates = []
+    for item in items:
+        if item["method"] != "OCR" or item["kind"] not in ("图", "正文"):
+            continue
+        p = item["page"]
+        bottom = item["box"][3]
+        if bottom > heights[p] * 0.092:
+            continue
+        for part in item["text"].splitlines():
+            key = re.sub(r"\s+", "", part).strip("★☆*")
+            if len(key) >= 4:
+                pages[key].add(p)
+        if item["kind"] == "正文":
+            candidates.append(item)
+    repeated = {k for k, seen in pages.items() if len(seen) >= 3}
+    for item in candidates:
+        p = item["page"]
+        text = re.sub(r"\s+", "", item["text"]).strip("★☆*")
+        if (
+            text in repeated
+            or not text
+            and item["text"].strip() in ("★", "☆")
+            and any(
+                other["page"] == p
+                and abs(item["box"][1] - other["box"][1]) < 4
+                and abs(item["box"][2] - other["box"][0]) < 10
+                and re.sub(r"\s+", "", other["text"]).strip("★☆*") in repeated
+                for other in candidates
+            )
+        ):
+            item["kind"] = "页眉"
+
+
+def align_identifiers(page, grid):
+    """Restore displaced underscores only when a native token proves the exact order."""
+    if page.rotation:
+        return
+    for cell in grid["cells"]:
+        t = cell["text"]
+        if (
+            "_" not in t
+            or not cell.get("box")
+            or not re.fullmatch(r"[A-Za-z0-9_*\s]+", t)
+        ):
+            continue
+        words = page.get_text("words", clip=cell["box"])
+        if len(words) == 1:
+            word = words[0][4]
+        elif len(words) == 2 and re.search(r"(?m)^[_ ]+$", t):
+            first, second = words
+            wrapped = (
+                "_" in first[4]
+                and "_" not in second[4]
+                and second[1] > first[1] + 3
+                and (
+                    abs(second[0] - first[0]) < 9
+                    or abs(second[0] + second[2] - first[0] - first[2]) < 8
+                )
+                and cell["box"][2] - first[2] < 25
+            )
+            superscript = (
+                second[4].startswith("*_")
+                and abs(first[2] - second[0]) < 4
+                and abs(first[1] - second[1]) < 8
+            )
+            if not (wrapped or superscript):
+                continue
+            word = first[4] + second[4]
+        else:
+            continue
+        flat = "".join(t.split())
+        if (
+            re.fullmatch(r"[A-Za-z][A-Za-z0-9_*]*", word)
+            and word.count("_") == flat.count("_")
+            and word.replace("_", "") == flat.replace("_", "")
+            and word != t
+        ):
+            cell.update(text=word, source_text=t)
+
+
+def native_grid_coordinates(page, grid, items):
+    """Reconcile a display-space grid only when native bounds contradict it."""
+    if not page.rotation:
+        return
+    rect = pymupdf.Rect(grid["box"])
+    native = page.rect * page.derotation_matrix
+    if native.contains(rect) or not page.rect.contains(rect):
+        return
+    for entry in [grid, *grid["cells"], *items]:
+        if entry.get("box"):
+            entry["display_box"] = entry["box"]
+            entry["box"] = list(pymupdf.Rect(entry["box"]) * page.derotation_matrix)
+
+
+def extract_formulae(page, lines):
+    """Preserve a numbered stacked fraction as page evidence, never a guessed linear equation."""
+    results = []
+    for caption in list(lines):
+        if not re.search(r"公式\s*[（(]\s*\d+\s*[）)]\s*$", caption["text"]):
+            continue
+        middle = (caption["box"][1] + caption["box"][3]) / 2
+        bars = [
+            d["rect"]
+            for d in page.get_drawings()
+            if d["rect"].height < 1
+            and 6 < d["rect"].width < page.rect.width * 0.5
+            and abs(d["rect"].y0 - middle) < 5
+        ]
+        for bar in bars:
+            group = [
+                l
+                for l in lines
+                if abs((l["box"][1] + l["box"][3]) / 2 - bar.y0) < 12
+                and l["box"][0] < caption["box"][2] + 1
+            ]
+            if caption not in group or not any(
+                "=" in l["text"] or "＝" in l["text"] for l in group
+            ):
+                continue
+            glyphs = [l for l in group if l["box"][0] < bar.x1 and l["box"][2] > bar.x0]
+            if not any(l["box"][3] <= bar.y0 + 1 for l in glyphs) or not any(
+                l["box"][3] > bar.y0 + 3 for l in glyphs
+            ):
+                continue
+            box = list(
+                (pymupdf.Rect(union(l["box"] for l in group)) + (-2, -3, 2, 3))
+                & page.cropbox
+            )
+            results.append(
+                {
+                    "kind": "公式",
+                    "box": box,
+                    "text": "\n".join(l["text"] for l in group),
+                    "refs": list(dict.fromkeys(l["ref"] for l in group)),
+                    "context": "公式的行序仅供定位，须按原图核对上下位置和公式编号。",
+                    "parts": [l["box"] for l in group],
+                }
+            )
+            for l in group:
+                lines.remove(l)
+            break
+    return results
 
 
 def compile_program(bundle, progress=None, ocr=True):
@@ -220,12 +367,14 @@ def compile_program(bundle, progress=None, ocr=True):
     path = ""
     anchors = []
     decorations = []
+    heights = {}
     with pymupdf.open(root / "source.pdf") as pdf:
         for p, page in enumerate(pdf, 1):
             if progress:
                 progress(p, len(pdf))
             page_nodes = nodes[p]
             width, height = page.cropbox.width, page.cropbox.height
+            heights[p] = height
             full = [0, 0, width, height]
             if p in visual:
                 from .program_ocr import ocr_grids, read_page, refine_lines
@@ -248,6 +397,15 @@ def compile_program(bundle, progress=None, ocr=True):
                 lines = [dict(l, ref=f"ocr-{p}-{i}") for i, l in enumerate(obs)]
                 if obs and ocr:
                     refine_lines(page, lines)
+                    for line in lines:
+                        if line.get("ambiguous_glyph"):
+                            warnings.append(
+                                [
+                                    p,
+                                    "形近字未能确认，按原图检查 · "
+                                    + line["text"][:100],
+                                ]
+                            )
                 if p in degraded_toc:
                     for line in lines:
                         line["toc"] = True
@@ -347,26 +505,20 @@ def compile_program(bundle, progress=None, ocr=True):
             for g in tables:
                 key = f"T{len(grids) + 1:04d}"
                 g.update(page=p, continues=links.get(g["ref"]))
+                if p not in visual:
+                    align_identifiers(page, g)
+                records = table_records(g, key, grids, warnings)
+                page_items.extend(records)
                 grids[key] = g
-                for start, end, text, context, box in table_units(g):
-                    page_items.append(
-                        {
-                            "kind": "表",
-                            "box": box
-                            if pymupdf.Rect(box).get_area() > 0
-                            else g["box"],
-                            "text": text,
-                            "refs": [g["ref"]],
-                            "table": key,
-                            "context": context,
-                            "rows": [start + 1, end],
-                        }
-                    )
             outside = [
                 l
                 for l in lines
                 if not any(inside(t["box"], l["box"]) for t in figs + tables)
             ]
+            formulas = extract_formulae(page, outside)
+            if formulas:
+                page_items.extend(formulas)
+                warnings.append([p, "分式已按原图保留，请核对分子、分母及编号"])
             text_items = paragraphs(outside, width)
             if (
                 p == 1
@@ -410,6 +562,12 @@ def compile_program(bundle, progress=None, ocr=True):
                     warnings.append([p, "可见内容缺少独立锚点"])
                 else:
                     anchors.append([p, "空白页"])
+            if page.rotation:
+                for key, grid in grids.items():
+                    if grid["page"] == p:
+                        native_grid_coordinates(
+                            page, grid, [r for r in page_items if r.get("table") == key]
+                        )
             for r in sorted(
                 page_items, key=lambda x: (round(x["box"][1] / 3), x["box"][0])
             ):
@@ -431,7 +589,10 @@ def compile_program(bundle, progress=None, ocr=True):
                     method="OCR" if p in visual else "PDF",
                 )
                 r["box"] = [round(x, 2) for x in r["box"]]
+                if r.get("row_key"):
+                    grids[r["table"]]["last_record"] = r["id"]
                 items.append(r)
+    mark_running_headers(items, heights)
     return {
         "version": VERSION,
         "sha256": sha,

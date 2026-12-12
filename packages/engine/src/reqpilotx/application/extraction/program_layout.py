@@ -9,10 +9,6 @@ FIGURE = re.compile(r"^(?:图\s*[A-Z]?[.．]?\s*\d+|Fig(?:ure)?\.?\s*\d+)", re.I
 TABLE = re.compile(r"^(?:表\s*[A-Z]?[.．]?\s*\d+|Table\s*\d+)", re.IGNORECASE)
 NUMBER = re.compile(r"^(\d{1,3}(?:[.．]\d{1,3})*)[.．]?\s+([^\d\s].*)")
 MARKER = re.compile(r"^(?:[（(]?[a-zA-Z0-9]{1,3}[)）、]|[•●○◆▪■▶]|——)")
-UNIT = re.compile(
-    r"^(?:序号|编号|试验编号|项目|No\.?|ID|序|测试项目|参数|试验项目|测试编号|Item|试验名称|Test\s*(?:no\.?|item))$",
-    re.IGNORECASE,
-)
 
 
 def contains(box, other):
@@ -406,51 +402,3 @@ def bind_media(grids, images, drawings):
                         "owner": [c["row"], c["col"], c["rs"], c["cs"]],
                     }
                 )
-
-
-def table_units(g):
-    """Split numbered data by primary key. Keep shared headers, BOM and multi-line test steps intact."""
-    rows = [[] for _ in range(g["rows"])]
-    for c in sorted(g["cells"], key=lambda c: (c["row"], c["col"])):
-        rows[c["row"]].append(c)
-    strings = [
-        " | ".join(c["text"].replace("\n", " ") for c in row if c["text"])
-        for row in rows
-    ]
-    head = next(
-        (
-            i
-            for i, row in enumerate(rows[:6])
-            if any(UNIT.fullmatch(re.sub(r"\s+", "", c["text"])) for c in row[:2])
-        ),
-        None,
-    )
-    keys = []
-    if head is not None and not re.search(
-        "零部件号|零件号|件号|物料清单|BOM|Part Number",
-        " ".join(strings[: head + 1]),
-        re.IGNORECASE,
-    ):
-        for i, row in enumerate(rows[head + 1 :], head + 1):
-            if (
-                row
-                and row[0]["col"] == 0
-                and re.fullmatch(
-                    r"[A-Za-z]?\d+(?:[.\\-]\d+)*[.、]?", row[0]["text"].strip()
-                )
-            ):
-                keys.append(i)
-    if len(keys) < 2:
-        keys = [0]
-    for start, end in zip(keys, keys[1:] + [len(rows)]):
-        body = "\n".join(x for x in strings[start:end] if x)
-        if not body:
-            continue
-        yield (
-            start,
-            end,
-            body,
-            "\n".join(strings[: keys[0]]),
-            union(c["box"] for row in rows[start:end] for c in row if c["box"])
-            or g["box"],
-        )

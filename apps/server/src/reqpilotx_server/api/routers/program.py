@@ -199,7 +199,7 @@ def _run(root, model):
                 if (root / "stop").exists():
                     raise Stopped
                 total = (
-                    len(program["items"])
+                    sum(1 for r in program["items"] if not r.get("continuation_of"))
                     if title == "判断分类"
                     else sum(
                         v["category"] not in ("非需求", "待判定")

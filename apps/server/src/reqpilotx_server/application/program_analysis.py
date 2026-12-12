@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Literal
@@ -171,9 +172,42 @@ class KnowledgeIndex:
         }
 
 
+DATED_REFERENCE = re.compile(
+    r"(?<![A-Z0-9])(?P<code>(?:Q\s*[/_-]\s*[A-Z]{2,8}\s*[_ -]?\s*[A-Z]{0,3}\d{2,}(?:\.\d+)*[A-Z]?|"
+    r"(?:ISO(?:/IEC)?|IEC|GB(?:/T)?|QC/T)\s*\d+(?:[.\-]\d{1,3})*))"
+    r"\s*[-—–:‐‑]\s*(?P<year>(?:19|20)\d{2})(?!\d)"
+)
+
+
+def reference_editions(text):
+    editions = {}
+    for match in DATED_REFERENCE.finditer(unicodedata.normalize("NFKC", text).upper()):
+        code = re.sub(r"[\s_]", "", match["code"]).replace("Q-", "Q/")
+        editions.setdefault(code, set()).add(match["year"])
+    return editions
+
+
+def citation_conflict(item, evidence, quote):
+    """Block a decision based on an explicitly different edition of the same standard."""
+    requested = reference_editions(
+        item.get("text", "") + "\n" + item.get("context", "")
+    )
+    if not requested:
+        return ""
+    # Prefer the literal quote. File and passage can mention older editions,
+    # so accept an exact quoted match even if a history section lists others.
+    cited = reference_editions(quote)
+    available = reference_editions(evidence["file"] + "\n" + evidence["text"])
+    for code, years in requested.items():
+        versions = cited.get(code, available.get(code))
+        if versions and versions != years:
+            return f"{code} 要求版本 {'/'.join(sorted(years))}，依据中出现 {'/'.join(sorted(versions))}，请核对适用版本。"
+    return ""
+
+
 def decision(config, pack, analysis):
     guide = (
-        "仅依据每条的 evidence 判断，禁止跨条引用。证据不足时返回证据不足。结果结构 "
+        "仅依据每条的 evidence 判断，禁止跨条引用。核对对象、工况、单位、版本和例外。仅同名、版本不符或缺少依据时返回证据不足。结果结构 "
         '{"rows":[{"id":"原ID","status":"符合|部分符合|不符合|证据不足","reason":"中文说明缺口或依据",'
         '"ref":"本条提供的K编号","quote":"对应证据中完整连续的原文摘录"}]}'
         if analysis
@@ -212,6 +246,9 @@ def decision(config, pack, analysis):
                 and quote in ev["text"]
             ):
                 result.update(citation=ev["file"] + " · " + ev["loc"], quote=quote)
+                conflict = citation_conflict(item, ev, quote)
+                if conflict:
+                    result.update(status="证据不足", analysis=conflict)
             elif result["status"] != "证据不足":
                 result = {
                     "status": "证据不足",
@@ -221,8 +258,64 @@ def decision(config, pack, analysis):
     return out
 
 
+def column_context(program, item):
+    """Keep empty positions in model input for sparse parameter/limit tables."""
+    grid = program.get("tables", {}).get(item.get("table"), {})
+    if not item.get("rows") or grid.get("schema", {}).get("mode") not in {
+        "parameter",
+        "criterion",
+        "condition",
+        "grade",
+        "substance",
+        "reagent",
+        "pin",
+    }:
+        return ""
+    start, end = item["rows"]
+    out = []
+    for index in range(start - 1, end):
+        cells = [c for c in grid["cells"] if c["row"] == index and c["text"]]
+        if cells and len(cells) < grid["cols"]:
+            positions = []
+            for c in cells:
+                col = c["col"] + 1
+                span = str(col) if c["cs"] == 1 else f"{col}–{col + c['cs'] - 1}"
+                positions.append(f"列{span}={c['text']}")
+            out.append(f"第{item['page']}页第{index + 1}行 " + " | ".join(positions))
+    return "\n".join(out)
+
+
+def analysis_records(program):
+    """Materialize a model-only projection. Keep physical page anchors unchanged."""
+    rows = {}
+    for r in program["items"]:
+        parent = r.get("continuation_of")
+        positions = column_context(program, r)
+        if not parent:
+            rows[r["id"]] = dict(r)
+            if positions:
+                rows[r["id"]]["context"] = "\n".join(
+                    filter(None, [r.get("context"), positions])
+                )
+            continue
+        if (
+            parent not in rows
+            or rows[parent]["page"] + 1 != r["page"]
+            or rows[parent]["kind"] != "表"
+            or r["kind"] != "表"
+        ):
+            raise ValueError("续行与原条目的关联无效。")
+        rows[parent]["text"] += "\n" + r["text"]
+        if positions:
+            rows[parent]["context"] = "\n".join(
+                filter(None, [rows[parent].get("context"), positions])
+            )
+    return list(rows.values())
+
+
 def run_analysis(program, config, evidence, results, save, progress):
     index = KnowledgeIndex(evidence)
+    records = analysis_records(program)
     for analysis in (False, True):
         if analysis and not evidence:
             break
@@ -254,7 +347,7 @@ def run_analysis(program, config, evidence, results, save, progress):
                 results.setdefault(key, {}).update(value)
             save(results)
 
-        for r in program["items"]:
+        for r in records:
             rid = r["id"]
             previous = results.get(rid, {})
             if ("status" if analysis else "category") in previous:
@@ -269,6 +362,18 @@ def run_analysis(program, config, evidence, results, save, progress):
                 "context": r.get("context", ""),
                 "text": r["text"],
             }
+            if r.get("pending_binding"):
+                results[rid] = {
+                    "category": "待判定",
+                    "classification": "编号归属待核对，未自动判定。",
+                }
+                continue
+            if r["kind"] == "公式":
+                results[rid] = {
+                    "category": "待判定",
+                    "classification": "分式按原图保留，需核对符号位置。",
+                }
+                continue
             if (
                 not piece["text"].strip()
                 or len(piece["text"]) + len(piece["context"]) > 16000

@@ -139,10 +139,10 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
         overview = sheet(
             "交付概览", filename, ("检查项", "当前结果", "核对说明"), [26, 33, 70]
         )
-        widths = [17, 10, 12, 32, 64, 15, 30, 15, 42, 29, 48, 20, 36]
+        widths = [17, 10, 12, 32, 64, 15, 30, 15, 42, 29, 48, 20, 36, 22, 52, 22]
         matrix = sheet(
             "需求矩阵",
-            "原文与建议分列。蓝色区域供工程师填写，点击条目编号查看原页位置，点击图表类型查看原图。",
+            "蓝色列供工程师填写。点击编号查看原页位置，点击图表或公式查看原图。表头与续行归属见 O、P 列。",
             [
                 "原文编号",
                 "PDF 页",
@@ -157,6 +157,9 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
                 "依据原文",
                 "工程师决定",
                 "责任人 / 措施",
+                "原表行键",
+                "表头与共同条件",
+                "续行归属",
             ],
             widths,
             2,
@@ -206,6 +209,7 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
 
         er = tr = ar = mr = 4
         seen = {}
+        start_rows = {}
 
         def row_trace(r):
             return ", ".join(str(round(c, 1)) for c in r)
@@ -230,11 +234,13 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
 
         for r in records:
             rid = r["id"]
+            start_rows[rid] = mr + 1
+            parent = r.get("continuation_of")
             d = decisions.get(rid, {})
             pg = r["page"]
             table = r.get("table")
             rowid = table or rid
-            if r["kind"] in ("图", "表", "原页") and rowid not in seen:
+            if r["kind"] in ("图", "表", "原页", "公式") and rowid not in seen:
                 g = program["tables"].get(table)
                 rect = pymupdf.Rect(g["box"] if g else r["box"])
                 page = pdf[pg - 1]
@@ -267,6 +273,8 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
                 if g:
                     table_cells(table, g)
                     info = f"{g['rows']} 行 × {g['cols']} 列\n表内图 {len(g['embedded'])}  /  子表 {len(g['children'])}"
+                    if g.get("header_from"):
+                        info += "\n沿用 " + g["header_from"] + " 表头"
                     if g["continues"]:
                         info += "\n与前页有关联"
                 evidence.write(er, 4, info, cells[er % 2])
@@ -317,7 +325,23 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
                 ]
                 if pos:
                     values[5:] = [""] * 6
+                values.extend(
+                    [
+                        r.get("row_key", "") if not pos else "",
+                        r.get("context", "") if not pos else "",
+                        parent or "",
+                    ]
+                )
                 write_row(matrix, mr, values, widths)
+                if parent:
+                    matrix.write_url(
+                        mr,
+                        15,
+                        f"internal:'需求矩阵'!A{start_rows[parent]}",
+                        link,
+                        parent,
+                    )
+                    matrix.write(mr, 5, "见主项", soft)
                 matrix.write_url(
                     mr, 0, f"internal:'原文定位'!A{ar + 1}", link, values[0]
                 )
@@ -334,7 +358,8 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
                         mr, 7, values[7], soft if values[7] == "符合" else warn
                     )
                 for col in (11, 12):
-                    matrix.write_blank(mr, col, None, editable)
+                    if not parent and not pos:
+                        matrix.write_blank(mr, col, None, editable)
                 mr += 1
             ar += 1
         if mr > 4:
@@ -349,7 +374,7 @@ def write_matrix(destination, program, source, filename, decisions=None, meta=No
             write_row(risks, j, [p, "原文捕获", msg], [12, 20, 72])
             risks.write_blank(j, 3, None, editable)
         for sh, rows, last in [
-            (matrix, mr, 12),
+            (matrix, mr, 15),
             (anchors, ar, 6),
             (raw, tr, 7),
             (risks, 4 + len(program["warnings"]), 3),
