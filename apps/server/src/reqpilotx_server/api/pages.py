@@ -12,6 +12,7 @@ FRONTEND_DIST = configured_frontend_dir()
 _ENTRY_ROUTES = (
     "/",
     "/home",
+    "/v3",
     "/workspace",
     "/extraction-review",
     "/pdf-viewer",

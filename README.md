@@ -15,6 +15,10 @@ ReqPilotX 是面向汽车 SOR 的需求工程工作台，把复杂文档转成�
 - [Agent 资产](agent-assets/README.md)、[Agent 评测](evals/agent_evals/README.md)、[实验](experiments/README.md)：技能/vendor 权威源、程序与语义评核、非生产实验边界。
 - [UI/UX 合同](DESIGN.md)、[架构](docs/architecture/target-architecture.md)、[参考资料](docs/参考资料索引.md)。
 
+## V3 本地工作台
+
+[启动与操作说明](docs/deployment/program-v3.md)介绍独立的 `/v3` 入口。程序进行 PDF 拆解与原文定位，在线模型仅判断分类和依据上传的知识文件分析。导出版本包含可筛选的需求矩阵、原文定位、图表、单元格和复核清单。既有工作台入口保留。
+
 ## 本地运行
 
 应用使用 React/Vite/TypeScript、FastAPI、worker、SQLite 与本地对象存储。按照[运行说明](prototype/README.md)准备依赖后启动。共享部署或显式配置的环境继续使用 PostgreSQL。

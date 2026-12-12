@@ -152,3 +152,6 @@ prototype/bin/
 OEM spec comparison/
 plan/
 docs/superpowers/
+
+.v3-env/
+/local-data/

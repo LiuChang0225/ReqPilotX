@@ -1,0 +1,510 @@
+.pv {
+  --ink: #163447;
+  --muted: #567181;
+  --tint: #e6f4f0;
+  --green: #066e60;
+  --edge: #dbe4e7;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 242px 1fr;
+  background: white;
+  color: var(--ink);
+  font:
+    14px/1.55 Inter,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  text-align: left;
+}
+.pv * {
+  box-sizing: border-box;
+}
+.pv svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.pv h2,
+.pv h4,
+.pv p {
+  margin: 0;
+}
+.pv h2 {
+  font-size: 19px;
+  font-weight: 650;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  letter-spacing: 0;
+}
+.pv p,
+.pv small,
+.pv h4 {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+  display: block;
+  margin-top: 5px;
+}
+.pv button,
+.pv a,
+.pv input,
+.pv select {
+  font: inherit;
+  line-height: 1.45;
+  color: inherit;
+  background: white;
+  text-decoration: none;
+  box-shadow: none;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 9px 12px;
+  min-width: 0;
+  height: auto;
+  cursor: pointer;
+}
+.pv button,
+.pv a {
+  display: inline-flex;
+  gap: 8px;
+  white-space: nowrap;
+  align-items: center;
+  justify-content: center;
+  font-weight: 540;
+}
+.pv button:hover,
+.pv a:hover {
+  background: #f0f6f6;
+  color: var(--ink);
+}
+.pv input {
+  cursor: text;
+}
+.pv button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pv button.pv-action {
+  background: var(--green);
+  color: white;
+  border-color: var(--green);
+}
+.pv button.pv-action:hover {
+  background: #065c50;
+}
+.pv aside {
+  border-right: 1px solid var(--edge);
+  background: #f5f8f9;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 22px 14px 16px;
+  min-height: 0;
+}
+.pv-brand,
+.pv-actions,
+.pv-heading,
+.pv-bar,
+.pv-bar > div,
+.pv header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.pv-brand {
+  padding: 0 7px 12px;
+  font-size: 21px;
+  letter-spacing: -0.5px;
+  font-weight: 720;
+}
+.pv-brand svg {
+  color: var(--green);
+  height: 26px;
+  width: 26px;
+}
+.pv-brand small {
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 700;
+  background: #d8ece6;
+  border-radius: 5px;
+  padding: 1px 6px;
+  margin: 0;
+}
+.pv aside h4 {
+  margin: 12px 8px 0;
+}
+.pv nav {
+  display: block;
+  overflow: auto;
+  flex: 1;
+}
+.pv nav button,
+.pv .pv-model {
+  text-align: left;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  justify-content: start;
+  gap: 11px;
+  margin-bottom: 4px;
+}
+.pv nav span,
+.pv nav small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.pv .picked,
+.pv button.picked:hover {
+  color: var(--green);
+  background: var(--tint);
+}
+.pv main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pv header {
+  justify-content: space-between;
+  padding: 19px 22px;
+  border-bottom: 1px solid var(--edge);
+}
+.pv header > div:first-child {
+  min-width: 0;
+}
+.pv-actions {
+  flex-shrink: 0;
+}
+.pv main progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--green);
+}
+.pv-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.pv-grid section {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.pv-grid section + section {
+  border-left: 1px solid var(--edge);
+}
+.pv-bar,
+.pv-heading {
+  justify-content: space-between;
+}
+.pv-bar {
+  min-height: 57px;
+  padding: 8px 17px;
+  border-bottom: 1px solid var(--edge);
+  font-size: 13px;
+}
+.pv-bar a,
+.pv-bar button,
+.pv-bar input,
+.pv-heading button,
+.pv-error button {
+  background: none;
+  border: none;
+  padding: 6px;
+  flex-shrink: 1;
+}
+.pv-bar a {
+  color: var(--green);
+}
+.pv-paper,
+.pv-list {
+  overflow: auto;
+  flex: 1;
+}
+.pv-paper {
+  padding: 17px;
+  background: #e8eff1;
+}
+.pv-paper img {
+  display: block;
+  width: 100%;
+  background: white;
+  box-shadow: 0 2px 8px #1d283a13;
+}
+.pv details {
+  padding: 14px 20px;
+  font-size: 12px;
+  color: var(--muted);
+  background: #f6f9fa;
+}
+.pv summary {
+  cursor: pointer;
+}
+.pv details button {
+  white-space: normal;
+  display: block;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  margin-top: 4px;
+}
+.pv button.pv-row {
+  display: block;
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+  border: none;
+  padding: 18px 22px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--edge);
+  border-radius: 0;
+}
+.pv-row span,
+.pv-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.pv-row > span:first-child {
+  font: 12px/1.5 monospace;
+  color: var(--muted);
+}
+.pv-row b,
+.pv-modal strong {
+  color: var(--green);
+}
+.pv-row em {
+  float: right;
+  font-style: normal;
+  color: var(--green);
+}
+.pv-body {
+  white-space: pre-wrap;
+  font-weight: 400;
+  margin-top: 8px;
+  line-height: 1.7;
+}
+.pv-find {
+  border-left: 3px solid var(--green);
+  margin: 10px 0 0;
+  padding: 6px 10px;
+  background: #f6faf9;
+}
+.pv-empty,
+.pv-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+}
+.pv-empty {
+  flex: 1;
+  padding: 32px;
+  text-align: center;
+}
+.pv-empty h2 {
+  font-size: 25px;
+}
+.pv-empty p {
+  font-size: 14px;
+  margin: 0 0 13px;
+}
+.pv-symbol {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--green);
+  border-radius: 18px;
+  height: 66px;
+  width: 66px;
+  margin-bottom: 9px;
+}
+.pv-empty svg:not(button svg) {
+  width: 34px;
+  height: 34px;
+}
+.pv-shade {
+  position: absolute;
+  inset: 0;
+  background: #112f4050;
+  display: grid;
+  place-items: center;
+  z-index: 10;
+}
+.pv-modal {
+  width: min(470px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  border-radius: 16px;
+  box-shadow: 0 15px 55px #102b4030;
+  background: white;
+  padding: 25px;
+  display: grid;
+  gap: 16px;
+}
+.pv-modal label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.pv-modal .pv-actions {
+  justify-content: end;
+}
+.pv-modal .pv-drop {
+  position: relative;
+  border: 1px dashed #95b8b2;
+  padding: 22px;
+  background: #f6faf9;
+  border-radius: 10px;
+}
+.pv-drop svg {
+  color: var(--green);
+  width: 22px;
+  height: 22px;
+}
+.pv-drop input {
+  opacity: 0;
+  inset: 0;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.pv-drop:focus-within {
+  outline: 2px solid var(--green);
+}
+.pv-drop strong {
+  overflow-wrap: anywhere;
+  max-height: 65px;
+  overflow: auto;
+}
+.pv-drop span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pv-error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #fff1e5;
+  color: #924510;
+  padding: 8px 14px;
+}
+.pv-spin {
+  animation: pvspin 1s linear infinite;
+}
+@keyframes pvspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 1050px) {
+  .pv {
+    grid-template-columns: 188px 1fr;
+  }
+  .pv header {
+    flex-wrap: wrap;
+  }
+  .pv-bar {
+    padding: 7px;
+  }
+  .pv header > div:first-child {
+    max-width: 100%;
+  }
+}
+@media (max-width: 760px) {
+  .pv {
+    display: flex;
+    flex-direction: column;
+  }
+  .pv aside {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    flex-shrink: 0;
+  }
+  .pv-brand,
+  .pv aside h4,
+  .pv-model small {
+    display: none;
+  }
+  .pv aside nav {
+    display: flex;
+    overflow-x: auto;
+  }
+  .pv nav button {
+    max-width: 150px;
+    margin: 0;
+  }
+  .pv aside button.pv-model {
+    width: auto;
+    margin: 0;
+  }
+  .pv main {
+    flex: 1;
+  }
+  .pv-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: 40% 60%;
+  }
+  .pv header {
+    padding: 10px;
+  }
+  .pv .pv-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pv h2 {
+    font-size: 16px;
+  }
+  .pv-bar {
+    min-height: 42px;
+  }
+  .pv .pv-actions > * {
+    padding: 7px;
+  }
+}
+
+.pv-kb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #edf5f3;
+  color: var(--green);
+  font-weight: 540;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pv-kb input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.pv-kb:focus-within {
+  outline: 2px solid var(--green);
+}
+@media (max-width: 1260px) {
+  .pv header {
+    flex-wrap: wrap;
+  }
+  .pv header > div:first-child {
+    max-width: 100%;
+  }
+  .pv header .pv-actions {
+    flex-wrap: wrap;
+  }
+}
