@@ -9,8 +9,12 @@ from reqpilotx.application.extraction.program_items import (
     extract_formulae,
     mark_running_headers,
     native_grid_coordinates,
+    restore_cell_lines,
 )
-from reqpilotx.application.extraction.program_ocr import verify_homoglyphs
+from reqpilotx.application.extraction.program_ocr import (
+    corroborate_degree,
+    verify_homoglyphs,
+)
 from reqpilotx.application.extraction.program_rows import table_records
 from reqpilotx_server.application import program_analysis as ai
 
@@ -231,6 +235,29 @@ class TableRoles(unittest.TestCase):
         ev["file"] = "ISO 12345-2:2020.pdf"
         self.assertTrue(ai.citation_conflict(item, ev, quote))
         self.assertFalse(ai.citation_conflict(item, ev, "ISO 12345-2:2022"))
+
+    @patch("reqpilotx.application.extraction.program_ocr.reread_crop")
+    def test_duplicate_degree_needs_the_same_value(self, read):
+        line = {"text": "（环境温度40°℃时测试", "box": [10, 20, 160, 30]}
+        read.return_value = ("(环境温度 80 ℃ 时测试", 0.99)
+        corroborate_degree(None, line)
+        self.assertEqual(line["text"], "（环境温度40°℃时测试")
+        read.return_value = ("(环境温度 40 ℃ 时测试", 0.99)
+        corroborate_degree(None, line)
+        self.assertEqual(line["text"], "（环境温度40℃时测试")
+
+    def test_interleaved_rows_need_equal_glyphs_and_ordered_baselines(self):
+        with pymupdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((50, 61), "工作温度范围", fontname="china-s", fontsize=8)
+            page.insert_text((50, 71), "环境条件限定", fontname="china-s", fontsize=8)
+            broken = "工 环 作 境 温 条 度 件 范 限 围 定"
+            cell = {"box": [45, 48, 135, 79], "text": broken}
+            bad = {**cell, "text": broken + "9"}
+            restore_cell_lines(page, {"cells": [cell, bad]})
+            self.assertEqual(cell["text"], "工作温度范围\n环境条件限定")
+            self.assertEqual(cell["source_text"], broken)
+            self.assertNotIn("source_text", bad)
 
     def test_identifier_uses_same_glyphs_only(self):
         with pymupdf.open() as doc:

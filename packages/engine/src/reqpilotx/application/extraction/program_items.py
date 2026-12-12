@@ -1,6 +1,7 @@
 """Build source-bound, ordered review drafts without any generative model."""
 
 import hashlib
+import itertools
 import json
 import re
 from collections import defaultdict
@@ -196,6 +197,48 @@ def mark_running_headers(items, heights):
             )
         ):
             item["kind"] = "页眉"
+
+
+def restore_cell_lines(page, grid):
+    """Undo interleaved lines in dense grids without adding/removing glyphs."""
+    if page.rotation:
+        return
+    for cell in grid["cells"]:
+        t = cell["text"]
+        if (
+            not cell.get("box")
+            or t.count(" ") < 4
+            or len(t) < 14
+            or not re.search(r"[一-龥]", t)
+        ):
+            continue
+        # The table reader sometimes orders adjacent baselines by x. Require
+        # two or more native lines in physical order and a strong reduction
+        # in artificial gaps, in addition to an exact glyph multiset match.
+        payload = page.get_text("dict", clip=cell["box"], flags=pymupdf.TEXTFLAGS_TEXT)
+        lines = [
+            line
+            for block in payload["blocks"]
+            for line in block.get("lines", [])
+            if line["spans"]
+        ]
+        if len(lines) < 2 or any(line["dir"][0] < 0.99 for line in lines):
+            continue
+        baselines = [line["spans"][0]["origin"][1] for line in lines]
+        if any(b - a < 1 for a, b in itertools.pairwise(baselines)):
+            continue
+        native = "\n".join(
+            "".join(span["text"] for span in line["spans"]).strip() for line in lines
+        )
+        original = "".join(t.split())
+        revised = "".join(native.split())
+        if (
+            revised != original
+            and sorted(original) == sorted(revised)
+            and native.count(" ") <= t.count(" ") * 0.65
+            and t.count(" ") - native.count(" ") >= 3
+        ):
+            cell.update(text=native, source_text=t, order_basis="native_baselines")
 
 
 def align_identifiers(page, grid):
@@ -506,6 +549,7 @@ def compile_program(bundle, progress=None, ocr=True):
                 key = f"T{len(grids) + 1:04d}"
                 g.update(page=p, continues=links.get(g["ref"]))
                 if p not in visual:
+                    restore_cell_lines(page, g)
                     align_identifiers(page, g)
                 records = table_records(g, key, grids, warnings)
                 page_items.extend(records)

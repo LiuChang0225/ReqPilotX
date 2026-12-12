@@ -1,6 +1,7 @@
 """CPU OCR for untrusted PDF text layers. Observations never replace SourceIR."""
 
 import itertools
+import unicodedata
 from functools import lru_cache
 
 
@@ -183,6 +184,29 @@ def verify_homoglyphs(page, line):
         line["ambiguous_glyph"] = True
 
 
+def corroborate_degree(page, line):
+    """Remove a double degree only when the local value and its context agree."""
+    import re
+
+    t = line["text"]
+    if t.count("°℃") != 1:
+        return
+    left, right = t.split("°℃")
+    if not re.search(r"\d$", left):
+        return
+    window = "".join(left.split())[-8:] + "℃" + "".join(right.split())[:6]
+    x, y, r, b = line["box"]
+    votes = 0
+    for scale in (3.6, 4, 4.5, 5):
+        result, confidence = reread_crop(page, [x, y, r, b], scale)
+        if confidence >= 0.95 and unicodedata.normalize(
+            "NFKC", window
+        ) in unicodedata.normalize("NFKC", "".join(result.split())):
+            votes += 1
+    if votes >= 3:
+        line.update(first_read=t, text=left + "℃" + right)
+
+
 def refine_lines(page, lines):
     """Resolve overlapping list labels and unit ambiguities against a second crop."""
     import re
@@ -191,6 +215,7 @@ def refine_lines(page, lines):
         return
     for line in lines:
         verify_homoglyphs(page, line)
+        corroborate_degree(page, line)
         t = line["text"]
         x, y, right, bottom = line["box"]
         candidate = None
