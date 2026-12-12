@@ -246,6 +246,17 @@ class TableRoles(unittest.TestCase):
         corroborate_degree(None, line)
         self.assertEqual(line["text"], "（环境温度40℃时测试")
 
+    @patch("reqpilotx.application.extraction.program_ocr.reread_crop")
+    def test_temperature_tolerance_keeps_its_sign_and_brackets(self, read):
+        line = {"text": "环境（35±2）°℃下", "box": [10, 20, 160, 30]}
+        read.return_value = ("环境(35±2) ℃下", 0.97)
+        corroborate_degree(None, line)
+        self.assertEqual(line["text"], "环境（35±2）℃下")
+        ambiguous = {"text": "环境（35±2）°℃下", "box": line["box"]}
+        read.return_value = ("环境(35+2) ℃下", 0.97)
+        corroborate_degree(None, ambiguous)
+        self.assertTrue(ambiguous["ambiguous_glyph"])
+
     def test_interleaved_rows_need_equal_glyphs_and_ordered_baselines(self):
         with pymupdf.open() as doc:
             page = doc.new_page()

@@ -192,19 +192,23 @@ def corroborate_degree(page, line):
     if t.count("°℃") != 1:
         return
     left, right = t.split("°℃")
-    if not re.search(r"\d$", left):
+    if not re.search(r"\d[)）]?$", left):
         return
     window = "".join(left.split())[-8:] + "℃" + "".join(right.split())[:6]
     x, y, r, b = line["box"]
     votes = 0
-    for scale in (3.6, 4, 4.5, 5):
+    for scale in (3.6, 4, 4.5, 5, 3.8, 3.4):
         result, confidence = reread_crop(page, [x, y, r, b], scale)
         if confidence >= 0.95 and unicodedata.normalize(
             "NFKC", window
         ) in unicodedata.normalize("NFKC", "".join(result.split())):
             votes += 1
+            if votes >= 3:
+                break
     if votes >= 3:
         line.update(first_read=t, text=left + "℃" + right)
+    else:
+        line["ambiguous_glyph"] = True
 
 
 def refine_lines(page, lines):
@@ -215,7 +219,6 @@ def refine_lines(page, lines):
         return
     for line in lines:
         verify_homoglyphs(page, line)
-        corroborate_degree(page, line)
         t = line["text"]
         x, y, right, bottom = line["box"]
         candidate = None
@@ -268,6 +271,7 @@ def refine_lines(page, lines):
                         line["box"] = [x, y, end, bottom]
         if candidate:
             line.update(text=candidate, first_read=t)
+        corroborate_degree(page, line)
 
 
 def resolve_cells(page, cells, horiz, vert, scale):
