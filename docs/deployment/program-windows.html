@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>ReqPilotX V3 · Windows 11 试用指南</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f7;color:#163548;font:16px/1.7 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}main{max-width:990px;margin:auto;padding:40px 36px 48px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #cdd9dc;padding-bottom:17px;color:#36586a;font-size:14px}header b{font-size:21px;letter-spacing:-.7px;color:#163548}em{font-style:normal;color:#03715d}h1{font-size:clamp(30px,4vw,42px);line-height:1.25;letter-spacing:-1px;margin:32px 0 12px}h2{font-size:20px;margin:0 0 8px}p{margin:6px 0 14px}a{font-weight:600;color:#026958;text-underline-offset:4px}section{border:1px solid #d2dfe3;border-radius:14px;background:white;padding:25px 27px;margin:20px 0}section.main{border-top:4px solid #087561}small,footer{color:#506b79;font-size:14px}nav{display:flex;flex-wrap:wrap;align-items:center;gap:24px;margin:18px 0}.primary{display:inline-block;color:white;text-decoration:none;background:#056e5e;padding:10px 23px;border-radius:8px}.primary:hover,.primary:focus{background:#034e41}strong{color:#075849}b,code{font-weight:600}code{font-size:.94em;color:#1c4a64}ol{margin:12px 0;padding-left:22px}li{margin:8px 0}li::marker{color:#056e5e;font-weight:bold}details{border-top:1px solid #dae3e5;margin:18px 0 0;padding-top:12px}summary{font-weight:600;color:#21495f;cursor:pointer}.tip{border-left:3px solid #daa055;padding:8px 15px;color:#77491b;background:#fff7e7;font-size:14px}@media(max-width:700px){main{padding:20px 14px}section{padding:18px}nav{gap:14px}header{flex-wrap:wrap}}
+</style></head>
+<body><main>
+<header><b>ReqPilotX <em>V3</em></b><span>Windows 11　·　工程审阅试用版</span></header>
+<h1>从原文找到需要复测的样件</h1>
+<p>演示用的座舱传感器技术规范包含 8 项试验。点选一条要求，核对它在原表中的位置，再用台架记录判断是否需要跟进。所有演示数据均为虚构。</p>
+<section class="main">
+<h2>先体验一遍　约 2 分钟</h2>
+<small>完整解压后，用 Edge 在本机打开。无需安装、登录或联网。</small>
+<nav><a href="01-Review.html" class="primary">打开离线审阅版 →</a><a href="Demo/Demo-Guide.html">查看演示提纲</a><a href="Demo/Demo-Matrix.xlsx" download>打开 Excel 矩阵</a></nav>
+<ol>
+<li>打开后已选中第 2 页的 <b>T05 阶跃响应</b>。核对限值 <b>8.0 s</b>，再看 3.3 的计时终点。</li>
+<li>点「试验记录」。样件 B 用时 <b>9.4 s</b>，超限 <b>1.4 s</b>。在右侧写下复测建议。</li>
+<li>点左侧 <b>T07 故障恢复</b>，再点「试验记录」。记录中缺少接通时间戳，无法证实恢复时间达标。对比这两种情况，分别记录复测和补证意见。</li>
+<li>点「下载 Excel」取得本版工作簿。离线页里的备注需要单独「导出备注」，关闭前确认 CSV 已保存。</li>
+</ol>
+<p class="tip">这份离线文件可查看固定版本的原件、条目和试验记录。判读示范来自人工对照。新文档上传和在线分析请使用完整工作台。</p>
+</section>
+<section>
+<h2>处理自己的文档</h2>
+<ol>
+<li>把 ZIP 完整解压到有写入权限的本地短路径，例如 <code>C:\Work\ReqPilotX-V3</code>。在文件夹中双击 <code>Start-V3.cmd</code>。</li>
+<li>使用 64 位 Python 3.11–3.13。首次启动从可用的 Python 包源安装依赖和 OCR，完成后浏览器自动打开。保留终端窗口，停服按 Ctrl+C。</li>
+<li>从预装任务开始，或点「新建任务」选择 <a href="Demo/Demo-Sensor.pdf">示例 PDF</a> 和 <a href="Demo/Demo-Evidence.md" download>示例知识文件</a>，再点「开始拆解」。也可直接选自己的 PDF。</li>
+<li>选表格条目后点「查看原表」。在最新版点「人工复核」，填写决定和备注并保存。切换版本后可分别导出对应 Excel。工作簿中的手工修改不会反向同步。</li>
+<li>需要在线判断时进入「模型设置」，选择可用的供应商和模型，测试连接。未配置知识库时只做分类。只有本次资料获准发送给该供应商时，才确认在线处理。</li>
+</ol>
+<details><summary>启动或使用遇到问题</summary>
+<p>如系统策略限制脚本、缺少 Python 或包源不可用，先用上方的离线审阅版。完整工作台请使用公司批准的 Python 环境和包源。已准备匹配的完整依赖时，可将 wheel 文件放在启动器旁的 <code>wheelhouse</code> 目录。</p>
+<p>默认地址为 <code>http://127.0.0.1:8263/v3</code>。端口占用时检查原终端，重复启动不会打开其他服务。命令行运行 <code>Start-V3.cmd --check</code> 可检查依赖和端口。模型密钥刷新后需重填。暂停在页或批次间生效，继续分析时使用相同模型配置。</p>
+</details>
+</section>
+<footer>原件、知识文件、任务版本及工作簿保存在包内的 <code>local-data</code>。使用后请勿把整个目录转发给他人。工程结论需按项目适用条件复核。</footer>
+</main></body></html>

@@ -8,3 +8,4 @@ export { LoadingBlock } from "./shared/ui/Feedback";
 export { parseWorkspaceRoute, serializeWorkspaceRoute } from "./features/workspace/route";
 export const loadCandidateReview = () => import("./features/extraction/CandidateReviewWorkspace");
 export const loadPdfViewer = () => import("./features/pdf/PdfViewerPage");
+export const loadProgram = () => import("./features/program/ProgramPage");

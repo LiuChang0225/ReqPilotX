@@ -1,0 +1,340 @@
+.pv {
+  --surface: #fff;
+  --ink: #202623;
+  --ink-soft: #414944;
+  --muted: #606b64;
+  --line: #e2e6e3;
+  --line-strong: #c6cec8;
+  --brand: #007f3b;
+  --green: #006b32;
+  --tint: #e6f2e9;
+  --faint: #f3f8f4;
+  --fog: #f6f7f6;
+  --canvas-deep: #ecefec;
+  --rail: clamp(216px, 17vw, 276px);
+  --gutter: clamp(14px, 1.4vw, 24px);
+  --tool-height: 48px;
+  --foot-height: 44px;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  color-scheme: light;
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  isolation: isolate;
+}
+.pv, .pv * { box-sizing: border-box; }
+.pv svg { width: 16px; height: 16px; flex: none; stroke-width: 1.85; }
+.pv h2, .pv h4, .pv p, .pv small { margin: 0; letter-spacing: 0; }
+.pv h2 {
+  font-size: 19px;
+  line-height: 1.45;
+  font-weight: 650;
+}
+.pv p, .pv small, .pv h4 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  display: block;
+}
+.pv .pv-truncate, .pv-title h2, .pv-title p {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Host styles give every input/select 100% width and 38px minimum height. */
+.pv :is(.pv-stage-bar, .pv-tools, .pv-bar) :is(input, select) {
+  width: auto;
+  min-height: 0;
+}
+.pv button, .pv a, .pv input, .pv select {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: inherit;
+  background: var(--surface);
+  text-decoration: none;
+  box-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 12px;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  cursor: pointer;
+  letter-spacing: 0;
+}
+.pv select { padding: 6px 9px; }
+.pv button, .pv a {
+  display: inline-flex;
+  gap: 7px;
+  white-space: nowrap;
+  align-items: center;
+  justify-content: center;
+  font-weight: 540;
+  transition: background-color .12s, border-color .12s;
+}
+.pv button:not(:disabled):hover, .pv a:hover {
+  background-color: var(--fog);
+  border-color: var(--line-strong);
+}
+.pv :focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.pv input { cursor: text; }
+.pv button:disabled { opacity: .55; cursor: default; }
+.pv button.pv-action {
+  background: var(--brand);
+  color: white;
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.pv button.pv-action:not(:disabled):hover { background: var(--green); border-color: var(--green); }
+.pv-brand, .pv .pv-head, .pv-actions, .pv-version, .pv-facts,
+.pv-progress, .pv-bar, .pv-pager, .pv-tools, .pv-tools label, .pv-location,
+.pv-heading, .pv-files > div, .pv-error, .pv-paper > span {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+}
+.pv-progress, .pv-error {
+  padding: 9px var(--gutter);
+  background: var(--faint);
+  color: var(--green);
+  font-size: 13px;
+  flex: none;
+}
+.pv-progress progress { flex: 1; min-width: 50px; height: 6px; accent-color: var(--brand); }
+.pv-error { background: #fff3df; color: #874913; overflow-wrap: anywhere; }
+.pv .pv-error button, .pv .pv-heading button, .pv .pv-files button {
+  padding: 5px;
+  border: 0;
+  background: transparent;
+}
+.pv-center, .pv-modal .pv-drop {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 13px;
+}
+.pv-center { flex: 1; padding: 32px; }
+.pv-list .pv-center, .pv-paper .pv-center { min-height: 100%; }
+.pv-center h2 { font-size: 23px; }
+.pv-center p { font-size: 14px; margin-bottom: 7px; }
+.pv-start .pv-action { padding: 10px 25px; font-size: 14px; }
+.pv-start h2 { font-size: 26px; }
+.pv-symbol {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--green);
+  border-radius: 16px;
+  width: 65px;
+  height: 65px;
+  margin-bottom: 8px;
+}
+.pv-symbol svg { height: 31px; width: 31px; }
+.pv-modal::backdrop { background: rgb(18 30 23 / 28%); }
+.pv-modal {
+  width: min(468px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(12 30 19 / 17%), 0 2px 8px rgb(12 30 19 / 8%);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 22px 24px 24px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pv-modal[open] { display: grid; grid-auto-rows: max-content; gap: 16px; }
+.pv-modal label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.pv-modal p { font-size: 13px; line-height: 1.65; }
+.pv-modal strong { color: var(--green); }
+.pv-modal .pv-actions { justify-content: flex-end; margin-top: 3px; }
+.pv-modal .pv-drop {
+  position: relative;
+  border: 1px dashed #98b5a3;
+  padding: 19px 10px;
+  background: var(--faint);
+  border-radius: 9px;
+  gap: 5px;
+}
+.pv-drop:hover { border-color: var(--brand); }
+.pv-drop svg { color: var(--green); width: 22px; height: 22px; }
+.pv-drop span { font-size: 12px; color: var(--muted); }
+.pv .pv-drop input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.pv-drop:focus-within { outline: 2px solid var(--green); }
+.pv-files { max-height: 108px; margin-top: 5px; overflow: auto; font-size: 12px; }
+.pv-files span { min-width: 0; }
+.pv-spin { animation: pvspin 1s linear infinite; }
+@keyframes pvspin { to { transform: rotate(360deg); } }
+.pv-excerpt {
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--fog);
+  max-height: 23vh;
+  overflow: auto;
+}
+.pv-excerpt strong { font-size: 12px; }
+.pv-modal textarea {
+  padding: 8px 10px;
+  resize: vertical;
+  min-height: 66px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+}
+.pv button.pv-flat, .pv button.pv-icon {
+  background: none;
+  border: 0;
+  color: var(--ink-soft);
+  padding: 6px 8px;
+}
+.pv .pv-head {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  min-height: 60px;
+  gap: 12px;
+  padding: 7px var(--gutter);
+}
+.pv .pv-brand {
+  --product-logo-light: block;
+  --product-logo-dark: none;
+  flex: none;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+}
+.pv-brand .product-logo--lockup { width: 124px; }
+.pv-brand .product-logo--symbol { display: none; width: 34px; }
+.pv-brand small {
+  color: var(--muted);
+  font: 600 11px/17px var(--mono);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--canvas-deep);
+}
+.pv .pv-task-button { flex: none; gap: 6px; }
+.pv .pv-task-button svg:last-child { width: 13px; color: var(--muted); }
+.pv .pv-title { flex: 1; min-width: 0; }
+.pv-title h2 { font-size: 15px; font-weight: 640; }
+.pv-title p { font-size: 12px; margin-top: 2px; }
+.pv-title p > span + span::before { content: "·"; padding: 0 7px; }
+.pv-phase { color: var(--ink-soft); font-weight: 500; }
+.pv-phase::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: .16em;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pv-phase:is(.ready, .paused) { color: #915607; }
+.pv-phase:is(.queued, .extracting, .analyzing) { color: #176a8a; }
+.pv-phase.done { color: var(--green); }
+.pv-phase.failed { color: #b52b2b; }
+.pv-head .pv-actions { margin-left: auto; flex: none; gap: 6px; }
+.pv-head .pv-actions button { flex: none; height: 34px; padding: 6px 10px; }
+.pv-head .pv-actions button.pv-action { padding-inline: 13px; }
+.pv-head .pv-action svg { width: 13px; height: 13px; fill: currentColor; }
+.pv main, .pv-grid section, .pv-outline {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+}
+.pv main { flex: 1; }
+.pv-heading, .pv-files > div, .pv-error { justify-content: space-between; }
+.pv-modal .pv-excerpt > span { display: block; white-space: pre-wrap; margin-top: 5px; }
+.pv .pv-tasks {
+  margin: 0;
+  border-radius: 0 10px 10px 0;
+  width: min(362px, 94vw);
+  height: 100%;
+  max-height: 100%;
+  padding: 19px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.pv-tasks nav { overflow: auto; overscroll-behavior: contain; }
+.pv .pv-tasks nav button {
+  width: 100%;
+  height: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+  margin-bottom: 4px;
+  gap: 10px;
+  padding: 12px;
+  background: none;
+  border: 0;
+}
+.pv-tasks nav svg { margin-top: 2px; }
+.pv-tasks nav button[aria-current="true"] { background: var(--tint); color: var(--green); }
+.pv-task-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pv-task-name small { margin-top: 3px; }
+.pv .pv-warn { color: #904b09; background: #fff2dc; }
+.pv .pv-good { color: var(--green); background: var(--tint); }
+.pv .pv-bad { color: #a52a2a; background: #ffe9e8; }
+@media (max-width: 1140px) {
+  .pv { --rail: 194px; --gutter: 12px; }
+  .pv .pv-head { gap: 8px; }
+  .pv .pv-brand { padding-right: 10px; }
+  .pv-brand small, .pv-new span { display: none; }
+  .pv-head .pv-actions { gap: 4px; }
+  .pv-head .pv-actions button { padding-inline: 7px; }
+}
+@media (max-width: 930px) {
+  .pv-brand .product-logo--lockup, .pv-model span { display: none; }
+  .pv-brand .product-logo--symbol { display: inline-flex; }
+}
+@media (max-width: 720px) {
+  .pv { --tool-height: 40px; --foot-height: 38px; }
+  .pv .pv-head { flex-wrap: wrap; padding: 6px 10px; gap: 6px; }
+  .pv .pv-task-button { padding: 6px; gap: 3px; }
+  .pv .pv-task-button span, .pv-knowledge span { display: none; }
+  .pv .pv-title { flex-basis: min(170px, 40vw); }
+  .pv-title h2 { font-size: 14px; }
+  .pv-head .pv-actions button { font-size: 12px; height: 30px; padding: 4px 6px; }
+  .pv .pv-modal { padding: 16px; }
+}
+@media (max-width: 535px) {
+  .pv-head .pv-actions { width: 100%; margin: 0; justify-content: flex-end; }
+  .pv .pv-head .pv-actions button { gap: 4px; padding-inline: 6px; }
+  .pv-new span, .pv-knowledge span, .pv-model span { display: inline; }
+  .pv-head .pv-actions .pv-action { margin-left: auto; }
+}
+@media (max-width: 414px) {
+  .pv-new span, .pv-model span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pv .pv-spin { animation: none; }
+  .pv button, .pv a { transition: none; }
+}

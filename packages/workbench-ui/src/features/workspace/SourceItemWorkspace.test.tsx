@@ -23,9 +23,20 @@ describe("native ledger workspace entry", () => {
     expect(value.updateRoute).toHaveBeenCalledWith({ task: "extraction", mode: "organize", checkpoint: "list" });
   });
   it("shows current working version and counts at the export entry", async () => {
-    vi.spyOn(client, "request").mockResolvedValue(state);
+    vi.spyOn(client, "request").mockImplementation(async (url) => {
+      if (url.endsWith("/delivery/state")) return state;
+      if (url.endsWith("/versions")) return { versions: [] };
+      if (url.endsWith("/versions/preview")) return {
+        baseline_revision: state.baseline_revision, source_sha256: state.source_sha256, response_revision: 0,
+        delivery_sha256: "delivery", business_basis_sha256: "basis",
+        readiness: { can_lock: false, blockers: [], effective_conclusion_count: 0,
+          analysis_target_count: state.analysis_unit_count, human_count: 0, ai_default_count: 0 },
+      };
+      throw new Error("Unexpected workspace request " + url);
+    });
     render(<WorkspaceProvider value={context()}><SourceItemWorkspace task="export" fallback={<div>legacy empty</div>} /></WorkspaceProvider>);
     expect(await screen.findByRole("heading", { name: "导出当前工作版" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "确认并保存正式版" })).toBeDisabled();
     expect(screen.getByText("v27")).toBeInTheDocument();
     expect(screen.getByText("449 项")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "导出 Matrix 草稿" })).toBeEnabled();

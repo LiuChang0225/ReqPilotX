@@ -177,6 +177,7 @@ export function SettingsPanel() {
         <div>
           <p className="section-label">{ui("运行设置")}</p>
           <h1>{ui("Agent 与自动解析")}</h1>
+          {["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname) && <a href="/v3">V3 程序拆解与模型设置 →</a>}
           <p>{ui("文档 Agent 使用服务选定的供应商和模型。")}</p>
         </div>
         <button

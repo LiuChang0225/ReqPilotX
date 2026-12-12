@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>L12 座舱传感器 | 演示提纲与核对清单</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#edf3f5;color:#183649;font:16px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif} main{max-width:1040px;margin:28px auto;background:#fff;padding:36px 52px 30px;border-top:6px solid #007476}
+header,footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.84em;color:#496979}header b,h2,a{color:#006c70}h1{font-size:1.93em;line-height:1.4;letter-spacing:.01em;margin:.55em 0 .26em}h2{font-size:1.18em;margin:1.18em 0 .4em} p{margin:.4em 0 .7em}a{font-weight:600;text-underline-offset:3px}
+ol{padding-left:1.4em;margin:.25em 0 .65em}li{padding:3px 0 3px 4px}li::marker{font-weight:bold;color:#006c70}
+table{width:100%;border-collapse:collapse;font-size:.95em}th,td{padding:.47em .75em;text-align:left;border-bottom:1px solid #d5e1e5}th{background:#15374b;color:#fff}td:first-child{font-weight:bold;white-space:nowrap}td:last-child{white-space:nowrap;color:#00686c;font-weight:bold}
+tr:nth-child(even){background:#f1f7f8}tr.fail{background:#fff1e7}tr.fail td:last-child{color:#a13e0b}tr.ask td:last-child{color:#674990}
+.note{color:#425f70;font-size:.9em}dl{font-size:.93em;display:grid;grid-template-columns:max-content 1fr;gap:.55em 1.2em;margin:.6em 0}dt{font-weight:bold}dd{margin:0}footer{border-top:1px solid #b3cad0;margin-top:1.5em;padding-top:1em} .scroll{overflow:auto}
+@media(max-width:780px){main{margin:0;padding:22px 18px}body{font-size:15px}table{min-width:665px}h1{font-size:1.5em}dl{display:block}dd{margin-bottom:.6em}}
+@page{size:A4;margin:14mm}
+@media print{body{background:white;font-size:10pt;line-height:1.52;print-color-adjust:exact;-webkit-print-color-adjust:exact}main{margin:0;padding:12px 0;border-width:4px}table{min-width:0} .scroll{overflow:visible}dl{display:grid}dd{margin:0}h1{font-size:1.65em}h2{margin-top:1em}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header><b>ReqPilotX V3　/　现场演示提纲</b><span>岚屿 L12　·　THS-012 R1.2　·　硬件 B3　·　软件 2.4.0</span></header>
+<h1>三件样件中，有一件慢了 1.4 秒</h1>
+<p>座舱湿度突变时，传感器最迟多久要有响应？先定位原文，再核对记录，最后决定哪些项目需要复测。</p>
+<p class="note">全套资料均为虚构。下表为演示者的人工核对参考，在线分析结果以现场输出为准。本页无需上传。</p>
+<h2>现场操作　约 2 分钟</h2>
+<p>离线演示时直接打开 01-Review.html。点左侧 T05 或 T07 定位要求，再点「试验记录」查看对应实测值。用「导出备注」单独保存现场意见。</p>
+<h2>使用完整工作台</h2>
+<ol>
+<li>直接打开预装任务。也可点「新建任务」，客户 PDF 选 <a href="Demo-Sensor.pdf">Demo-Sensor.pdf</a>，知识文件选 <b>Demo-Evidence.md</b>，点「开始拆解」。</li>
+<li>筛选原文类型「表」，从第 2 页 T05 点到第 3 页 T06。核对续表保留列名，八个试验各有一条记录。</li>
+<li>切回「全部条目」，搜索「湿度阶跃响应」。T05 要求不超过 8.0 s。再看 3.3 的计时终点和 3.1 的逐件判定规则。对照台架记录，B 件为 9.4 s，单件超限就需处理。再看 T07，缺时间戳时应补证。</li>
+<li>选「导出 Excel」保存当前版本。离线可直接核对原页和矩阵。仅在获准联网并配置密钥后运行「分类与分析」，逐条检查引文，再切换拆解稿与分析稿对照。</li>
+</ol>
+<h2>表 1　八个试验的人工核对参考</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>页 / 编号</th><th>试验项目</th><th>规范与记录对照</th><th>参考判断</th></tr></thead>
+<tbody>
+<tr><td>2　T01</td><td>温度准确度</td><td>三点最大绝对误差 0.41 °C，限值 0.5 °C</td><td>符合</td></tr>
+<tr><td>2　T02</td><td>湿度准确度</td><td>三点最大绝对误差 2.3 %RH，限值 3 %RH</td><td>符合</td></tr>
+<tr><td>2　T03</td><td>上电启动</td><td>首帧最晚 435 ms 到达，限值 500 ms</td><td>符合</td></tr>
+<tr><td>2　T04</td><td>报文周期</td><td>正常模式 97–103 ms，在 100 ± 5 ms 内。维护模式见 4.1</td><td>符合</td></tr>
+<tr class="fail"><td>2　T05</td><td>湿度阶跃响应</td><td>A / B / C 为 7.6 / <b>9.4</b> / 7.8 s，B 超出 8.0 s 限值</td><td>不符合</td></tr>
+<tr><td>3　T06</td><td>休眠电流</td><td>休眠 60 s 后测量 30 s，峰值最高 72 μA，限值 80 μA</td><td>符合</td></tr>
+<tr class="ask"><td>3　T07</td><td>故障恢复</td><td>已恢复为 1，缺接通时间戳，无法确认是否在 1.0 s 内</td><td>证据不足</td></tr>
+<tr><td>3　T08</td><td>电压适应性</td><td>9 V、16 V 各 5 min，三件样件均无复位或丢帧</td><td>符合</td></tr>
+</tbody></table>
+</div>
+<h2>正文与图示核对清单</h2>
+<dl>
+<dt>第 1 页</dt><dd>1.1 适用版本，1.2 和图 1 的中心距 20 ± 2 mm。2.1 至 2.4 分别核对温度范围、湿度范围、LIN 同帧输出和失效标志。三个试验点无法证明整个量程。</dd>
+<dt>第 2 页</dt><dd>3.1 每项三件，逐件判定。3.2 默认 12.0 V、25 °C、50 %RH。3.3 从湿度切换计至首次达到 55 %RH，不能按达到 70 %RH 的时间计算。</dd>
+<dt>第 3 页</dt><dd>4.1 仅维护模式改用 500 ± 25 ms，实测 489–518 ms。4.2 退出后 2 s 内恢复正常周期，缺退出时刻记录。5.1 逐件记录和 5.2 原始 CSV（间隔 ≤ 50 ms）的交付状态均待查。</dd>
+</dl>
+<footer><span>文档标题、图题和重复表头不能单独计为需求。</span><span>合成演示　/　结论须由工程师复核</span></footer>
+</main>
+</body></html>

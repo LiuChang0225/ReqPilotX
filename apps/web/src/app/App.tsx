@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect } from "react";
 import {
-  ErrorBoundary, PreferencesProvider, HomePage, WorkspacePage,
+  loadProgram, ErrorBoundary, PreferencesProvider, HomePage, WorkspacePage,
   navigate, useBrowserLocation, LoadingBlock, loadCandidateReview, loadPdfViewer,
   parseWorkspaceRoute,
   serializeWorkspaceRoute,
 } from "@reqpilotx/workbench-ui/web";
 
+const ProgramPage = lazy(async () => ({ default: (await loadProgram()).ProgramPage }));
 const CandidateReviewWorkspace = lazy(async () => ({ default: (await loadCandidateReview()).CandidateReviewWorkspace }));
 
 const PdfViewerPage = lazy(async () => ({
@@ -31,6 +32,7 @@ export function App() {
   const location = useBrowserLocation();
   const workspaceRoute = parseWorkspaceRoute(location.search);
   const page = (() => {
+    if (location.pathname === "/v3") return <ProgramPage />;
     if (["/", "/workspace"].includes(location.pathname) && workspaceRoute.reviewCase) return <CandidateReviewWorkspace />;
     if (location.pathname === "/") return <WorkspacePage />;
     if (location.pathname === "/home") return <HomePage />;

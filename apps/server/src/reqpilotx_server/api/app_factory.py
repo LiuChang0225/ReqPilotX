@@ -82,6 +82,9 @@ def create_app(*, settings: RuntimeSettings | None = None) -> FastAPI:
     domain_routers = build_domain_routers()
     for router in domain_routers:
         app.include_router(router)
+    if runtime_settings.deployment_mode == DeploymentMode.LOCAL and runtime_settings.sqlite_database_path:
+        from reqpilotx_server.api.routers.program import build as program_router
+        app.include_router(program_router(runtime_settings.sqlite_database_path.parent / "program-v3"))
     app.state.domain_routers = tuple(
         str((router.tags or ["untagged"])[0])
         for router in domain_routers
