@@ -1,12 +1,30 @@
 @echo off
-cd /d "%~dp0"
-if not exist .v3-env\Scripts\python.exe (
-  py -3 -m venv .v3-env || goto failed
+setlocal EnableExtensions DisableDelayedExpansion
+chcp 65001 >nul
+set "PYTHONUTF8=1"
+pushd "%~dp0" || exit /b 1
+set "V3_PY="
+for %%V in (3.13 3.12 3.11) do (
+    py -%%V -c "import sys; sys.exit(sys.maxsize < 2**32)" >nul 2>&1
+    if not errorlevel 1 (
+        set "V3_PY=py -%%V"
+        goto run
+    )
 )
-if not exist .v3-env\ready (
-  .v3-env\Scripts\python.exe -m pip install --disable-pip-version-check -r apps\server\requirements-program.txt .\packages\engine || goto failed
-  echo OK > .v3-env\ready
+for %%P in (python python3) do (
+    %%P -c "import sys; sys.exit(not ((3,11) <= sys.version_info[:2] <= (3,13) and sys.maxsize > 2**32))" >nul 2>&1
+    if not errorlevel 1 (
+        set "V3_PY=%%P"
+        goto run
+    )
 )
-.v3-env\Scripts\python.exe scripts\start_program.py
-:failed
-pause
+echo 请安装 64 位 Python 3.11 到 3.13，安装时勾选 Add Python to PATH 或保留 py 启动器。
+set "RESULT=1"
+goto finish
+:run
+%V3_PY% "scripts\start_program.py" --bootstrap %*
+set "RESULT=%ERRORLEVEL%"
+:finish
+popd
+if not "%RESULT%"=="0" if "%~1"=="" pause
+exit /b %RESULT%

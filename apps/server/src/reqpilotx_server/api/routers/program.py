@@ -9,12 +9,12 @@ import shutil
 import zipfile
 from pathlib import Path
 from threading import Lock
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from reqpilotx.application.extraction.program_items import compile_program, read
 from reqpilotx.application.extraction.program_ocr import render_annotations
 from reqpilotx.application.fast_source_capture import capture_fast_source
@@ -31,6 +31,20 @@ from reqpilotx_server.application.program_analysis import (
 _pdf_lock = Lock()
 _mutex = Lock()
 _active = set()
+_reviewing = set()
+_POLICY = "program-assessment/3"
+
+
+class ReviewChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: str = Field(pattern=r"^[0-9a-f]{32}$")
+    id: str = Field(min_length=1, max_length=80)
+    decision: Literal["", "已核对", "需修订", "待澄清"]
+    note: str = Field(default="", max_length=1000)
+
+
+class SourceChanged(Exception):
+    pass
 
 
 class Stopped(Exception):
@@ -54,6 +68,96 @@ def update(root, **fields):
 def file_hash(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def bound_program(root, state):
+    raw = (root / "program.json").read_bytes()
+    if (
+        state.get("program_sha")
+        and hashlib.sha256(raw).hexdigest() != state["program_sha"]
+    ):
+        raise SourceChanged
+    doc = json.loads(raw)
+    if (
+        doc["sha256"] != state["sha"]
+        or file_hash(root / "original.pdf") != state["sha"]
+    ):
+        raise SourceChanged
+    return doc
+
+
+def bound_delivery(root, state, version, *, workbook=False):
+    """A review, result and export must refer to the same immutable draft."""
+    try:
+        if (
+            not re.fullmatch(r"[0-9a-f]{32}", version)
+            or version not in state["versions"]
+        ):
+            raise SourceChanged
+        raw = (root / (version + ".json")).read_bytes()
+        expected = state.get("delivery_hashes", {}).get(version)
+        if expected and hashlib.sha256(raw).hexdigest() != expected:
+            raise SourceChanged
+        data = json.loads(raw)
+        if data.get("version", version) != version:
+            raise SourceChanged
+        if data.get("program_sha") and data["program_sha"] != state.get("program_sha"):
+            raise SourceChanged
+        if workbook:
+            path = root / (version + ".xlsx")
+            if not path.is_file() or (
+                data.get("workbook_sha") and file_hash(path) != data["workbook_sha"]
+            ):
+                raise SourceChanged
+        return data
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise SourceChanged from error
+
+
+def publish(root, state, doc, delivery, **changes):
+    """Publish the pointer last. A failed write never replaces a good version."""
+    version = uuid4().hex
+    excel = root / (version + ".xlsx")
+    record = root / (version + ".json")
+    try:
+        with _pdf_lock:
+            write_matrix(
+                excel,
+                doc,
+                root / "original.pdf",
+                state["name"],
+                delivery["results"],
+                delivery["meta"],
+                reviews=delivery.get("reviews"),
+            )
+        with zipfile.ZipFile(excel) as wb:
+            if wb.testzip() or "xl/workbook.xml" not in wb.namelist():
+                raise ValueError("Invalid export")
+        # Bind the actual bytes, not just the original PDF. A workbook from a
+        # different review of this PDF may share all original source identifiers.
+        save(
+            record,
+            dict(
+                delivery,
+                version=version,
+                workbook_sha=file_hash(excel),
+                program_sha=state.get("program_sha"),
+            ),
+        )
+        digests = {**state.get("delivery_hashes", {}), version: file_hash(record)}
+        update(
+            root,
+            version=version,
+            delivery_hashes=digests,
+            versions=state.get("versions", []) + [version],
+            reviewed=len(delivery.get("reviews", {})),
+            **changes,
+        )
+    except Exception:
+        excel.unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
+        raise
+    return version
 
 
 def store(upload, path):
@@ -135,6 +239,7 @@ def _extract(root):
     save(root / "program.json", program)
     update(
         root,
+        program_sha=file_hash(root / "program.json"),
         items=len(program["items"]),
         warnings=len(program["warnings"]),
         pages=program["pages"],
@@ -146,11 +251,13 @@ def _run(root, model):
         if not model:
             with _pdf_lock:
                 _extract(root)
-        program = read(root / "program.json")
         state = read(root / "state.json")
+        program = bound_program(root, state)
         meta = {}
         results = {}
+        reviews = {}
         if model:
+            reviews = bound_delivery(root, state, state["version"]).get("reviews", {})
             entries = []
             for entry in state["knowledge"]:
                 if (root / "stop").exists():
@@ -164,6 +271,7 @@ def _run(root, model):
                         save(cached, load_evidence(path, entry["name"]))
                 entries.extend(read(cached))
             meta = {
+                "policy": _POLICY,
                 "provider": model.provider,
                 "model": model.model,
                 "resource": model.resource,
@@ -188,7 +296,7 @@ def _run(root, model):
                 previous = read(root / "categories.json")
                 if all(
                     previous["meta"].get(k) == meta[k]
-                    for k in ("provider", "model", "resource", "snapshot")
+                    for k in ("policy", "provider", "model", "resource", "snapshot")
                 ):
                     results = previous["results"]
 
@@ -218,24 +326,12 @@ def _run(root, model):
         if (root / "stop").exists():
             raise Stopped
         update(root, message="写入并校验 Excel")
-        version = uuid4().hex
-        with _pdf_lock:
-            write_matrix(
-                root / (version + ".xlsx"),
-                program,
-                root / "original.pdf",
-                state["name"],
-                results,
-                meta,
-            )
-        with zipfile.ZipFile(root / (version + ".xlsx")) as wb:
-            if wb.testzip() or "xl/workbook.xml" not in wb.namelist():
-                raise ValueError("Invalid export")
-        save(root / (version + ".json"), {"results": results, "meta": meta})
-        update(
+        publish(
             root,
+            state,
+            program,
+            {"results": results, "meta": meta, "reviews": reviews},
             phase="done" if model else "ready",
-            version=version,
             done=1,
             total=1,
             message=(
@@ -245,8 +341,9 @@ def _run(root, model):
             )
             if model
             else "拆解完成 · 可核对原文",
-            versions=state.get("versions", []) + [version],
         )
+    except SourceChanged:
+        update(root, phase="failed", message="原件或拆解版本已改变，请重新上传原件。")
     except Stopped:
         update(root, phase="paused", message="已停止，已验证的结果将保留。")
     except Exception as exc:  # noqa: BLE001 - isolate background task failures without exposing document text
@@ -369,6 +466,9 @@ def build(storage):
         previous = read(original / "state.json")
         if not previous.get("versions"):
             raise HTTPException(409, "请先完成拆解。")
+        verified(original)
+        checked_version(original, previous["versions"][0], workbook=True)
+        delivery = checked_version(original, previous["version"])
         root = storage / uuid4().hex
         root.mkdir(mode=0o700)
         try:
@@ -381,7 +481,6 @@ def build(storage):
                 version + ".json",
             ]:
                 shutil.copyfile(original / name, root / name)
-            delivery = read(original / (previous["version"] + ".json"))
             if delivery["results"]:
                 save(
                     root / "categories.json",
@@ -405,6 +504,8 @@ def build(storage):
                     "id": root.name,
                     "version": version,
                     "versions": [version],
+                    "delivery_hashes": {version: file_hash(root / (version + ".json"))},
+                    "reviewed": 0,
                     "phase": "ready",
                     "knowledge": refs,
                     "message": "已更新知识库 · 待分类与分析",
@@ -420,7 +521,7 @@ def build(storage):
     def run(job: str, background: BackgroundTasks, value: dict):
         root = directory(job)
         with _mutex:
-            if root in _active:
+            if root in _active or root in _reviewing:
                 raise HTTPException(409, "任务正在执行。")
             model = (
                 config(value)
@@ -448,36 +549,45 @@ def build(storage):
 
     @router.get("/tasks/{job}/source")
     def source(job: str):
+        root = directory(job)
+        pdf = root / "original.pdf"
+        if file_hash(pdf) != read(root / "state.json")["sha"]:
+            raise HTTPException(409, "原件已改变，请重新上传。")
         return FileResponse(
-            directory(job) / "original.pdf",
+            pdf,
             media_type="application/pdf",
             headers={"Cache-Control": "no-store"},
         )
 
-    @router.get("/tasks/{job}/page/{number}")
-    def preview(job: str, number: int, item: str = ""):
+    def page_image(job, number=None, item="", *, crop=False):
         import pymupdf
 
         root = directory(job)
         if not (root / "program.json").is_file():
             raise HTTPException(404)
-        record = next(
-            (
-                r
-                for r in read(root / "program.json")["items"]
-                if r["id"] == item and r["page"] == number
-            ),
-            None,
-        )
-        with _pdf_lock, pymupdf.open(root / "original.pdf") as doc:
-            if not 1 <= number <= len(doc):
+        model = verified(root)
+        record = None
+        if item:
+            record = next((r for r in model["items"] if r["id"] == item), None)
+            if not record or (number is not None and record["page"] != number):
+                raise HTTPException(404, "该页没有对应的原文条目。")
+            number = record["page"]
+        with _pdf_lock, pymupdf.open(root / "original.pdf") as pdf:
+            if number is None or not 1 <= number <= len(pdf):
                 raise HTTPException(404)
-            page = doc[number - 1]
+            page = pdf[number - 1]
+            clip = page.rect
             if record:
                 rect = pymupdf.Rect(record["box"]) & (
                     page.rect * page.derotation_matrix
                 )
-                if not rect.is_empty:
+                if rect.is_empty:
+                    raise HTTPException(404, "原文框不在可见页内。")
+                if crop:
+                    # Source anchors are unrotated; PyMuPDF clips rasterization in
+                    # display coordinates. Preserve the original unmarked pixels.
+                    clip = ((rect * page.rotation_matrix) + (-3, -3, 3, 3)) & page.rect
+                else:
                     page.draw_rect(
                         rect,
                         color=(0.01, 0.5, 0.4),
@@ -485,14 +595,24 @@ def build(storage):
                         fill=(0.1, 0.9, 0.65),
                         fill_opacity=0.17,
                     )
-            scale = min(2.5, 1850 / max(page.rect.width, page.rect.height))
+            scale = min(3.0 if crop else 2.5, 1850 / max(clip.width, clip.height))
             return Response(
                 page.get_pixmap(
-                    matrix=pymupdf.Matrix(scale, scale), annots=render_annotations(page)
+                    matrix=pymupdf.Matrix(scale, scale),
+                    clip=clip,
+                    annots=render_annotations(page),
                 ).tobytes("png"),
                 media_type="image/png",
                 headers={"Cache-Control": "no-store"},
             )
+
+    @router.get("/tasks/{job}/page/{number}")
+    def preview(job: str, number: int, item: str = ""):
+        return page_image(job, number, item)
+
+    @router.get("/tasks/{job}/crop/{item}")
+    def crop(job: str, item: str):
+        return page_image(job, item=item, crop=True)
 
     def revision(root, version):
         state = read(root / "state.json")
@@ -501,20 +621,152 @@ def build(storage):
             raise HTTPException(404, "当前尚无可用成果。")
         return version
 
+    def verified(root):
+        try:
+            return bound_program(root, read(root / "state.json"))
+        except SourceChanged:
+            raise HTTPException(409, "原件或拆解版本已改变，请重新上传原件。") from None
+
+    def checked_version(root, version, *, workbook=False):
+        try:
+            return bound_delivery(
+                root, read(root / "state.json"), version, workbook=workbook
+            )
+        except SourceChanged:
+            raise HTTPException(
+                409, "复核记录或工作簿与所选版本不一致，请核对任务备份。"
+            ) from None
+
+    @router.get("/tasks/{job}/tables/{table}")
+    def original_table(job: str, table: str):
+        root = directory(job)
+        revision(root, "")
+        grid = verified(root)["tables"].get(table)
+        if grid is None:
+            raise HTTPException(404, "当前任务没有对应的原表。")
+        return table_projection(grid, grid["page"])
+
+    def table_projection(grid, page):
+        return {
+            "page": page,
+            **({"owner": grid["owner"]} if grid.get("owner") else {}),
+            **(
+                {"children": [table_projection(c, page) for c in grid["children"]]}
+                if grid.get("children")
+                else {}
+            ),
+            "cols": grid["cols"],
+            "rows": grid["rows"],
+            "continues": bool(grid.get("continues")),
+            **{
+                k: grid[k]
+                for k in (
+                    "caption",
+                    "caption_ids",
+                    "logical_table",
+                    "previous_table",
+                    "header_from",
+                    "header_rows",
+                    "header_bands",
+                    "shared_notes",
+                    "shared_context",
+                )
+                if k in grid
+            },
+            "cells": [
+                {
+                    k: c[k]
+                    for k in (
+                        "row",
+                        "col",
+                        "rs",
+                        "cs",
+                        "text",
+                        "script",
+                        "scripts",
+                        "source_text",
+                        "deviation",
+                        "review_reason",
+                        "order_basis",
+                    )
+                    if k in c
+                }
+                for c in grid["cells"]
+            ],
+        }
+
+    def view(doc, delivery, version):
+        return {
+            "version": version,
+            "extraction_version": doc["version"],
+            "items": doc["items"],
+            "excluded": doc.get("excluded", []),
+            "warnings": doc["warnings"],
+            "results": delivery["results"],
+            "meta": delivery["meta"],
+            "reviews": delivery.get("reviews", {}),
+        }
+
     @router.get("/tasks/{job}/items")
     def items(job: str, version: str = ""):
         root = directory(job)
         v = revision(root, version)
-        doc = read(root / "program.json")
-        delivery = read(root / (v + ".json"))
-        return dict(items=doc["items"], warnings=doc["warnings"], **delivery)
+        doc = verified(root)
+        return view(doc, checked_version(root, v), v)
+
+    @router.post("/tasks/{job}/review")
+    def review(job: str, change: ReviewChange):
+        root = directory(job)
+        if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", change.note):
+            raise HTTPException(422, "备注包含无效控制字符。")
+        with _mutex:
+            if root in _active or root in _reviewing:
+                raise HTTPException(409, "任务正在执行，请稍后重试。")
+            state = read(root / "state.json")
+            if change.version != state.get("version"):
+                raise HTTPException(409, "该版本只读，请刷新并切换到最新版后复核。")
+            _reviewing.add(root)
+        try:
+            doc = bound_program(root, state)
+            if not any(
+                r["id"] == change.id and not r.get("continuation_of")
+                for r in doc["items"]
+            ):
+                raise HTTPException(404, "请选择当前版本中的主项。")
+            delivery = checked_version(root, change.version)
+            before = delivery.get("reviews", {})
+            after = dict(before)
+            if change.decision or change.note.strip():
+                after[change.id] = {
+                    "decision": change.decision,
+                    "note": change.note.strip(),
+                }
+            else:
+                after.pop(change.id, None)
+            delivery["reviews"] = after
+            version = change.version
+            if after != before:
+                version = publish(root, state, doc, delivery)
+            return view(doc, delivery, version)
+        except SourceChanged:
+            raise HTTPException(409, "原件或拆解版本已改变，请重新上传原件。") from None
+        except (OSError, ValueError, zipfile.BadZipFile, RuntimeError):
+            raise HTTPException(
+                500, "复核保存失败，已保留之前版本。请检查磁盘空间及文件权限。"
+            ) from None
+        finally:
+            with _mutex:
+                _reviewing.discard(root)
 
     @router.get("/tasks/{job}/excel")
     def excel(job: str, version: str = ""):
         root = directory(job)
         v = revision(root, version)
+        verified(root)
+        checked_version(root, v, workbook=True)
+        workbook = root / (v + ".xlsx")
         return FileResponse(
-            root / (v + ".xlsx"),
+            workbook,
             filename=Path(read(root / "state.json")["name"]).stem + "-需求矩阵.xlsx",
             headers={"Cache-Control": "no-store"},
         )

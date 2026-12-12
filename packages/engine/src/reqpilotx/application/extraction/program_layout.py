@@ -1,14 +1,29 @@
 """Deterministic layout reconciliation. All coordinates in unrotated PDF points."""
 
 import re
+from collections import Counter
 from statistics import median
 
 from pymupdf import Rect
 
-FIGURE = re.compile(r"^(?:图\s*[A-Z]?[.．]?\s*\d+|Fig(?:ure)?\.?\s*\d+)", re.IGNORECASE)
-TABLE = re.compile(r"^(?:表\s*[A-Z]?[.．]?\s*\d+|Table\s*\d+)", re.IGNORECASE)
+# Sentence subjects such as "Figure 2 shows ..." are references, not captions.
+MEDIA_NUMBER = r"(?:[A-Z][.．-]?)?\d+(?:[.．-]\d+)*(?![\dA-Za-z]|[.．-]\d)"
+PROSE = (
+    r"(?!\s*(?:[中内](?:的|所|有|列)|所(?:示|列|要求|规定)|是|给出|"
+    r"(?:规定|定义|描述|说明|包含)了|适用于|显示|列出|"
+    r"应(?!用|力|变|急|答)|必须|不得|"
+    r"(?:shows|illustrates|specifies|gives|defines|lists|shall|must|is|are)\b))"
+)
+FIGURE = re.compile(r"^(?:图|Fig(?:ure)?\.?)\s*(" + MEDIA_NUMBER + ")" + PROSE, re.I)
+TABLE = re.compile(r"^(?:表|Table)\s*(" + MEDIA_NUMBER + ")" + PROSE, re.I)
+MEDIA_REF = re.compile(
+    r"(图|表|(?<![A-Za-z])(?:Fig(?:ure)?\.?|Table))\s*(" + MEDIA_NUMBER + ")", re.I
+)
 NUMBER = re.compile(r"^(\d{1,3}(?:[.．]\d{1,3})*)[.．]?\s+([^\d\s].*)")
 MARKER = re.compile(r"^(?:[（(]?[a-zA-Z0-9]{1,3}[)）、]|[•●○◆▪■▶]|——)")
+NOTE = re.compile(r"^(?:注|图注|图例|说明|Notes?|Key|Legend)\s*[:：]?$", re.I)
+LOCAL_NUMBER = re.compile(r"^(\d{1,3})\s*[、.．)）]\s*([^\d\s].*)")
+SYMBOL = re.compile(r"(?<!\w)([a-zA-Z]|\d{1,3})\s*[:：]")
 
 
 def contains(box, other):
@@ -122,6 +137,63 @@ def split_grid(g):
     return [g]
 
 
+def _is_prose_background(g, lines, drawings):
+    """White word highlights may resemble cells. Demand independent native prose."""
+    if g["cols"] < 5:
+        return False
+    box = Rect(g["box"])
+    paint = 0
+    for d in drawings:
+        r = d["rect"]
+        fill = d.get("fill")
+        if d.get("type") == "f" and fill and min(fill) > 0.98:
+            paint += inside(box, r)
+        elif (
+            box.x0 + 3 < r.x0 < box.x1 - 3
+            and r.width < 3
+            and min(r.y1, box.y1) - max(r.y0, box.y0) > 5
+        ):
+            return False
+    if paint < 5 or any(
+        TABLE.match(line["text"]) and 0 <= box.y0 - line["box"][3] < 40
+        for line in lines
+    ):
+        return False
+    physical = []
+    crossing = 0
+    for line in lines:
+        a, t = line["box"], line["text"]
+        y = (a[1] + a[3]) / 2
+        if not box.y0 <= y <= box.y1 or min(a[2], box.x1) - max(a[0], box.x0) < 2:
+            continue
+        physical.append(line)
+        if len(t) < 16 or re.search(r"\s{3,}", t):
+            continue
+        # A real borderless table can have no rules, but its text clusters
+        # still respect column boundaries. Empty cells are not prose evidence.
+        cuts = {
+            round(c["box"][0])
+            for c in g["cells"]
+            if c.get("box")
+            and box.x0 + 2 < c["box"][0]
+            and a[0] + 2 < c["box"][0] < a[2] - 2
+            and c["box"][1] <= y <= c["box"][3]
+        }
+        if len(cuts) >= 3 and (
+            re.search(r"[，。；,;]", t) or a[0] < box.x0 - 8 or a[2] > box.x1 + 8
+        ):
+            crossing += 1
+    if not crossing or g["rows"] > 2 and crossing < g["rows"] * 0.35:
+        return False
+    text = Counter("".join("".join(r["text"].split()) for r in physical))
+    cells = Counter("".join("".join(c["text"].split()) for c in g["cells"]))
+    if not cells or cells - text:
+        return False
+    for line in physical:
+        line.setdefault("overlay_refs", []).append(g["ref"])
+    return True
+
+
 def reconcile(page, nodes, lines, drawings):
     """Use ruled lines to separate merged grids and reject overlapping header shards."""
     original = [
@@ -166,6 +238,13 @@ def reconcile(page, nodes, lines, drawings):
             and (Rect(s["box"]) & Rect(g["box"])).get_area()
             > 0.18 * Rect(g["box"]).get_area()
         ]
+        if (
+            not same
+            and not page.rotation
+            and drawings
+            and _is_prose_background(g, lines, drawings)
+        ):
+            continue
         coverage = sum(
             (Rect(s["box"]) & Rect(g["box"])).get_area() for s in same
         ) / max(1, Rect(g["box"]).get_area())
@@ -218,15 +297,97 @@ def reconcile(page, nodes, lines, drawings):
     return sorted(result, key=lambda g: g["box"][1])
 
 
-def figure_regions(page, lines, grids, images, drawings):
+def _parallel_keys(rows):
+    """Dense keys can put an entire series of symbol definitions on one line."""
+    if (
+        len(rows) < 2
+        or len(rows) % 2
+        or not re.match(r"^(注|图例)\s*[:：]", rows[0]["text"])
+    ):
+        return False
+    mid = len(rows) // 2
+    if not re.match(r"^(?:Notes?|Key|Legend)\s*[:：]", rows[mid]["text"], re.I):
+        return False
+    for zh, en in zip(rows[:mid], rows[mid:]):
+        keys = SYMBOL.findall(zh["text"])
+        if (
+            len(keys) < 2
+            or keys != SYMBOL.findall(en["text"])
+            or abs(zh["box"][0] - en["box"][0]) > 12
+            or re.search(
+                r"[。！？]|必须|不得|\b(?:must|shall)\b", zh["text"] + en["text"], re.I
+            )
+        ):
+            return False
+    return True
+
+
+def _image_legend(y, width, lines, grids, images):
+    """Accept a numbered bilingual key only when every intervening line is accounted for."""
+    image = max(
+        (
+            b
+            for b in images
+            if b[3] < y and b[2] - b[0] >= width * 0.18 and b[3] - b[1] > 40
+        ),
+        key=lambda b: b[3],
+        default=None,
+    )
+    if not image or any(g["box"][1] < y and g["box"][3] > image[1] for g in grids):
+        return None
+    rows = [a for a in lines if image[3] - 1 <= a["box"][1] and a["box"][3] < y]
+    if not rows or rows[0]["box"][1] - image[3] > 25 or y - rows[-1]["box"][3] > 35:
+        return None
+    if _parallel_keys(rows):
+        return image[1], {}
+    if not NOTE.fullmatch(rows[0]["text"]):
+        return None
+    pairs = {}
+    for line in rows:
+        t, box = line["text"], line["box"]
+        if not pairs and NOTE.fullmatch(t):
+            continue
+        if len(t) > 80 or re.search(
+            r"[。！？;；]|应当|必须|不得|\b(?:must|shall)\b", t, re.I
+        ):
+            return None
+        if m := LOCAL_NUMBER.match(t):
+            pairs.setdefault(m[1], []).append(line)
+        elif not any(
+            0 < b[2] - b[0] < 40
+            and 0 < b[3] - b[1] < 40
+            and -3 <= box[0] - b[2] < 12
+            and box[1] < b[3]
+            and box[3] > b[1]
+            for b in images
+        ):
+            return None
+    if len(pairs) < 2:
+        return None
+    for rows in pairs.values():
+        if len(rows) != 2:
+            return None
+        a, b = rows
+        if not (
+            abs(a["box"][0] - b["box"][0]) < 12
+            and -2 <= b["box"][1] - a["box"][3] < 14
+            and re.search(r"[\u3400-\u9fff]", a["text"])
+            and re.match(r"[a-z]", LOCAL_NUMBER.match(b["text"])[2], re.I)
+        ):
+            return None
+    return image[1], pairs
+
+
+def figure_regions(page, lines, grids, images, drawings, *, frame=None):
     # One caption may bind multiple image occurrences or many vector primitives.
-    width = page.cropbox.width
+    frame = frame or page.cropbox
+    width = frame.width
     caps = [
-        l
-        for l in lines
-        if FIGURE.match(l["text"])
-        and len(l["text"]) < 125
-        and abs((l["box"][0] + l["box"][2]) / 2 - width / 2) < width * 0.23
+        line
+        for line in lines
+        if FIGURE.match(line["text"])
+        and len(line["text"]) < 125
+        and abs((line["box"][0] + line["box"][2]) / 2 - width / 2) < width * 0.23
     ]
     result = []
     for cap in caps:
@@ -236,6 +397,7 @@ def figure_regions(page, lines, grids, images, drawings):
             and y - result[-1]["box"][3] < 20
             and y >= result[-1]["box"][1]
             and re.match(r"Fig", cap["text"], re.IGNORECASE)
+            and FIGURE.match(cap["text"])[1] == FIGURE.match(result[-1]["caption"])[1]
         ):
             result[-1]["box"][3] = cap["box"][3]
             result[-1]["caption"] += "\n" + cap["text"]
@@ -243,20 +405,20 @@ def figure_regions(page, lines, grids, images, drawings):
         upper = max(
             [0]
             + [
-                l["box"][3]
-                for l in lines
-                if l["box"][3] < y - 2
+                line["box"][3]
+                for line in lines
+                if line["box"][3] < y - 2
                 and (
                     (
-                        len(l["text"]) > 32
-                        and l["box"][2] - l["box"][0] > width * 0.65
-                        and not MARKER.match(l["text"])
+                        len(line["text"]) > 32
+                        and line["box"][2] - line["box"][0] > width * 0.65
+                        and not MARKER.match(line["text"])
                     )
-                    or NUMBER.match(l["text"])
-                    or FIGURE.match(l["text"])
-                    or TABLE.match(l["text"])
+                    or NUMBER.match(line["text"])
+                    or FIGURE.match(line["text"])
+                    or TABLE.match(line["text"])
                 )
-                and not any(inside(g["box"], l["box"]) for g in grids)
+                and not any(inside(g["box"], line["box"]) for g in grids)
             ]
         )
         # A preceding independent table must survive even with an illustration below it.
@@ -270,8 +432,9 @@ def figure_regions(page, lines, grids, images, drawings):
                     y - g["box"][3] > 100
                     and g["rows"] > 2
                     or any(
-                        TABLE.match(l["text"]) and 0 <= g["box"][1] - l["box"][3] < 50
-                        for l in lines
+                        TABLE.match(line["text"])
+                        and 0 <= g["box"][1] - line["box"][3] < 50
+                        for line in lines
                     )
                 )
             ]
@@ -281,16 +444,16 @@ def figure_regions(page, lines, grids, images, drawings):
             upper = max(
                 [0]
                 + [
-                    l["box"][3]
-                    for l in lines
-                    if l["box"][3] < y - 2
+                    line["box"][3]
+                    for line in lines
+                    if line["box"][3] < y - 2
                     and (
-                        FIGURE.match(l["text"])
-                        or l["box"][3] < page.cropbox.height * 0.098
-                        or len(l["text"]) > 25
-                        or re.search("[。；]$", l["text"])
+                        FIGURE.match(line["text"])
+                        or line["box"][3] < frame.height * 0.098
+                        or len(line["text"]) > 25
+                        or re.search("[。；]$", line["text"])
                     )
-                    and not any(inside(g["box"], l["box"]) for g in grids)
+                    and not any(inside(g["box"], line["box"]) for g in grids)
                 ]
             )
             upper = max(
@@ -300,11 +463,16 @@ def figure_regions(page, lines, grids, images, drawings):
                     for g in grids
                     if g["box"][3] < y
                     and any(
-                        TABLE.match(l["text"]) and 0 <= g["box"][1] - l["box"][3] < 45
-                        for l in lines
+                        TABLE.match(line["text"])
+                        and 0 <= g["box"][1] - line["box"][3] < 45
+                        for line in lines
                     )
                 ]
             )
+        # A local legend number has no authority to start a new chapter.
+        key = _image_legend(y, width, lines, grids, images)
+        if key:
+            upper, pairs = key
         shapes = [b for b in images if upper - 2 <= b[1] and b[3] <= y + 5]
         marks = [
             list(p["rect"])
@@ -321,8 +489,8 @@ def figure_regions(page, lines, grids, images, drawings):
             g
             for g in spans
             if any(
-                TABLE.match(l["text"]) and 0 <= g["box"][1] - l["box"][3] < 50
-                for l in lines
+                TABLE.match(line["text"]) and 0 <= g["box"][1] - line["box"][3] < 50
+                for line in lines
             )
         ]
         if protected:
@@ -349,8 +517,67 @@ def figure_regions(page, lines, grids, images, drawings):
         result.append(
             {"box": box, "caption": cap["text"], "parts": shapes, "ref": cap["ref"]}
         )
+        if key:
+            result[-1]["pairs"] = pairs
         grids[:] = [g for g in grids if not contains(box, g["box"])]
     return result
+
+
+def figure_record(fig, lines, page_nodes):
+    """Anchor the illustration and each legend entry, preserving both languages once."""
+    rows = [line for line in lines if inside(fig["box"], line["box"])]
+    refs = [fig["ref"], *(line["ref"] for line in rows)]
+    refs.extend(
+        n["source_node_id"]
+        for n in page_nodes
+        if n["kind"] in ("image", "figure")
+        and n["native_locator"]["bbox"] in fig["parts"]
+    )
+    record = dict(
+        kind="图",
+        box=fig["box"],
+        refs=list(dict.fromkeys(refs)),
+        caption=fig["caption"],
+        parts=fig["parts"],
+    )
+    if match := FIGURE.match(fig["caption"]):
+        record["caption_number"] = match[1]
+    combined, consumed = {}, set()
+    for number, (a, b) in fig.get("pairs", {}).items():
+        combined[id(a)] = a["text"] + "\n" + b["text"]
+        consumed.add(id(b))
+        record.setdefault("legend", []).append(
+            dict(
+                label=number,
+                text=combined[id(a)],
+                box=union([a["box"], b["box"]]),
+                refs=list(dict.fromkeys([a["ref"], b["ref"]])),
+            )
+        )
+    parts = fig["caption"].splitlines()
+    titles = set(parts)
+    if parts and FIGURE.fullmatch(parts[0]):
+        # A separately painted name on the same baseline still belongs to the caption.
+        for marker, title in zip(rows, rows[1:]):
+            a, b = marker["box"], title["box"]
+            if (
+                marker["text"] == parts[0]
+                and marker["ref"] == title["ref"]
+                and abs(a[1] - b[1]) < 3
+                and 0 <= b[0] - a[2] < 24
+                and not MEDIA_REF.match(title["text"])
+            ):
+                parts[0] += " " + title["text"]
+                record["caption"] = "\n".join(parts)
+                titles.add(title["text"])
+                break
+    labels = [
+        combined.get(id(line), line["text"])
+        for line in rows
+        if id(line) not in consumed and line["text"] not in titles
+    ]
+    record["text"] = "\n".join([record["caption"], *labels]).strip()
+    return record
 
 
 def bind_media(grids, images, drawings):

@@ -1,63 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
-  ArrowUpFromLine,
-  BookOpen,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FileText,
-  Layers3,
-  LoaderCircle,
-  Plus,
-  Search,
-  Settings2,
-  X,
+  ArrowRight, ArrowUpFromLine, BookOpen, Check, ChevronDown, FileText, Layers3,
+  LoaderCircle, Pause, Play, Plus, RefreshCw, Settings2, X, ExternalLink,
 } from "lucide-react";
+import { api, busy, endpoint, message, type Task } from "./program";
+import { Review } from "./ProgramReview";
 import "./program.css";
+import "./review.css";
+import "./source.css";
 
-type Task = {
-  id: string;
-  name: string;
-  phase: string;
-  message: string;
-  done: number;
-  total: number;
-  pages: number;
-  items: number;
-  warnings: number;
-  knowledge: { name: string }[];
-  version?: string;
-  versions?: string[];
-};
-type RecordRow = {
-  id: string;
-  kind: string;
-  text: string;
-  context?: string;
-  page: number;
-  section: string;
-  method: string;
-  continuation_of?: string;
-  pending_binding?: boolean;
-  header_from?: string;
-  row_key?: string;
-};
-type Decision = {
-  category: string;
-  classification: string;
-  status?: string;
-  analysis?: string;
-  citation?: string;
-  quote?: string;
-};
-type Results = {
-  items: RecordRow[];
-  results: Record<string, Decision>;
-  warnings: [number, string][];
-  meta: { model?: string; analysis_model?: string };
-};
 type Settings = {
   provider: string;
   model: string;
@@ -66,643 +17,443 @@ type Settings = {
   resource: string;
 };
 const defaults: Settings = {
-  provider: "qwen",
-  model: "qwen-plus",
-  analysis_model: "",
-  key: "",
-  resource: "",
+  provider: "qwen", model: "qwen-plus", analysis_model: "", key: "", resource: "",
 };
 const providers: Record<string, string> = {
-  qwen: "阿里云百炼",
-  go: "OpenCode Go",
-  azure: "Azure OpenAI",
+  qwen: "阿里云百炼", go: "OpenCode Go", azure: "Azure OpenAI",
 };
-const busy = (t: Task) =>
-  ["queued", "extracting", "analyzing"].includes(t.phase);
-const message = (e: unknown) =>
-  e instanceof Error ? e.message : "无法完成请求";
-const endpoint = (t: Task) => "/api/v3/tasks/" + t.id;
-async function api<T>(url: string, body?: FormData | object): Promise<T> {
-  const r = await fetch(
-    url,
-    body instanceof FormData
-      ? { method: "POST", body }
-      : body
-        ? {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }
-        : { cache: "no-store" },
-  );
-  if (!r.ok) {
-    const msg = await r.json().catch(() => ({}));
-    throw new Error(
-      typeof msg.detail === "string"
-        ? msg.detail
-        : "请求失败，请检查本地服务。",
-    );
+const phases: Record<string, string> = {
+  queued: "准备中", extracting: "拆解中", analyzing: "运行中", ready: "拆解待核",
+  done: "已生成审阅稿", failed: "运行失败", paused: "已暂停",
+};
+const storageKey = "reqpilotx-v3-model";
+function savedModel(): Settings {
+  try {
+    const value = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    return providers[value.provider] ? { ...defaults, ...value, key: "" } : defaults;
+  } catch {
+    return defaults;
   }
-  return r.json();
+}
+
+type DialogName = "tasks" | "new" | "knowledge" | "model" | "confirm" | "";
+const titles = { tasks: "文档任务", new: "新建任务", knowledge: "配置知识库", model: "模型设置", confirm: "确认在线处理" };
+
+function FilePicker({ knowledge = false, files, change, disabled }: {
+  knowledge?: boolean; files: File[]; change: (files: File[]) => void; disabled: boolean;
+}) {
+  return (
+    <div>
+      <label className="pv-drop">
+        {knowledge ? <BookOpen /> : <ArrowUpFromLine />}
+        <b>{knowledge ? "选择知识文件" : "选择客户 PDF"}</b>
+        <span>{knowledge ? "PDF、DOCX、XLSX、TXT、MD · 最多 30 份" : "可多选，每份 PDF 创建一个独立任务"}</span>
+        <input
+          type="file" multiple disabled={disabled}
+          aria-label={knowledge ? "知识库文件" : "客户 PDF"}
+          accept={knowledge ? ".pdf,.docx,.xlsx,.txt,.md" : ".pdf"}
+          onChange={(e) => {
+            const added = Array.from(e.target.files || []);
+            e.target.value = "";
+            change(files.concat(added.filter((f) => !files.some((x) =>
+              x.name === f.name && x.size === f.size && x.lastModified === f.lastModified))));
+          }}
+        />
+      </label>
+      {files.length > 0 && (
+        <div className="pv-files">
+          {files.map((file, i) => (
+            <div key={i}>
+              <span>{file.name}</span>
+              <button aria-label={"移除 " + file.name} disabled={disabled} onClick={() => change(files.filter((f) => f !== file))}>
+                <X />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function ProgramPage() {
-  const [tasks, setTasks] = useState<Task[]>([]),
-    [active, setActive] = useState(""),
-    [dialog, setDialog] = useState<"model" | "new" | "">("");
-  const [model, setModel] = useState<Settings>(() => {
-    try {
-      return {
-        ...defaults,
-        ...JSON.parse(localStorage.getItem("reqpilotx-v3-model") || "{}"),
-        key: "",
-      };
-    } catch {
-      return defaults;
-    }
-  });
-  const [error, setError] = useState(""),
-    [working, setWorking] = useState(false),
-    [test, setTest] = useState("");
-  const [files, setFiles] = useState<File[]>([]),
-    [kb, setKb] = useState<File[]>([]);
-  const [data, setData] = useState<Results>(),
-    [selected, setSelected] = useState(""),
-    [search, setSearch] = useState(""),
-    [filter, setFilter] = useState("全部");
-  const [page, setPage] = useState(1),
-    [revision, setRevision] = useState("");
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [active, setActive] = useState("");
+  const [revision, setRevision] = useState("");
+  const [dialog, setDialog] = useState<DialogName>("");
+  const [model, setModel] = useState<Settings>(savedModel);
+  const [draft, setDraft] = useState(model);
+  const [test, setTest] = useState("");
+  const [continueRun, setContinueRun] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const [kb, setKb] = useState<File[]>([]);
+  const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState("");
+  const [working, setWorking] = useState(false);
+  const [stopping, setStopping] = useState<string[]>([]);
+  const modal = useRef<HTMLDialogElement>(null);
+  const generation = useRef(0);
   const job = tasks.find((t) => t.id === active) || tasks[0];
+  const version = job?.versions?.includes(revision) ? revision : job?.version;
+  const running = tasks.some(busy);
   const refresh = useCallback(async () => {
+    const request = ++generation.current;
     try {
-      setTasks(await api<Task[]>("/api/v3/tasks"));
+      const next = await api<Task[]>("/api/v3/tasks");
+      if (request !== generation.current) return;
+      setTasks(next);
+      setActive((id) => next.some((t) => t.id === id) ? id : next[0]?.id || "");
+      setStopping((ids) => ids.filter((id) => next.some((t) => t.id === id && busy(t))));
+      setConnectionError("");
+      setLoaded(true);
     } catch (e) {
-      setError(message(e));
+      if (request === generation.current) setConnectionError(message(e));
     }
   }, []);
-  const running = tasks.some(busy);
   useEffect(() => {
     void refresh();
-    if (running) {
-      const timer = setInterval(refresh, 1800);
-      return () => clearInterval(timer);
-    }
-  }, [refresh, running]);
-  const id = job?.id,
-    version = revision || job?.version;
+    const sync = () => { if (!document.hidden) void refresh(); };
+    document.addEventListener("visibilitychange", sync);
+    return () => { document.removeEventListener("visibilitychange", sync); generation.current++; };
+  }, [refresh]);
   useEffect(() => {
-    let alive = true;
-    setData(undefined);
-    setPage(1);
-    setSelected("");
-    setFilter("全部");
-    setSearch("");
-    if (id && version)
-      api<Results>("/api/v3/tasks/" + id + "/items?version=" + version)
-        .then((v) => {
-          if (alive) setData(v);
-        })
-        .catch((e) => setError(message(e)));
-    return () => {
-      alive = false;
-    };
-  }, [id, version]);
-  const rows = useMemo(
-    () =>
-      data?.items.filter(
-        (i) =>
-          (filter === "全部" ||
-            i.kind === filter ||
-            (filter === "待核对" &&
-              data.warnings.some((w) => w[0] === i.page)) ||
-            (filter === "需求" &&
-              ["功能", "质量", "约束", "项目", "过程"].includes(
-                data.results[i.continuation_of || i.id]?.category,
-              ))) &&
-          (i.text + i.id + i.section)
-            .toLowerCase()
-            .includes(search.trim().toLowerCase()),
-      ) ?? [],
-    [data, search, filter],
-  );
+    if (!running) return;
+    const timer = setInterval(refresh, 2000);
+    return () => clearInterval(timer);
+  }, [running, refresh]);
+  useEffect(() => {
+    const el = modal.current;
+    if (!dialog || !el) return;
+    el.showModal();
+    return () => el.close();
+  }, [dialog]);
+
+  function selectJob(id: string) {
+    setRevision("");
+    setActive(id);
+    setError("");
+  }
+  function updateTask(t: Task) {
+    generation.current++;
+    setTasks((previous) => [t, ...previous.filter((x) => x.id !== t.id)]);
+  }
   async function execute(fn: () => Promise<void>) {
     setWorking(true);
     setError("");
-    try {
-      await fn();
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setWorking(false);
-    }
+    try { await fn(); }
+    catch (e) { setError(message(e)); }
+    finally { setWorking(false); }
+  }
+  function open(which: DialogName, afterSave = false) {
+    setContinueRun(afterSave);
+    setDraft(model);
+    setFiles([]);
+    setKb([]);
+    setError("");
+    setTest("");
+    setDialog(which);
   }
   async function upload() {
-    let first = "";
-    for (const pdf of files) {
-      const form = new FormData();
-      form.append("pdf", pdf);
-      kb.forEach((x) => form.append("knowledge", x));
-      const t = await api<Task>("/api/v3/tasks", form);
-      if (!first) first = t.id;
-      setFiles((f) => f.filter((x) => x !== pdf));
-      setTasks((prev) => [t, ...prev]);
+    if (kb.length > 30) throw new Error("最多选择 30 份知识文件。");
+    for (const file of [...files, ...kb]) {
+      if (!file.size || file.size > 100 * 1024 * 1024)
+        throw new Error(file.name + " 为空文件或超过 100 MB。");
     }
-    setRevision("");
-    setActive(first);
-    setDialog("");
-    setKb([]);
+    let first = "";
+    for (const pdf of dialog === "knowledge" ? [null] : files) {
+      const form = new FormData();
+      if (pdf) form.append("pdf", pdf);
+      kb.forEach((x) => form.append("knowledge", x));
+      const task = await api<Task>(pdf ? "/api/v3/tasks" : endpoint(job) + "/knowledge", form);
+      updateTask(task);
+      if (!first) {
+        first = task.id;
+        selectJob(task.id);
+      }
+      setFiles((remaining) => remaining.filter((x) => x !== pdf));
+    }
+    open("");
     await refresh();
   }
   async function run() {
-    if (job.version && !model.key) {
-      open("model");
-      return;
-    }
-    if (
-      job.version &&
-      !window.confirm(
-        "将向" +
-          providers[model.provider] +
-          "发送拆解条目" +
-          (job.knowledge.length ? "和检索命中的知识片段" : "") +
-          "。请确认本次文档允许使用该服务。",
-      )
-    )
-      return;
-    await api(endpoint(job) + "/run", job.version ? model : {});
+    const t = await api<Task>(endpoint(job) + "/run", job.version ? model : {});
+    updateTask(t);
     setRevision("");
+    open("");
+    await refresh();
+  }
+  function requestRun() {
+    if (!job.version) void execute(run);
+    else if (!model.key.trim()) open("model", true);
+    else open("confirm");
+  }
+  async function stop() {
+    await api(endpoint(job) + "/stop", {});
+    setStopping((ids) => [...ids, job.id]);
     await refresh();
   }
   function configure(change: Partial<Settings>) {
     setTest("");
-    setModel({ ...model, ...change });
+    setError("");
+    setDraft({ ...draft, ...change });
   }
+  const complete = draft.model.trim() && (draft.provider !== "azure" || draft.resource.trim());
   const input = (label: string, field: keyof Settings, hint: string) => (
     <label>
       {label}
       <input
-        required={field === "model" || field === "key"}
-        type={field === "key" ? "password" : "text"}
-        autoComplete="off"
-        placeholder={hint}
-        value={model[field]}
+        type={field === "key" ? "password" : "text"} disabled={working}
+        autoComplete="off" spellCheck={false}
+        placeholder={hint} value={draft[field]}
         onChange={(e) => configure({ [field]: e.target.value })}
       />
-    </label>
-  );
-  const open = (which: "model" | "new") => {
-    setDialog(which);
-    setError("");
-    setTest("");
-  };
-  const uploadBox = (isKb: boolean) => (
-    <label className="pv-drop">
-      {isKb ? <BookOpen /> : <ArrowUpFromLine />}
-      <b>{isKb ? "上传知识库（可选）" : "选择客户 PDF"}</b>
-      <span>
-        {isKb ? "PDF、DOCX、XLSX、TXT、MD" : "支持多选，每份创建独立任务"}
-      </span>
-      <input
-        type="file"
-        aria-label={isKb ? "知识库文件" : "客户 PDF"}
-        multiple
-        accept={isKb ? ".pdf,.docx,.xlsx,.txt,.md" : ".pdf"}
-        onChange={(e) =>
-          (isKb ? setKb : setFiles)(Array.from(e.target.files || []))
-        }
-      />
-      <strong>{(isKb ? kb : files).map((x) => x.name).join(" · ")}</strong>
     </label>
   );
   const notice = error && (
     <div className="pv-error" role="alert">
       {error}
-      <button onClick={() => setError("")}>
-        <X />
-      </button>
+      <button aria-label="关闭提示" onClick={() => setError("")}><X /></button>
     </div>
   );
+  const paused = job?.phase === "paused";
+  const failed = job?.phase === "failed";
+  const isStopping = job && stopping.includes(job.id);
+  const action = !job?.version ? "拆解" : job.knowledge.length ? "分类与分析" : "判断分类";
+  const nextAction = paused ? "继续" + action : failed ? "重试" + action : job?.phase === "done" ? "再次运行" : action;
+  const historical = version && job?.version !== version;
   return (
     <div className="pv">
-      <aside>
-        <div className="pv-brand">
-          <Layers3 /> ReqPilotX <small>V3</small>
+      <header className="pv-head">
+        <div className="pv-brand"><Layers3 />ReqPilotX <small>V3</small></div>
+        <button className="pv-flat pv-task-button" aria-label="文档任务" aria-expanded={dialog === "tasks"}
+          onClick={() => open("tasks")}>
+          文档任务 <ChevronDown />
+        </button>
+        <div className="pv-title">
+          <h2 title={job?.name}>{job?.name || "文档工作台"}</h2>
+          {job && <p>
+            <i className={"pv-dot " + job.phase} />
+            {phases[job.phase] || job.message}
+            {job.pages ? "　" + job.pages + " 页" : ""}
+            {" · " + job.knowledge.length + " 份知识文件"}
+          </p>}
         </div>
-        <button className="pv-action" onClick={() => open("new")}>
-          <Plus />
-          新建任务
-        </button>
-        <h4>文档任务 · {tasks.length}</h4>
-        <nav>
-          {tasks.map((t) => (
-            <button
-              key={t.id}
-              className={job.id === t.id ? "picked" : ""}
-              onClick={() => {
-                setRevision("");
-                setActive(t.id);
-              }}
-            >
-              <FileText />
-              <span title={t.name}>
-                {t.name}
-                <small>{t.message}</small>
-              </span>
-            </button>
-          ))}
-        </nav>
-        <button className="pv-model" onClick={() => open("model")}>
-          <Settings2 />
-          <span>
-            模型设置
-            <small>
-              {providers[model.provider]} ·{" "}
-              {model.key ? "已填写密钥" : "未连接"}
-            </small>
-          </span>
-        </button>
-      </aside>
-      <main>
-        {!dialog && notice}
-        {job ? (
-          <>
-            <header>
-              <div>
-                <h2 title={job.name}>{job.name}</h2>
-                <p>
-                  {job.message}　
-                  {job.pages ? job.pages + " 页 · " + job.items + " 条" : ""}　
-                  {job.knowledge.length} 份知识文件
-                </p>
-              </div>
-              <div className="pv-actions">
-                {job.versions && job.versions.length > 1 && (
-                  <select
-                    aria-label="交付版本"
-                    value={version}
-                    onChange={(e) => setRevision(e.target.value)}
-                  >
-                    {job.versions.map((v, i) => (
-                      <option key={v} value={v}>
-                        版本 {i + 1}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {job.version && !busy(job) && (
-                  <label
-                    className="pv-kb"
-                    title="保留原任务，复用相同拆解结果，使用本次选择的知识文件"
-                  >
-                    <BookOpen />
-                    配置知识库
-                    <input
-                      type="file"
-                      multiple
-                      aria-label="配置知识库"
-                      accept=".txt,.md,.docx,.xlsx,.pdf"
-                      disabled={working}
-                      onChange={(e) => {
-                        const files = Array.from(e.target.files || []);
-                        e.target.value = "";
-                        if (!files.length) return;
-                        void execute(async () => {
-                          const form = new FormData();
-                          files.forEach((f) => form.append("knowledge", f));
-                          const next = await api<Task>(
-                            endpoint(job) + "/knowledge",
-                            form,
-                          );
-                          setRevision("");
-                          setTasks((prev) => [next, ...prev]);
-                          setActive(next.id);
-                        });
-                      }}
-                    />
-                  </label>
-                )}
-                {job.version && (
-                  <a href={endpoint(job) + "/excel?version=" + version}>
-                    <Download />
-                    导出 Excel
-                  </a>
+        <div className="pv-actions">
+          <button className="pv-flat pv-model" aria-label="模型设置" onClick={() => open("model")}
+            title={providers[model.provider] + (model.key ? " · 已填密钥" : " · 未填密钥")}>
+            <Settings2 /><span>模型设置</span>
+          </button>
+          <button className="pv-flat pv-new" aria-label="新建任务" onClick={() => open("new")}><Plus /><span>新建任务</span></button>
+          {job && <>
+                {job.version && !historical && !busy(job) && (
+                  <button disabled={working} onClick={() => open("knowledge")}><BookOpen />配置知识库</button>
                 )}
                 {busy(job) ? (
-                  <button
-                    disabled={working}
-                    onClick={() =>
-                      execute(async () => {
-                        await api(endpoint(job) + "/stop", {});
-                        await refresh();
-                      })
-                    }
-                  >
-                    停止任务
+                  <button disabled={working || isStopping} onClick={() => execute(stop)}>
+                    <Pause />{isStopping ? "正在暂停" : "暂停任务"}
                   </button>
+                ) : historical ? (
+                  <button onClick={() => setRevision("")}>返回最新版 <ArrowRight /></button>
                 ) : (
-                  <button
-                    className="pv-action"
-                    disabled={working}
-                    onClick={() => execute(run)}
-                  >
-                    {job.version
-                      ? job.knowledge.length
-                        ? "分类与分析"
-                        : "判断分类"
-                      : "继续拆解"}
-                    <ArrowRight />
-                  </button>
+                  <button className="pv-action" disabled={working} onClick={requestRun}><Play />{nextAction}</button>
                 )}
-              </div>
-            </header>
+          </>}
+        </div>
+      </header>
+      <main>
+        {!dialog && notice}
+        {connectionError && (
+          <div className="pv-error" role="alert">
+            {connectionError}
+            <button onClick={refresh}><RefreshCw />重试</button>
+          </div>
+        )}
+        {job ? (
+          <>
             {busy(job) && (
-              <progress value={job.done} max={Math.max(1, job.total)} />
-            )}
-            {data ? (
-              <div className="pv-grid">
-                <section>
-                  <div className="pv-bar">
-                    <a
-                      href={endpoint(job) + "/source"}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      PDF 原文 ↗
-                    </a>
-                    <div>
-                      <button
-                        aria-label="上一页"
-                        disabled={page === 1}
-                        onClick={() => setPage(page - 1)}
-                      >
-                        <ChevronLeft />
-                      </button>
-                      {page} / {job.pages}
-                      <button
-                        aria-label="下一页"
-                        disabled={page === job.pages}
-                        onClick={() => setPage(page + 1)}
-                      >
-                        <ChevronRight />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="pv-paper">
-                    <img
-                      src={
-                        endpoint(job) + "/page/" + page + "?item=" + selected
-                      }
-                      alt={"PDF 第 " + page + " 页"}
-                    />
-                  </div>
-                </section>
-                <section>
-                  <div className="pv-bar">
-                    <div>
-                      <Search />
-                      <input
-                        aria-label="搜索"
-                        placeholder="查找编号或原文"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                      />
-                    </div>
-                    <select
-                      aria-label="筛选条目"
-                      value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
-                    >
-                      {[
-                        "全部",
-                        "需求",
-                        "正文",
-                        "章节",
-                        "表",
-                        "图",
-                        "公式",
-                        "待核对",
-                      ].map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="pv-list" key={search + filter}>
-                    <details>
-                      <summary>
-                        {rows.length} 条记录　·　{data.warnings.length}{" "}
-                        个复核提示　·　{data.meta.model || "尚未分类"}
-                      </summary>
-                      <p>
-                        知识库　
-                        {job.knowledge.map((k) => k.name).join(" · ") ||
-                          "未上传，仅支持分类"}
-                      </p>
-                      {data.warnings.map(([p, w], i) => (
-                        <button
-                          key={i}
-                          onClick={() => {
-                            setPage(p);
-                            setSelected("");
-                          }}
-                        >
-                          P{p}　{w}
-                        </button>
-                      ))}
-                    </details>
-                    {rows.map((r) => {
-                      const a = data.results[r.continuation_of || r.id];
-                      return (
-                        <button
-                          key={r.id}
-                          className={
-                            "pv-row " + (selected === r.id ? "picked" : "")
-                          }
-                          onClick={() => {
-                            setSelected(r.id);
-                            setPage(r.page);
-                          }}
-                        >
-                          <span>
-                            <b>{r.id}</b>　P{r.page}　{r.kind}　
-                            {r.method === "OCR" ? "OCR · 待核对" : ""}
-                            {a && (
-                              <em>
-                                {a.category}　{a.status}
-                              </em>
-                            )}
-                          </span>
-                          {r.section && r.section !== r.text && (
-                            <small>{r.section}</small>
-                          )}
-                          {r.header_from && (
-                            <small>
-                              表头 {r.header_from}
-                              {r.row_key && "　行键 " + r.row_key}
-                              {r.continuation_of && "　续接 " + r.continuation_of}
-                              {r.pending_binding && "　归属待核对"}
-                            </small>
-                          )}
-                          {r.context && <small>{r.context}</small>}
-                          <span className="pv-body">
-                            {r.text || "查看原页图像"}
-                          </span>
-                          {a && <small>{a.classification}</small>}
-                          {a?.analysis && (
-                            <span className="pv-find">{a.analysis}</span>
-                          )}
-                          {a?.quote && (
-                            <small>
-                              {a.citation}　「{a.quote}」
-                            </small>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+              <div className="pv-progress" role="status">
+                <LoaderCircle className="pv-spin" />
+                {isStopping ? "已请求暂停，等待当前页或批次处理完毕" : job.message}
+                <progress value={job.total > 1 ? job.done : undefined} max={Math.max(1, job.total)} />
               </div>
+            )}
+            {(paused || failed) && (
+              <div className="pv-error" role="status">
+                {job.message} {job.version ? "使用相同模型配置可复用已保存的结果。" : "原件已保留，可继续拆解。"}
+              </div>
+            )}
+            {version ? (
+              <Review
+                key={job.id} job={job} version={version}
+                changeVersion={setRevision}
+                onPublished={(v) => {
+                  const history = job.versions || [version];
+                  updateTask({ ...job, version: v, versions: history.includes(v) ? history : [...history, v] });
+                  setRevision("");
+                  void refresh();
+                }}
+              />
             ) : (
-              <div className="pv-empty">
-                {busy(job) && <LoaderCircle className="pv-spin" />}
-                <h2>{job.message}</h2>
-                {job.phase === "failed" && (
-                  <p>原件已保留，检查后可从当前任务继续。</p>
-                )}
+              <div className="pv-center">
+                <div className="pv-symbol"><FileText /></div>
+                <h2>{paused ? "本地拆解已暂停" : failed ? "本地拆解未完成" : "正在本地拆解 PDF"}</h2>
+                <p>{busy(job) ? "完成后将在这里显示原页和条目。此阶段不会调用在线模型。" : "可先核对原件，再从当前任务继续。"}</p>
+                <a href={endpoint(job) + "/source"} target="_blank" rel="noreferrer">PDF 原文 <ExternalLink /></a>
               </div>
             )}
           </>
-        ) : (
-          <div className="pv-empty">
-            <div className="pv-symbol">
-              <Layers3 />
-            </div>
-            <h2>从客户文档开始</h2>
-            <p>本地拆解 PDF，核对原文后再启动分类与知识库分析。</p>
-            <button className="pv-action" onClick={() => open("new")}>
-              上传 PDF <ArrowRight />
-            </button>
+        ) : loaded ? (
+          <div className="pv-center pv-start">
+            <div className="pv-symbol"><FileText /></div>
+            <h2>从一份客户 PDF 开始</h2>
+            <p>在本机拆解文档，逐条核对原文，导出可填写的 Excel 需求矩阵。</p>
+            <button className="pv-action" onClick={() => open("new")}><ArrowUpFromLine />上传 PDF</button>
+            <small>无需密钥即可拆解。在线分类与知识库分析需另行确认。</small>
           </div>
+        ) : !connectionError && (
+          <div className="pv-center" role="status"><LoaderCircle className="pv-spin" />正在读取任务</div>
         )}
       </main>
       {dialog && (
-        <div className="pv-shade">
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label={dialog === "new" ? "新建任务" : "模型设置"}
-            className="pv-modal"
-          >
-            <div className="pv-heading">
-              <h2>{dialog === "new" ? "新建任务" : "模型设置"}</h2>
-              <button
-                aria-label="关闭"
-                disabled={working}
-                onClick={() => setDialog("")}
-              >
-                <X />
-              </button>
-            </div>
-            {dialog === "new" ? (
+        <dialog
+          key={dialog} ref={modal} aria-label={titles[dialog]} className={"pv-modal" + (dialog === "tasks" ? " pv-tasks" : "")}
+          onCancel={(event) => { event.preventDefault(); if (!working) open(""); }}
+        >
+          <div className="pv-heading">
+            <h2>{titles[dialog]}</h2>
+            <button aria-label="关闭" disabled={working} onClick={() => open("")}><X /></button>
+          </div>
+          {dialog === "tasks" ? (
+            <>
+              <button className="pv-action" onClick={() => open("new")}><Plus />新建任务</button>
+        <nav aria-label="文档任务">
+          {tasks.map((t) => (
+            <button
+              key={t.id} aria-current={job.id === t.id}
+              onClick={() => { selectJob(t.id); open(""); }} title={t.name + " · " + t.message}
+            >
+              <FileText />
+              <span className="pv-task-name">
+                {t.name}
+                <small className="pv-task-name">
+                  <i className={"pv-dot " + t.phase} />
+                  {phases[t.phase] || t.message}
+                  {busy(t) && t.total > 1 ? " · " + t.done + "/" + t.total :
+                    t.pages ? " · " + t.pages + " 页" : ""}
+                  {!!t.knowledge.length && " · 知识库 " + t.knowledge.length}
+                </small>
+              </span>
+            </button>
+          ))}
+          {loaded && !tasks.length && <p>还没有文档任务</p>}
+        </nav>
+            </>
+          ) : dialog === "new" || dialog === "knowledge" ? (
+            <>
+              {dialog === "new" ? (
+                <>
+                  <FilePicker files={files} change={setFiles} disabled={working} />
+                  <p>知识库可选。本次所有任务共用下方所选文件，也可以在拆解完成后配置。</p>
+                </>
+              ) : (
+                <>
+                  <p>当前知识库　{job.knowledge.map((k) => k.name).join("、") || "未配置"}</p>
+                  <p>请选择完整的知识文件集合。沿用拆解稿新建任务，历史版本和人工复核意见保留在原任务中。</p>
+                </>
+              )}
+              <FilePicker knowledge files={kb} change={setKb} disabled={working} />
+              <p>单个文件最多 100 MB。本地处理不会向在线模型发送文档。</p>
+            </>
+          ) : dialog === "model" ? (
+            <>
+              {continueRun && <p>先填写模型配置，下一步确认本次发送的内容。</p>}
+              <label>
+                模型服务
+                <select
+                  value={draft.provider} disabled={working}
+                  onChange={(e) => configure({
+                    provider: e.target.value, key: "", resource: "", analysis_model: "",
+                    model: e.target.value === "go" ? "deepseek-v4.1-flash" : e.target.value === "qwen" ? "qwen-plus" : "",
+                  })}
+                >
+                  {Object.entries(providers).map(([v, k]) => <option value={v} key={v}>{k}</option>)}
+                </select>
+              </label>
+              {draft.provider === "azure" && input("Azure 资源名", "resource", "不含 .openai.azure.com")}
+              {draft.provider === "go" ? <p>{draft.model}</p> : (
+                <>
+                  {input("分类模型 / 部署名", "model", "请输入模型名称")}
+                  {input("分析模型 / 部署名", "analysis_model", "留空沿用分类模型")}
+                </>
+              )}
+              {input("API Key", "key", "仅当前页面有效")}
+              <p>密钥不会保存到本机，刷新后需重新填写。测试连接只发送测试请求。</p>
+              {test && <strong role="status">{test}</strong>}
+            </>
+          ) : (
+            <>
+              <strong>{job.name}</strong>
+              <p>分类模型　{providers[model.provider]} · {model.model}</p>
+              {job.knowledge.length > 0 && (
+                <>
+                  <p>分析模型　{model.analysis_model || model.model}</p>
+                  <p>知识库　{job.knowledge.map((k) => k.name).join("、")}</p>
+                </>
+              )}
+              <p>
+                将向{providers[model.provider]}发送条目原文、章节和上下文
+                {job.knowledge.length ? "，以及检索命中的知识片段和文件名" : ""}。请确认资料允许使用该服务。
+              </p>
+              <p>
+                {job.knowledge.length ? "分析建议需工程师复核。" : "没有知识文件，本次仅分类。"}
+                将复用相同配置下已验证的结果，完成后生成新版本，保留原文和本任务的人工复核意见。
+              </p>
+            </>
+          )}
+          {notice}
+          <div className="pv-actions">
+            {dialog === "model" && (
               <>
-                {uploadBox(false)}
-                {uploadBox(true)}
-                <p>
-                  每份任务绑定本次选择的知识文件。本地拆解不会向在线模型发送文档。
-                </p>
-              </>
-            ) : (
-              <>
-                <label>
-                  模型服务
-                  <select
-                    value={model.provider}
-                    onChange={(e) =>
-                      configure({
-                        provider: e.target.value,
-                        key: "",
-                        resource: "",
-                        model:
-                          e.target.value === "go"
-                            ? "deepseek-v4.1-flash"
-                            : e.target.value === "qwen"
-                              ? "qwen-plus"
-                              : "",
-                        analysis_model: "",
-                      })
+                <button disabled={!draft.key.trim() || !complete || working} onClick={() => execute(async () => {
+                  setTest("");
+                  await api("/api/v3/test", draft);
+                  setTest("连接成功，模型已返回有效响应。");
+                })}>
+                  {working ? "正在测试" : "测试连接"}
+                </button>
+                <button className="pv-action" disabled={working || !complete || (continueRun && !draft.key.trim())}
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(storageKey, JSON.stringify({ ...draft, key: undefined }));
+                    } catch {
+                      setError("浏览器无法保存配置，请允许本地存储后重试。");
+                      return;
                     }
-                  >
-                    {Object.entries(providers).map(([v, k]) => (
-                      <option value={v} key={v}>
-                        {k}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {model.provider === "azure" &&
-                  input("Azure 资源名", "resource", "不含 .openai.azure.com")}
-                {model.provider !== "go" ? (
-                  <>
-                    {input("分类模型 / 部署名", "model", "请输入模型名称")}
-                    {input(
-                      "分析模型 / 部署名",
-                      "analysis_model",
-                      "留空沿用分类模型",
-                    )}
-                  </>
-                ) : (
-                  <p>{model.model}</p>
-                )}
-                {input("API Key", "key", "仅当前页面有效")}
-                <p>
-                  只保存供应商和模型名称。密钥仅用于当前页面发起的任务，刷新后需重新填写。
-                </p>
-                {test && <strong role="status">{test}</strong>}
+                    setModel(draft);
+                    setError("");
+                    setDialog(continueRun ? "confirm" : "");
+                  }}>
+                  <Check />{continueRun ? "保存并继续" : "保存配置"}
+                </button>
               </>
             )}
-            {notice}
-            <div className="pv-actions">
-              {dialog === "model" && (
-                <button
-                  disabled={!model.key || working}
-                  onClick={() =>
-                    execute(async () => {
-                      await api("/api/v3/test", model);
-                      setTest("连接成功，模型已返回有效响应。");
-                    })
-                  }
-                >
-                  测试连接
-                </button>
-              )}
-              {dialog === "model" ? (
-                <button
-                  className="pv-action"
-                  disabled={working || !model.model}
-                  onClick={() => {
-                    localStorage.setItem(
-                      "reqpilotx-v3-model",
-                      JSON.stringify({ ...model, key: undefined }),
-                    );
-                    setDialog("");
-                    setError("");
-                  }}
-                >
-                  <Check />
-                  保存配置
-                </button>
-              ) : (
-                <button
-                  disabled={working || !files.length}
-                  className="pv-action"
-                  onClick={() => execute(upload)}
-                >
-                  {working ? "正在上传" : "开始拆解"}
-                  <ArrowRight />
-                </button>
-              )}
-            </div>
-          </section>
-        </div>
+            {dialog === "confirm" && (
+              <>
+                <button disabled={working} onClick={() => open("model", true)}>修改配置</button>
+                <button className="pv-action" disabled={working} onClick={() => execute(run)}>确认运行 <ArrowRight /></button>
+              </>
+            )}
+            {(dialog === "new" || dialog === "knowledge") && (
+              <button
+                className="pv-action" disabled={working || !(dialog === "new" ? files.length : kb.length)}
+                onClick={() => execute(upload)}
+              >
+                {working ? "正在上传" : dialog === "new" ? "开始拆解" : "创建新任务"} <ArrowRight />
+              </button>
+            )}
+          </div>
+        </dialog>
       )}
     </div>
   );

@@ -110,7 +110,9 @@ def ocr_grids(page, lines):
                     (x + right) / scale,
                     (y + bot) / scale,
                 ]
-                text = "\n".join(l["text"] for l in lines if inside(b, l["box"]))
+                text = "\n".join(
+                    line["text"] for line in lines if inside(b, line["box"])
+                )
                 cells.append(
                     {"row": r, "col": c, "box": b, "text": text, "rs": 1, "cs": 1}
                 )
@@ -194,19 +196,24 @@ def corroborate_degree(page, line):
     left, right = t.split("°℃")
     if not re.search(r"\d[)）]?$", left):
         return
-    window = "".join(left.split())[-8:] + "℃" + "".join(right.split())[:6]
+
+    # Substring agreement would accept "12℃" inside "-12℃" or "112℃".
+    # Only whitespace and equivalent Unicode forms may vary across readings.
+    def normalized(value):
+        return unicodedata.normalize("NFKC", "".join(value.split()))
+
+    expected = normalized(left + "℃" + right)
     x, y, r, b = line["box"]
     votes = 0
     for scale in (3.6, 4, 4.5, 5, 3.8, 3.4):
         result, confidence = reread_crop(page, [x, y, r, b], scale)
-        if confidence >= 0.95 and unicodedata.normalize(
-            "NFKC", window
-        ) in unicodedata.normalize("NFKC", "".join(result.split())):
+        if confidence >= 0.95 and expected == normalized(result):
             votes += 1
             if votes >= 3:
                 break
     if votes >= 3:
-        line.update(first_read=t, text=left + "℃" + right)
+        line.setdefault("first_read", t)
+        line["text"] = left + "℃" + right
     else:
         line["ambiguous_glyph"] = True
 
@@ -254,11 +261,11 @@ def refine_lines(page, lines):
             # strokes of the text twice. Crop off only the overlapping area.
             following = next(
                 (
-                    l
-                    for l in lines
-                    if x < l["box"][0] < right
-                    and l["box"][2] > right
-                    and abs(l["box"][1] - y) < 3
+                    line
+                    for line in lines
+                    if x < line["box"][0] < right
+                    and line["box"][2] > right
+                    and abs(line["box"][1] - y) < 3
                 ),
                 None,
             )
@@ -270,7 +277,8 @@ def refine_lines(page, lines):
                         candidate = tag
                         line["box"] = [x, y, end, bottom]
         if candidate:
-            line.update(text=candidate, first_read=t)
+            line.setdefault("first_read", t)
+            line["text"] = candidate
         corroborate_degree(page, line)
 
 

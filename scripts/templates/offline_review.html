@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__SCRIPT_HASH__'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReqPilotX V3 · 离线审阅版</title>
+<style>
+:root {
+  --ink:#173545; --sub:#566e7c; --edge:#dce4e8; --soft:#f4f7f8; --green:#086e5d;
+  --tint:#e5f5ef; --amber:#95570f; --sand:#fff4df; --pad:19px;
+  font:14px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+  color:var(--ink); background:white; font-variant-numeric:tabular-nums;
+}
+* {box-sizing:border-box; scrollbar-width:thin; scrollbar-color:#bccbd0 transparent}
+[hidden] {display:none!important}
+body {margin:0; height:100dvh; min-width:900px; display:grid; grid-template-rows:auto minmax(0,1fr)}
+h1,h2,h3,p {margin:0}
+h2 {font-size:15px; font-weight:650}
+h3 {font-size:13px; font-weight:650}
+button,input,textarea,select {font:inherit; color:inherit; min-width:0; background:white; border:1px solid var(--edge); border-radius:6px}
+button,select {cursor:pointer}
+button {height:34px; display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:0 12px; font-size:13px; font-weight:550; white-space:nowrap}
+button:hover:enabled {background:#f0f6f5; color:var(--green); border-color:#bbd4cb}
+button:disabled {cursor:default; opacity:.45}
+button.primary {background:var(--green); border-color:var(--green); color:white}
+button.primary:hover:enabled {background:#045849; color:white}
+button.flat {border-color:transparent; background:transparent; height:30px; padding:0 7px; gap:5px}
+button.flat:hover:enabled {border-color:transparent; background:#edf3f4}
+button.icon {width:30px; padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible {outline:2px solid #078875; outline-offset:1px}
+button.text {color:var(--green); padding:0; border:0; background:transparent; height:auto}
+button.text:hover:enabled {text-decoration:underline; background:transparent}
+svg {width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none}
+.inline {display:flex; align-items:center; min-width:0; gap:8px}
+.split {justify-content:space-between}
+.flex {flex:1; min-width:0}
+.mono {font-family:Consolas,"SFMono-Regular","Liberation Mono",monospace; letter-spacing:.02em}
+.sub {font-size:12px; font-weight:400; color:var(--sub)}
+.cut {overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.chip {font-size:12px; font-weight:500; background:#eff3f5; color:#526a78; padding:1px 6px; border-radius:4px; white-space:nowrap}
+header {padding:14px 22px; border-bottom:1px solid var(--edge); gap:22px!important}
+.brand {font-size:21px; font-weight:700; letter-spacing:-.7px; border-right:1px solid var(--edge); padding-right:22px; line-height:1.2}
+.brand svg {color:var(--green); width:32px; height:34px; stroke-width:1.55}
+.brand small {display:block; font-size:11px; font-weight:550; letter-spacing:.14em; margin-top:4px; color:var(--green)}
+h1 {font-size:16px; font-weight:650; margin-bottom:2px}
+#summary {gap:12px}
+#version {font-size:12px}
+#flagList {border-color:transparent; color:var(--amber); background:var(--sand)}
+#flagList:hover:enabled {background:#ffedc7}
+main {min-height:0; display:grid; grid-template-columns:clamp(242px,23.5vw,396px) minmax(0,1fr) clamp(285px,26.5vw,455px)}
+.pane {min-width:0; min-height:0; display:flex; flex-direction:column}
+#directory {border-right:1px solid var(--edge)}
+#details {border-left:1px solid var(--edge)}
+.bar {flex:none; height:53px; padding:0 var(--pad)}
+.bar .inline {gap:3px}
+#searchBox {position:relative; display:block; margin:0 var(--pad) 10px}
+#searchBox svg {position:absolute; left:10px; top:10px; color:var(--sub)}
+#query {padding:7px 10px 7px 34px; width:100%; font-size:13px; height:37px; background:#f7f9fa}
+#query:focus {background:#fff}
+#filters {padding:0 var(--pad) 15px; border-bottom:1px solid var(--edge)}
+#examples {margin:0 var(--pad) 11px; display:flex; flex-wrap:wrap; gap:7px}
+#examples button {padding:0 6px; font-size:12px; height:29px; color:var(--green); background:var(--tint); border-color:#c3e5da; flex:1}
+#examples button:hover,#examples button:focus-visible {border-color:var(--green)}
+select {height:32px; padding:0 7px; font-size:13px; flex:1}
+#matches {font-size:12px; color:var(--sub)}
+#list {overflow-y:auto; flex:1; overflow-anchor:none}
+.record {display:block; position:relative; width:100%; white-space:normal; text-align:left; border:0; height:auto; border-radius:0; padding:13px var(--pad) 14px; border-bottom:1px solid #e8edef; font-weight:400}
+.record:hover:enabled {background:var(--soft); color:var(--ink); border-color:#e8edef}
+.record.selected,.record.selected:hover:enabled {background:#e8f5f1; box-shadow:inset 3px 0 var(--green)}
+.record:focus-visible {outline-offset:-2px}
+.record .mono {font-size:12px; color:#476172; font-weight:600}
+.record.selected .mono {color:var(--green)}
+.record .line {font-size:13px; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; margin-top:6px; line-height:1.65}
+.record .inline {gap:7px}
+.record .chip {font-size:11px; padding:1px 5px}
+.record.selected .chip {background:#d3ebe3; color:var(--green)}
+.record svg {height:13px; width:13px; color:var(--green)}
+.record .warningIcon {color:var(--amber)}
+.empty {padding:35px 16px; text-align:center; color:var(--sub); font-size:13px}
+.empty button {margin-top:12px}
+#more {flex:none; margin:12px auto; display:flex}
+#preview {background:#e6ebef}
+#records {background:white; min-height:0; flex:1}
+#recordView {flex:1; margin:0; padding:16px var(--pad); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.95 "Segoe UI","Microsoft YaHei",sans-serif}
+#recordTools {padding:0 var(--pad) 10px; border-bottom:1px solid var(--edge)}
+#recordQuery {height:32px; flex:1; padding:0 9px; font-size:13px}
+#recordTitle {font-size:13px; font-weight:600}
+mark {background:#fff0ae; color:var(--ink)}
+mark.active {background:#0b7564; color:white}
+#preview .bar {background:white; border-bottom:1px solid var(--edge); padding:0 14px}
+#pageNo {height:28px; width:45px; text-align:center; font-size:13px}
+#pageTotal {margin:0 4px; font-size:13px; color:var(--sub)}
+#scale {min-width:48px; padding:0 4px; font-weight:500}
+.separator {height:17px; width:1px; background:var(--edge); margin:0 6px}
+#viewport {overflow:auto; flex:1; padding:19px 22px; position:relative; overscroll-behavior:contain; overflow-anchor:none}
+#paper {background:white; position:relative; margin:auto; box-shadow:0 2px 6px #19394a1f,0 0 1px #1d485444}
+#sourcePage {display:block; width:100%; height:auto; user-select:none}
+#areas {position:absolute; inset:0}
+.hit {position:absolute; padding:0; border:0; border-radius:1px; background:transparent}
+.hit:hover:enabled {outline:1px dashed #037861; background:#1cc09412}
+.hit.current,.hit.current:hover:enabled {z-index:1; pointer-events:none; background:#15c69826; outline:1.6px solid #05816b}
+#viewerFoot {flex:none; padding:8px 16px; border-top:1px solid #d6e0e6; background:#f3f6f7}
+#viewerFoot .dot {background:#0a8d74; width:7px; height:7px; border-radius:2px; flex:none}
+#pageFlag {font-size:12px; color:var(--amber)}
+main.wide {grid-template-columns:minmax(0,1fr)}
+main.wide #directory,main.wide #details {display:none}
+main.wide #paper {max-width:1700px}
+#details .bar {border-bottom:1px solid var(--edge)}
+#detail {overflow:auto; min-height:0; flex:1; overflow-wrap:anywhere}
+.block {padding:17px var(--pad); border-bottom:1px solid #e6ecee}
+.block:last-child {border-bottom:0}
+.block > *+* {margin-top:8px}
+.block .body {font-size:14px; line-height:1.78; white-space:pre-wrap}
+.block .body.small {font-size:13px; line-height:1.7; color:#385666}
+#identity {font-size:16px; font-weight:650; color:var(--green)}
+.block .inline {flex-wrap:wrap}
+.flag {color:#834f0d; background:var(--sand); padding:10px 12px; font-size:13px; border-radius:6px; white-space:pre-wrap}
+.insight {background:#f1f7f5; color:var(--green); line-height:1.6; font-size:13px; font-weight:550; padding:9px 11px; border-radius:5px}
+dl {display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13px; margin-bottom:0}
+dt {color:var(--sub)}
+dd {margin:0; min-width:0; white-space:pre-wrap}
+#notes {padding:13px var(--pad) 15px; border-top:1px solid var(--edge); background:#f9fbfb}
+#notes textarea {display:block; width:100%; height:68px; font-size:13px; resize:vertical; min-height:50px; max-height:25vh; padding:8px 10px; margin:9px 0 7px}
+#notes .sub {line-height:1.5}
+#export {font-size:12px}
+dialog {width:min(760px,92vw); padding:0; border:0; border-radius:11px; color:inherit; box-shadow:0 16px 70px #1433474d}
+dialog::backdrop {background:#102a3b54}
+dialog .bar {border-bottom:1px solid var(--edge)}
+dialog.large {width:min(1260px,92vw)}
+#modalBody {max-height:72vh; overflow:auto; padding:0 var(--pad) 18px; overflow-wrap:anywhere}
+#modalBody p {margin:14px 0 8px}
+#modalBody .alertRow {width:100%; text-align:left; border:0; border-radius:0; border-bottom:1px solid var(--edge); justify-content:flex-start; white-space:normal; height:auto; padding:13px 6px; font-weight:400}
+.alertRow .mono {flex:0 0 92px; color:var(--green)}
+.grid {display:grid; min-width:100%; width:max-content; border-left:1px solid var(--edge); border-top:1px solid var(--edge); font-size:13px; margin:10px 0 16px}
+.grid > * {padding:8px 10px; border-bottom:1px solid var(--edge); border-right:1px solid var(--edge); white-space:pre-wrap; overflow-wrap:anywhere}
+.grid .rowNo {color:var(--sub); background:var(--soft); text-align:center}
+.grid .active {background:#ddf3ec}
+#toast {position:fixed; bottom:28px; left:50%; transform:translateX(-50%); background:var(--ink); color:white; font-size:13px; border-radius:7px; padding:10px 16px; box-shadow:0 5px 18px #09272c22}
+@media(max-width:1180px) {
+  :root {--pad:14px}
+  header {padding:12px 15px; gap:14px!important}
+  .brand {padding-right:15px; font-size:19px}
+  #actions button {padding:0 9px}
+  #summary {gap:8px}
+  #preview .bar {padding:0 9px}
+  #viewport {padding:15px}
+  #preview h2 {font-size:14px}
+  #notes {padding-top:11px}
+}
+@media(max-width:1060px) {
+  #preview h2,.optional {display:none}
+  #actions {gap:5px}
+  button.icon {width:26px}
+  #stage {font-size:11px}
+}
+@media(max-height:720px) {
+  .bar {height:45px}
+  #notes textarea {height:51px}
+  .block {padding:13px var(--pad)}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true">
+  <defs>
+    <symbol id="left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="warn" viewBox="0 0 24 24"><path d="M10.5 4a1.7 1.7 0 0 1 3 0l8.2 14.3a1.7 1.7 0 0 1-1.5 2.5H3.8a1.7 1.7 0 0 1-1.5-2.5Z"/><path d="M12 9v4m0 4h.01"/></symbol>
+    <symbol id="note" viewBox="0 0 24 24"><path d="M4 4h16v12l-4 4H4zM8 9h8m-8 4h5m7 3h-4v4"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5"/></symbol>
+    <symbol id="tableIcon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 10v10"/></symbol>
+  </defs>
+</svg>
+<header class="inline">
+  <div class="brand inline">
+    <svg viewBox="0 0 32 34" aria-hidden="true"><path d="M4 3h16l7 7v10M4 3v27h13M19 3v8h8M9 11h5M9 17h10M9 23h4"/><path d="m19 26 3.2 3.2L30 21" stroke-width="3"/></svg>
+    <div>ReqPilotX<small>V3 · 离线审阅版</small></div>
+  </div>
+  <div class="flex">
+    <h1 id="fileName" class="cut"></h1>
+    <div class="inline sub" id="summary"><span id="stats" class="cut"></span><button class="text" id="version"></button></div>
+  </div>
+  <div id="actions" class="inline">
+    <button id="openRecord" hidden><svg><use href="#note"/></svg>试验记录</button>
+    <button id="flagList"><svg><use href="#warn"/></svg><span id="riskCount">复核提示</span></button>
+    <button id="pdf"><svg><use href="#download"/></svg>原始 PDF</button>
+    <button class="primary" id="excel"><svg><use href="#download"/></svg>下载 Excel</button>
+  </div>
+</header>
+<main>
+  <section id="directory" class="pane" aria-label="条目清单">
+    <div class="inline bar split"><h2>原文条目</h2><span id="matches" aria-live="polite"></span></div>
+    <div id="examples" hidden></div>
+    <label id="searchBox">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/></svg>
+      <input type="search" id="query" autocomplete="off" placeholder="搜索编号、原文或行键" aria-label="搜索编号、原文或行键">
+    </label>
+    <div id="filters" class="inline">
+      <select id="kind" aria-label="条目类型"><option value="">全部类型</option></select>
+      <select id="scope" aria-label="筛选范围">
+        <option value="">全部条目</option><option value="review">有复核提示</option><option value="notes">有离线备注</option><option value="saved">已有复核</option><option value="ocr">OCR 识别</option>
+      </select>
+    </div>
+    <div id="list"></div>
+  </section>
+  <section id="preview" class="pane" aria-label="PDF 原页">
+    <div id="records" class="pane" hidden>
+      <div class="inline bar split">
+        <span id="recordTitle" class="cut">试验记录</span>
+        <button id="back" class="flat"><svg><use href="#left"/></svg>返回原页</button>
+      </div>
+      <div class="inline" id="recordTools">
+        <input id="recordQuery" type="search" autocomplete="off" placeholder="搜索试验记录" aria-label="搜索试验记录">
+        <span id="recordHits" class="sub"></span>
+        <button id="recordPrev" class="flat icon" aria-label="上一个匹配"><svg><use href="#left"/></svg></button>
+        <button id="recordNext" class="flat icon" aria-label="下一个匹配"><svg><use href="#right"/></svg></button>
+      </div>
+      <div id="recordView"></div>
+      <div class="block sub">配套 Markdown 原文，仅供人工对照。可在右侧为当前条目添加备注。</div>
+    </div>
+    <div class="inline bar split" id="pdfTools">
+      <h2>PDF 原页</h2>
+      <div class="inline">
+        <button id="prev" title="上一页" aria-label="上一页" class="flat icon"><svg><use href="#left"/></svg></button>
+        <input id="pageNo" inputmode="numeric" aria-label="跳转到指定 PDF 页" autocomplete="off">
+        <span id="pageTotal"></span>
+        <button id="next" title="下一页" aria-label="下一页" class="flat icon"><svg><use href="#right"/></svg></button>
+      </div>
+      <div class="inline">
+        <button id="minus" title="缩小" aria-label="缩小" class="flat icon"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <button id="scale" title="恢复适合宽度" class="flat">100%</button>
+        <button id="plus" title="放大" aria-label="放大" class="flat icon"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+        <span class="separator"></span>
+        <button id="wide" title="展开原页" aria-label="展开原页" class="flat icon"><svg><use href="#expand"/></svg></button>
+      </div>
+    </div>
+    <div id="viewport" tabindex="0">
+      <div id="paper"><img id="sourcePage" draggable="false" alt="PDF 原页"><div id="areas"></div></div>
+    </div>
+    <div id="viewerFoot" class="inline split sub"><div class="inline"><span class="dot"></span><span id="position" class="cut"></span></div><button id="pageFlag" class="text"></button></div>
+  </section>
+  <section id="details" class="pane" aria-label="条目详情">
+    <div class="inline bar split">
+      <h2>条目详情</h2>
+      <div class="inline">
+        <span id="itemNo" class="sub"></span>
+        <button id="before" class="flat icon" title="上一条" aria-label="上一条"><svg><use href="#left"/></svg></button>
+        <button id="after" class="flat icon" title="下一条" aria-label="下一条"><svg><use href="#right"/></svg></button>
+      </div>
+    </div>
+    <div id="detail"></div>
+    <div id="notes">
+      <div class="inline split"><h3><label for="comment">离线备注</label></h3><button id="export" class="text"><svg><use href="#download"/></svg><span id="exportCount">导出备注</span></button></div>
+      <textarea id="comment" placeholder="记录疑点、修改建议或后续措施…" maxlength="12000" autocomplete="off" spellcheck="false"></textarea>
+      <p class="sub">离线备注不写入 Excel。关闭前请导出 CSV。</p>
+    </div>
+  </section>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle">
+  <div class="inline bar split"><h2 id="modalTitle"></h2><button id="close" class="flat icon" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div id="modalBody"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>请在 Microsoft Edge 中启用 JavaScript 后重新打开本地文件。</noscript>
+<!--DATA-->
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const data = JSON.parse($('data').textContent);
+const items = data.items;
+const main = document.querySelector('main');
+const byId = new Map(items.map(r => [r.id, r]));
+const notes = new Map();
+const risks = data.warnings.map(([page, message]) => ({page, message}));
+const byPage = Array.from({length:data.pages + 1}, () => []);
+const stage = !data.model ? '模型未运行' : data.analysis_model ? '分析草稿' : '分类草稿 · 未分析';
+const base = data.name.replace(/\.pdf$/i, '');
+let selected, page = 0, zoom = 100, matches = [], dirty = false, rendered = 0;
+let toastTimer;
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function icon(name, cls) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  if (cls) svg.classList.add(cls);
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#' + name);
+  svg.append(use);
+  svg.setAttribute('aria-hidden', 'true');
+  return svg;
+}
+
+function button(label, onClick, cls = 'text') {
+  const b = el('button', cls, label);
+  b.onclick = onClick;
+  return b;
+}
+
+function toast(text) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => $('toast').hidden = true, 3200);
+}
+
+function dl(entries) {
+  const list = el('dl');
+  for (const [key, value] of entries) {
+    if (value == null || value === '') continue;
+    list.append(el('dt', null, key), el('dd', null, value));
+  }
+  return list;
+}
+
+function showDialog(title, large = false) {
+  $('modalTitle').textContent = title;
+  $('modal').classList.toggle('large', large);
+  const body = $('modalBody');
+  body.replaceChildren();
+  $('modal').showModal();
+  body.scrollTo(0,0);
+  return body;
+}
+
+function showFlags(onlyPage) {
+  const body = showDialog(onlyPage ? '第 ' + onlyPage + ' 页 · 复核提示' : '复核提示');
+  body.append(el('p','sub','点击提示回到原页。页面提示适用于整页，未列出的内容仍需工程师核对。'));
+  for (const issue of risks) {
+    if (onlyPage && onlyPage !== issue.page) continue;
+    const row = button('', () => {
+      $('modal').close();
+      jumpTo(issue.id ? byId.get(issue.id) : byPage[issue.page][0], issue.page);
+    }, 'alertRow');
+    row.append(el('span','mono',issue.id || '第 ' + issue.page + ' 页'), el('span','flex',issue.message), icon('right'));
+    body.append(row);
+  }
+}
+
+function showTable(key, range) {
+  const body = showDialog('原表数据 · ' + key, true);
+  body.append(el('p','sub','行列编号从 1 开始。合并单元格按提取范围显示，表内图片和原始版式请核对 PDF。'));
+  function appendTable(g, id, highlight) {
+    body.append(el('p',null, id + '　' + g.rows + ' 行 × ' + g.cols + ' 列　表内图 ' + g.embedded + '　子表 ' + g.children.length));
+    const grid = el('div','grid');
+    grid.style.gridTemplateColumns = '44px repeat(' + g.cols + ', minmax(98px, min(260px, 24vw)))';
+    const cell = (text, row, col, rs, cs, cls) => {
+      const entry = el('div',cls,text);
+      entry.style.gridArea = [row + 2, col + 2, 'span ' + rs, 'span ' + cs].join(' / ');
+      grid.append(entry);
+    };
+    for (let i = 0; i < g.rows; i++) cell(i+1,i,-1,1,1,'rowNo');
+    for (let j = 0; j < g.cols; j++) cell(j+1,-1,j,1,1,'rowNo');
+    for (const [row,col,rs,cs,text] of g.cells) {
+      const active = highlight && row < highlight[1] && row + rs >= highlight[0];
+      cell(text,row,col,rs,cs,active ? 'active' : '');
+    }
+    body.append(grid);
+    g.children.forEach((g,i) => appendTable(g, id + '.' + (i+1)));
+  }
+  appendTable(data.tables[key], key, range);
+  const active = body.querySelector('.active');
+  if (active) active.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+
+function inspectVersion() {
+  const body = showDialog('版本信息');
+  body.append(el('p',null,'离线审阅版只能查看这份已生成的结果。新文件拆解和模型调用需在完整程序中运行。'));
+  body.append(dl([
+    ['原始文档',data.name], ['成果版本', data.version], ['PDF 指纹', data.sha],
+    ['原文条目',items.length + ' 条，含 ' + items.filter(r => !r.continuation_of).length + ' 个主项'],
+    ['分类模型',data.model || '未运行'], ['分析模型',data.analysis_model || '未运行'],
+    ['配套记录',data.records.map(r => r.name).join('、') || '无']
+  ]));
+  body.append(el('p','sub','下载包含整份原始 PDF 或同版本 Excel，不受当前筛选影响。人工备注单独导出，不回写源文件。'));
+}
+
+function normalize(value) {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+}
+
+for (const r of items) {
+  byPage[r.page].push(r);
+  r.assessment = data.assessments[r.continuation_of || r.id];
+  r.issues = [];
+  r.review = data.reviews[r.continuation_of || r.id];
+  if (r.review_reason) r.issues.push(r.review_reason);
+  if (!r.continuation_of && ['需修订','待澄清'].includes(r.review?.decision)) {
+    r.issues.push('工程师决定 · ' + r.review.decision);
+  }
+  if (!r.area) r.issues.push('原文框位于可见范围外，请核对原页。');
+  if (!r.continuation_of && r.assessment) {
+    const [category,reason,status,analysis] = r.assessment;
+    if (category === '待判定' && !r.review_reason) r.issues.push(reason || '分类待判定，请核对原文。');
+    if (status === '证据不足') r.issues.push('证据不足 · ' + (analysis || '请补充依据。'));
+  }
+  for (const message of r.issues) {
+    if (!data.warnings.some(([p,m]) => p === r.page && m === message)) {
+      risks.push({page:r.page,id:r.id,message});
+    }
+  }
+  r.search = normalize([r.id,r.kind,r.text,r.section,r.context,r.row_key,r.label,r.table,r.method,r.continuation_of,r.review?.decision,r.review?.note,...(r.assessment || [])].join(' '));
+}
+risks.sort((a,b) => a.page-b.page);
+const flaggedPages = new Set(data.warnings.map(([p]) => p));
+const riskCounts = new Map();
+for (const r of risks) riskCounts.set(r.page, (riskCounts.get(r.page) || 0) + 1);
+
+function makeRow(r) {
+  const row = button('', () => choose(r), 'record');
+  row.setAttribute('aria-pressed','false');
+  const head = el('span','inline');
+  head.append(el('span','mono',r.id),el('span','chip',r.kind),el('span','flex'));
+  if (r.issues.length || flaggedPages.has(r.page)) head.append(icon('warn','warningIcon'));
+  const noteIcon = el('span','inline');
+  noteIcon.append(icon('note'));
+  noteIcon.hidden = !notes.has(r.id);
+  r.noteIcon = noteIcon;
+  head.append(noteIcon,el('span','sub','P. ' + r.page));
+  row.append(head,el('span','line',r.text || '查看原页图像'));
+  r.row = row;
+  return row;
+}
+
+// Render a window of rows first. Jumping by page extends it on demand.
+function appendRows(limit) {
+  $('more')?.remove();
+  const fragment = document.createDocumentFragment();
+  for (; rendered < Math.min(matches.length,limit); rendered++) {
+    fragment.append(makeRow(matches[rendered]));
+  }
+  if (rendered < matches.length) {
+    const more = button('加载更多条目', () => appendRows(rendered + 150), 'flat');
+    more.id = 'more';
+    fragment.append(more);
+  }
+  $('list').append(fragment);
+}
+
+function filterItems(prefer, destination) {
+  const q = normalize($('query').value);
+  const kind = $('kind').value;
+  const scope = $('scope').value;
+  matches = items.filter(r => (!kind || r.kind === kind)
+    && (!q || r.search.includes(q))
+    && (scope !== 'review' || r.issues.length || flaggedPages.has(r.page))
+    && (scope !== 'notes' || notes.has(r.id))
+    && (scope !== 'saved' || Object.hasOwn(data.reviews,r.id))
+    && (scope !== 'ocr' || r.method === 'OCR'));
+  $('matches').textContent = matches.length + ' / ' + items.length + ' 条';
+  $('list').replaceChildren();
+  $('list').scrollTop = 0;
+  rendered = 0;
+  if (!matches.length) {
+    const empty = el('div','empty','没有符合条件的条目');
+    empty.append(el('br'),button('重置筛选',() => jumpTo(items[0]),''));
+    $('list').append(empty);
+  }
+  appendRows(150);
+  const current = matches.includes(prefer) ? prefer : matches[0];
+  choose(destination && !prefer ? null : current,destination);
+}
+
+function jumpTo(r, destination) {
+  $('query').value = $('kind').value = $('scope').value = '';
+  filterItems(r,destination);
+}
+
+function stepPage(value) {
+  if (!Number.isInteger(value) || value < 1 || value > data.pages) {
+    $('pageNo').value = page;
+    return;
+  }
+  if (page !== value) choose(matches.find(r => r.page === value),value);
+}
+
+function choose(r, destination) {
+  if (selected?.row) {
+    selected.row.classList.remove('selected');
+    selected.row.setAttribute('aria-pressed','false');
+  }
+  selected = r;
+  const index = matches.indexOf(r);
+  if (index >= rendered) appendRows(index + 100);
+  if (r) {
+    r.row.classList.add('selected');
+    r.row.setAttribute('aria-pressed','true');
+    r.row.scrollIntoView({block:'nearest'});
+  }
+  $('itemNo').textContent = (index+1) + ' / ' + matches.length;
+  $('before').disabled = index < 1 && (r || !matches.some(x => x.page < destination));
+  $('after').disabled = r ? index >= matches.length-1 : !matches.some(x => x.page > destination);
+  showRecord(false);
+  showPage(r?.page || destination || page || 1);
+  renderDetail();
+}
+
+function showPage(n) {
+  const changed = n !== page;
+  page = n;
+  $('pageNo').value = n;
+  $('prev').disabled = n <= 1;
+  $('next').disabled = n >= data.pages;
+  if (changed) {
+    const asset = $('p' + n);
+    const img = $('sourcePage');
+    img.width = +asset.dataset.w;
+    img.height = +asset.dataset.h;
+    img.alt = 'PDF 第 ' + page + ' 页';
+    img.src = asset.textContent;
+  }
+  $('position').textContent = selected ? selected.id + (selected.area ? ' · 原文位置' : ' · 无可见定位框') : '第 ' + n + ' 页';
+  $('pageFlag').hidden = !riskCounts.has(n);
+  $('pageFlag').textContent = '本页 ' + riskCounts.get(n) + ' 条提示';
+  const areas = $('areas');
+  areas.replaceChildren();
+  for (const r of byPage[n]) {
+    if (!r.area || !matches.includes(r)) continue;
+    const hit = button('', () => choose(r), 'hit' + (r === selected ? ' current' : ''));
+    hit.tabIndex = -1;
+    hit.title = r.id + ' · ' + r.kind;
+    hit.setAttribute('aria-label',hit.title);
+    const [x,y,w,h] = r.area;
+    Object.assign(hit.style, {left:x+'%',top:y+'%',width:w+'%',height:h+'%'});
+    areas.append(hit);
+  }
+  reveal(changed);
+}
+
+function reveal(reset) {
+  const viewport = $('viewport');
+  if (reset) viewport.scrollTo(0,0);
+  const hit = $('areas').querySelector('.current');
+  if (!hit) return;
+  const a = hit.getBoundingClientRect(), b = viewport.getBoundingClientRect();
+  if (a.top < b.top + 8 || a.bottom > b.bottom - 8) {
+    viewport.scrollTop += a.top - b.top - Math.max(16, (b.height-a.height)*.35);
+  }
+  if (a.left < b.left || a.right > b.right) {
+    viewport.scrollLeft += a.left - b.left - Math.max(16,(b.width-a.width)*.5);
+  }
+}
+
+function setScale(value) {
+  zoom = Math.max(50,Math.min(300,value));
+  $('scale').textContent = zoom + '%';
+  $('minus').disabled = zoom <= 50;
+  $('plus').disabled = zoom >= 300;
+  $('paper').style.width = zoom + '%';
+  reveal(true);
+}
+
+function toggleWide() {
+  const wide = main.classList.toggle('wide');
+  $('wide').title = wide ? '还原布局' : '展开原页';
+  $('wide').setAttribute('aria-label',$('wide').title);
+  $('wide').replaceChildren(icon(wide ? 'shrink' : 'expand'));
+  reveal(true);
+}
+
+function renderDetail() {
+  const r = selected;
+  const detail = $('detail');
+  detail.replaceChildren();
+  detail.scrollTop = 0;
+  $('comment').disabled = !r;
+  $('comment').value = r ? notes.get(r.id) || '' : '';
+  if (!r) {
+    detail.append(el('div','empty',byPage[page].length ? '本页没有符合筛选条件的条目' : '本页没有可定位的条目'));
+    if (byPage[page].length) detail.append(button('清除筛选并查看本页',() => jumpTo(byPage[page][0]),'flat'));
+    return;
+  }
+  function section(title) {
+    const block = el('div','block');
+    if (title) block.append(el('h3',null,title));
+    detail.append(block);
+    return block;
+  }
+  const summary = section();
+  const id = el('span','mono',r.id);
+  id.id = 'identity';
+  const top = el('div','inline');
+  top.append(id,el('span','chip',r.kind),el('span','flex'),el('span','sub',r.method + ' · 第 ' + r.page + ' 页'));
+  summary.append(top);
+  if (r.section) summary.append(el('p','sub',r.section));
+  if (r.continuation_of) {
+    summary.append(button('承接主项 ' + r.continuation_of,() => jumpTo(byId.get(r.continuation_of))));
+  }
+  for (const msg of r.issues) summary.append(el('p','flag',msg));
+  if (flaggedPages.has(r.page)) {
+    summary.append(button('查看本页复核提示',() => showFlags(r.page)));
+  }
+  const body = section('原文');
+  body.append(el('p','body',r.text || '请核对左侧的原页图像。'));
+  if (r.table) {
+    if (r.pending_binding) summary.append(el('p','flag','本条的原表归属待核对。'));
+    const grid = data.tables[r.table];
+    const table = section('原表定位');
+    const range = r.rows[0] === r.rows[1] ? r.rows[0] : r.rows.join('–');
+    table.append(dl([['表号',r.table + ' · 第 ' + range + ' 行'],['行键',r.row_key],['表头来源',r.header_from]]));
+    const controls = el('div','inline');
+    if (grid) {
+      const link = button('查看原表数据',() => showTable(r.table,r.rows),'');
+      link.prepend(icon('tableIcon'));
+      controls.append(link);
+    }
+    if (r.header_from && r.header_from !== r.table && data.tables[r.header_from]) {
+      controls.append(button('查看表头',() => showTable(r.header_from)));
+    }
+    table.append(controls);
+  }
+  if (r.context) section(r.table ? '表头与共同条件' : '核对说明').append(el('p','body small',r.context));
+  if (r.review) {
+    const saved = section(r.continuation_of ? '主项已存复核 · 同版 Excel' : '已存复核 · 同版 Excel');
+    saved.append(dl([['工程师决定',r.review.decision || '尚未填写'],['备注',r.review.note]]));
+  }
+  const assessment = section('分类与分析');
+  if (r.assessment) {
+    const [category,reason,status,analysis,citation,quote] = r.assessment;
+    assessment.append(el('p','insight',category + ' · ' + status));
+    assessment.append(dl([['分类理由',reason],['分析说明',analysis],['依据来源',citation],['原文引文',quote]]));
+    assessment.append(el('p','sub','模型建议仅供参考，需工程师复核。'));
+  } else {
+    assessment.append(el('p','sub','本版未运行模型，仅完成原文拆解。暂无分类和符合性结论。'));
+  }
+  const children = items.filter(c => c.continuation_of === r.id);
+  if (children.length) {
+    const continuations = section('跨页续段');
+    for (const c of children) continuations.append(button(c.id + ' · 第 ' + c.page + ' 页',() => jumpTo(c)));
+  }
+}
+
+let recordMatches = [], currentHit = 0;
+function showRecord(open) {
+  for (const id of ['pdfTools','viewport','viewerFoot']) $(id).hidden = open;
+  $('records').hidden = !open;
+  $('openRecord').classList.toggle('primary',open);
+  if (!open) {
+    reveal(false);
+    return;
+  }
+  const key = selected?.row_key || selected?.text?.match(/\bT\d{2,}\b/i)?.[0] || '';
+  $('recordQuery').value = key.length <= 32 ? key : '';
+  searchRecord();
+  $('recordQuery').select();
+}
+
+function searchRecord() {
+  const q = $('recordQuery').value.trim();
+  const target = $('recordView');
+  target.replaceChildren();
+  target.scrollTop = 0;
+  recordMatches = [];
+  for (const record of data.records) {
+    target.append(el('h3',null,record.name));
+    const text = el('p');
+    let start = 0;
+    if (q) {
+      const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),'giu');
+      for (const m of record.text.matchAll(pattern)) {
+        text.append(record.text.slice(start,m.index));
+        const hit = el('mark',null,m[0]);
+        text.append(hit);
+        recordMatches.push(hit);
+        start = m.index + m[0].length;
+      }
+    }
+    text.append(record.text.slice(start));
+    target.append(text);
+  }
+  currentHit = 0;
+  stepRecord(0);
+}
+
+function stepRecord(diff) {
+  const count = recordMatches.length;
+  $('recordPrev').disabled = $('recordNext').disabled = count < 2;
+  if (count) {
+    recordMatches[currentHit].classList.remove('active');
+    currentHit = (currentHit + diff + count) % count;
+    recordMatches[currentHit].classList.add('active');
+    recordMatches[currentHit].scrollIntoView({block:'center'});
+  }
+  $('recordHits').textContent = count ? (currentHit + 1) + ' / ' + count : $('recordQuery').value ? '无匹配' : '';
+}
+
+function download(name, parts, type) {
+  const a = el('a');
+  a.href = URL.createObjectURL(new Blob(parts,{type}));
+  a.download = name.replace(/[\x00-\x1f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]/g,'_');
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href),60000);
+}
+
+function attachment(button, selector, name, type) {
+  button.onclick = () => {
+    const parts = [];
+    for (const chunk of document.querySelectorAll(selector)) {
+      const binary = atob(chunk.textContent);
+      const arr = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) arr[i] = binary.charCodeAt(i);
+      parts.push(arr);
+    }
+    download(name,parts,type);
+  };
+}
+
+// Quote every field, neutralize formula prefixes after whitespace/control characters,
+// and include a UTF-8 BOM for Excel on Windows.
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－]/u.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+  return '"' + text.replaceAll('"','""') + '"';
+}
+
+function updateNotes() {
+  $('export').disabled = notes.size === 0;
+  $('exportCount').textContent = '导出备注' + (notes.size ? ' (' + notes.size + ')' : '');
+}
+
+$('comment').oninput = () => {
+  if (!selected) return;
+  const value = $('comment').value;
+  if (value.trim()) notes.set(selected.id,value);
+  else notes.delete(selected.id);
+  selected.noteIcon.hidden = !notes.has(selected.id);
+  dirty = notes.size > 0;
+  updateNotes();
+};
+$('comment').onchange = () => {
+  if ($('scope').value === 'notes' && selected && !notes.has(selected.id)) filterItems();
+};
+$('export').onclick = () => {
+  const rows = [['原始文档','PDF SHA-256','成果版本','原文编号','PDF 页','类型','行键','续行归属','人工备注']];
+  for (const r of items) {
+    if (notes.has(r.id)) rows.push([data.name,data.sha,data.version,r.id,r.page,r.kind,r.row_key,r.continuation_of,notes.get(r.id)]);
+  }
+  const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+  download(base + '-审阅备注.csv',['\ufeff',csv],'text/csv;charset=utf-8');
+  dirty = false;
+  toast('已请求导出 ' + notes.size + ' 条备注，请确认下载完成。');
+};
+window.addEventListener('beforeunload', event => {
+  if (dirty) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+$('query').oninput = () => filterItems();
+$('kind').onchange = $('scope').onchange = () => filterItems();
+$('prev').onclick = () => stepPage(page-1);
+$('next').onclick = () => stepPage(page+1);
+$('pageNo').onfocus = () => $('pageNo').select();
+$('pageNo').onchange = () => stepPage(Number($('pageNo').value));
+$('pageNo').onkeydown = e => {
+  if (e.key === 'Enter') $('pageNo').blur();
+  if (e.key === 'Escape') $('pageNo').value = page;
+};
+$('before').onclick = () => choose(selected ? matches[matches.indexOf(selected)-1] : matches.findLast(x => x.page < page));
+$('after').onclick = () => choose(selected ? matches[matches.indexOf(selected)+1] : matches.find(x => x.page > page));
+$('minus').onclick = () => setScale(zoom-25);
+$('plus').onclick = () => setScale(zoom+25);
+$('scale').onclick = () => setScale(100);
+$('wide').onclick = toggleWide;
+$('openRecord').hidden = !data.records.length;
+$('openRecord').onclick = () => showRecord($('records').hidden);
+$('back').onclick = () => showRecord(false);
+$('recordQuery').oninput = searchRecord;
+$('recordPrev').onclick = () => stepRecord(-1);
+$('recordNext').onclick = () => stepRecord(1);
+$('recordQuery').onkeydown = e => {if (e.key === 'Enter') stepRecord(e.shiftKey ? -1 : 1)};
+$('flagList').onclick = () => showFlags();
+$('pageFlag').onclick = () => showFlags(page);
+$('version').onclick = inspectVersion;
+$('close').onclick = () => $('modal').close();
+window.addEventListener('keydown', e => {
+  if ($('modal').open) return;
+  if (e.key === 'Escape' && !$('records').hidden) showRecord(false);
+  else if (e.key === 'Escape' && main.classList.contains('wide')) toggleWide();
+  if (e.target.matches('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    $(e.key === 'ArrowDown' ? 'after' : 'before').click();
+  }
+});
+
+attachment($('pdf'),'.pdf-part',base + '.pdf','application/pdf');
+attachment($('excel'),'.excel-part',base + '-需求矩阵.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+document.title = data.name + ' · ReqPilotX V3 离线审阅版';
+$('fileName').title = $('fileName').textContent = (data.examples ? '合成演示 · ' : '') + data.name;
+$('stats').textContent = data.pages + ' 页 · ' + Object.keys(data.tables).length + ' 张表 · ' + stage;
+$('version').textContent = '版本信息';
+$('pageTotal').textContent = '/ ' + data.pages;
+$('riskCount').textContent = '复核提示 ' + risks.length;
+$('flagList').disabled = !risks.length;
+for (const kind of new Set(items.map(r => r.kind))) $('kind').append(new Option(kind,kind));
+updateNotes();
+for (const example of data.examples || []) {
+  $('examples').hidden = false;
+  $('examples').append(button(example.label, () => jumpTo(byId.get(example.id)), 'example'));
+}
+filterItems(byId.get(data.examples?.[0].id));
+</script>
+</body>
+</html>

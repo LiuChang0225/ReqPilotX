@@ -3,27 +3,35 @@
 import hashlib
 import itertools
 import json
+import math
 import re
 from collections import defaultdict
 from pathlib import Path
 
 import pymupdf
 
+from .program_list_context import bind_list_context
+from .program_clause_links import bind_clause_links
+from .program_cell_bounds import restore_clipped_cells
+from .program_cells import restore_cell_scripts, restore_grid_edges
+from .program_geometry import display_is_upright, unrotate_nodes, unrotate_result
 from .program_layout import (
     FIGURE,
-    MARKER,
-    NUMBER,
-    TABLE,
     bind_media,
+    figure_record,
     figure_regions,
     inside,
     reconcile,
     union,
 )
 from .program_ocr import render_annotations
-from .program_rows import table_records
+from .program_rows import bind_table_context, table_records
+from .program_seams import record_open_edges
+from .program_native_order import restore_dense_cells
+from .program_sections import Outline, PageMargins
+from .program_text import bind_media_references, paragraphs
 
-VERSION = "program-items/2"
+VERSION = "program-items/4"
 
 
 def read(path):
@@ -62,105 +70,6 @@ def native_lines(nodes, sections, toc):
                     }
                 )
     return sorted(lines, key=lambda x: (round(x["box"][1] / 3), x["box"][0]))
-
-
-def join_markers(lines):
-    """Join separately painted list labels to same-line text, including OCR order jitter."""
-    ordered = sorted(lines, key=lambda l: l["box"][1])
-    result = []
-    marker = re.compile(r"^(?:[a-zA-Z0-9]{1,3}[.)）、．]|[•●○◆▪■▶])$")
-    while ordered:
-        group = [ordered.pop(0)]
-        y = group[0]["box"][1]
-        while ordered and ordered[0]["box"][1] - y < 3:
-            group.append(ordered.pop(0))
-        for l in sorted(group, key=lambda l: l["box"][0]):
-            prev = result[-1] if result else None
-            if (
-                prev
-                and marker.match(prev["text"])
-                and abs(l["box"][1] - prev["box"][1]) < 4
-                and -1 <= l["box"][0] - prev["box"][2] < 40
-            ):
-                prev.update(
-                    text=prev["text"] + " " + l["text"],
-                    box=union([prev["box"], l["box"]]),
-                    extra_ref=l["ref"],
-                )
-            else:
-                result.append(l.copy())
-    return result
-
-
-def paragraphs(lines, width):
-    result = []
-    for l in join_markers(lines):
-        b, t = l["box"], l["text"]
-        section = NUMBER.match(t)
-        label = l.get("label")
-        if (
-            section
-            and not label
-            and len(t) < 80
-            and not re.search("[，。；;]", t)
-            and re.match(r"^(?:\d+(?:\.\d+)*\.\s|\d+\.\d+\.\d+\s)", t)
-        ):
-            label = section.group(1)
-        if l["ref"].startswith("ocr-"):
-            serial = re.match(r"^(\d+(?:\.\d+){1,6})(?=[\u3400-\u9fffA-Za-z ])", t)
-            if serial and len(t) < 45 and not re.search(r"[。；，]", t):
-                label = serial.group(1)
-        kind = (
-            "目录"
-            if l.get("toc")
-            else "章节"
-            if label
-            else "图题"
-            if FIGURE.match(t)
-            else "表题"
-            if TABLE.match(t)
-            else "正文"
-        )
-        if re.fullmatch(r"前\s*言|Foreword", t, re.IGNORECASE):
-            kind = "前言"
-        prev = result[-1] if result else None
-        if (
-            prev
-            and kind == prev["kind"] == "正文"
-            and not MARKER.match(t)
-            and not re.match(r"^[A-Za-z][.．]\s*[\u3400-\u9fff]", t)
-            and not section
-        ):
-            before = prev["text"].rstrip()
-            delta = b[1] - prev["box"][3]
-            continuation = (
-                l["ref"] == prev["refs"][-1]
-                or (prev["box"][2] > 0.73 * width and prev["box"][0] < 0.55 * width)
-                or (len(before) < 5 and MARKER.match(before))
-            )
-            if (
-                continuation
-                and -3
-                <= delta
-                <= max(12 if l["ref"].startswith("ocr-") else 10, b[3] - b[1])
-                and not re.search(r"[。！？；;!?]$|[a-zA-Z]{2,}\.$", before)
-                and not re.match(r"^\[\w+", t)
-            ):
-                prev["text"] += "\n" + t
-                prev["box"] = union([b, prev["box"]])
-                if l["ref"] not in prev["refs"]:
-                    prev["refs"].append(l["ref"])
-                continue
-        result.append(
-            {
-                "kind": kind,
-                "box": b,
-                "text": t,
-                "refs": list(dict.fromkeys([l["ref"], l.get("extra_ref", l["ref"])])),
-                "label": label,
-            }
-        )
-    return result
 
 
 def mark_running_headers(items, heights):
@@ -302,54 +211,129 @@ def native_grid_coordinates(page, grid, items):
             entry["box"] = list(pymupdf.Rect(entry["box"]) * page.derotation_matrix)
 
 
-def extract_formulae(page, lines):
+def extract_formulae(page, lines, *, display_layout=False):
     """Preserve a numbered stacked fraction as page evidence, never a guessed linear equation."""
     results = []
+    frame = page.rect if display_layout else page.rect * page.derotation_matrix
     for caption in list(lines):
         if not re.search(r"公式\s*[（(]\s*\d+\s*[）)]\s*$", caption["text"]):
             continue
         middle = (caption["box"][1] + caption["box"][3]) / 2
-        bars = [
-            d["rect"]
+        rects = (
+            d["rect"] * page.rotation_matrix if display_layout else d["rect"]
             for d in page.get_drawings()
-            if d["rect"].height < 1
-            and 6 < d["rect"].width < page.rect.width * 0.5
-            and abs(d["rect"].y0 - middle) < 5
+        )
+        bars = [
+            r
+            for r in rects
+            if r.height < 1
+            and 6 < r.width < frame.width * 0.5
+            and abs(r.y0 - middle) < 5
         ]
         for bar in bars:
             group = [
-                l
-                for l in lines
-                if abs((l["box"][1] + l["box"][3]) / 2 - bar.y0) < 12
-                and l["box"][0] < caption["box"][2] + 1
+                line
+                for line in lines
+                if abs((line["box"][1] + line["box"][3]) / 2 - bar.y0) < 12
+                and line["box"][0] < caption["box"][2] + 1
             ]
             if caption not in group or not any(
-                "=" in l["text"] or "＝" in l["text"] for l in group
+                "=" in line["text"] or "＝" in line["text"] for line in group
             ):
                 continue
-            glyphs = [l for l in group if l["box"][0] < bar.x1 and l["box"][2] > bar.x0]
-            if not any(l["box"][3] <= bar.y0 + 1 for l in glyphs) or not any(
-                l["box"][3] > bar.y0 + 3 for l in glyphs
+            glyphs = [
+                line
+                for line in group
+                if line["box"][0] < bar.x1 and line["box"][2] > bar.x0
+            ]
+            if not any(line["box"][3] <= bar.y0 + 1 for line in glyphs) or not any(
+                line["box"][3] > bar.y0 + 3 for line in glyphs
             ):
                 continue
             box = list(
-                (pymupdf.Rect(union(l["box"] for l in group)) + (-2, -3, 2, 3))
-                & page.cropbox
+                (pymupdf.Rect(union(line["box"] for line in group)) + (-2, -3, 2, 3))
+                & frame
             )
             results.append(
                 {
                     "kind": "公式",
                     "box": box,
-                    "text": "\n".join(l["text"] for l in group),
-                    "refs": list(dict.fromkeys(l["ref"] for l in group)),
+                    "text": "\n".join(line["text"] for line in group),
+                    "refs": list(dict.fromkeys(line["ref"] for line in group)),
                     "context": "公式的行序仅供定位，须按原图核对上下位置和公式编号。",
-                    "parts": [l["box"] for l in group],
+                    "parts": [line["box"] for line in group],
                 }
             )
-            for l in group:
-                lines.remove(l)
+            for line in group:
+                lines.remove(line)
             break
     return results
+
+
+def _valid_observations(observations):
+    return isinstance(observations, list) and all(
+        isinstance(line, dict)
+        and isinstance(line.get("text"), str)
+        and line["text"].strip()
+        and isinstance(line.get("box"), list)
+        and len(line["box"]) == 4
+        and all(isinstance(x, (int, float)) and math.isfinite(x) for x in line["box"])
+        and line["box"][0] < line["box"][2]
+        and line["box"][1] < line["box"][3]
+        for line in observations
+    )
+
+
+def _visual_page(root, page, p, enabled, is_toc, warnings):
+    """Isolate optional OCR stages and keep the first read if refinement fails."""
+    from .program_ocr import ocr_grids, read_page, refine_lines
+
+    cache = root / (
+        f"ocr-{p}.json" if render_annotations(page) else f"ocr-clean-{p}.json"
+    )
+    obs = []
+    if cache.exists():
+        try:
+            obs = read(cache)
+            if not _valid_observations(obs):
+                raise ValueError("invalid observations")
+        except (OSError, ValueError):
+            obs = []
+            warnings.append([p, "OCR 缓存不完整，已忽略"])
+    if enabled and not obs:
+        # OCR backends may raise provider-specific exceptions. Keep this
+        # boundary local to the optional call and never expose provider text.
+        try:
+            obs = read_page(page)
+        except Exception:
+            return [], [], "OCR 不可用，请核对原页"
+        if obs and _valid_observations(obs):
+            temp = cache.with_suffix(".tmp")
+            try:
+                temp.write_text(json.dumps(obs, ensure_ascii=False), encoding="utf-8")
+                temp.replace(cache)
+            except OSError:
+                warnings.append([p, "OCR 缓存写入失败，保留本次识别内容"])
+    if not obs or not _valid_observations(obs):
+        return [], [], "缺少可信文字，请核对原页"
+
+    lines = [dict(line, ref=f"ocr-{p}-{i}") for i, line in enumerate(obs)]
+    if enabled:
+        refined = [line.copy() for line in lines]
+        try:
+            refine_lines(page, refined)
+        except Exception:
+            return lines, [], "OCR 复读失败，保留首读文字，请核对原页"
+        lines = refined
+    if is_toc:
+        for line in lines:
+            line["toc"] = True
+        return lines, [], ""
+    try:
+        tables = ocr_grids(page, lines)
+    except Exception:
+        return lines, [], "OCR 网格识别失败，文字的行列归属待核对"
+    return lines, tables, ""
 
 
 def compile_program(bundle, progress=None, ocr=True):
@@ -406,8 +390,8 @@ def compile_program(bundle, progress=None, ocr=True):
     items = []
     grids = {}
     warnings = []
-    history = {}
-    path = ""
+    margins = PageMargins(nodes)
+    outline = Outline()
     anchors = []
     decorations = []
     heights = {}
@@ -416,56 +400,45 @@ def compile_program(bundle, progress=None, ocr=True):
             if progress:
                 progress(p, len(pdf))
             page_nodes = nodes[p]
-            width, height = page.cropbox.width, page.cropbox.height
+            # The rawdict adapter projects native glyph/image rectangles to page.rect.
+            # OCR observations have already been derotated by read_page().
+            projected = bool(
+                page.rotation and ir.get("adapter_id") == "native-pdf-rawdict"
+            )
+            display_layout = projected and p not in visual and display_is_upright(page)
+            if projected and not display_layout:
+                page_nodes = unrotate_nodes(page, page_nodes)
+            frame = page.rect if display_layout else page.cropbox
+            width, height = frame.width, frame.height
             heights[p] = height
             full = [0, 0, width, height]
+            review_reason = ""
+            ambiguous = []
             if p in visual:
-                from .program_ocr import ocr_grids, read_page, refine_lines
-
-                cache = root / (
-                    f"ocr-{p}.json"
-                    if render_annotations(page)
-                    else f"ocr-clean-{p}.json"
+                lines, tables, review_reason = _visual_page(
+                    root, page, p, ocr, p in degraded_toc, warnings
                 )
-                if ocr and not cache.exists():
-                    try:
-                        observations = read_page(page)
-                        cache.write_text(
-                            json.dumps(observations, ensure_ascii=False),
-                            encoding="utf-8",
-                        )
-                    except (ImportError, RuntimeError, ValueError, OSError):
-                        warnings.append([p, "OCR 不可用，须核对原页"])
-                obs = read(cache) if cache.exists() else []
-                lines = [dict(l, ref=f"ocr-{p}-{i}") for i, l in enumerate(obs)]
-                if obs and ocr:
-                    refine_lines(page, lines)
-                    for line in lines:
-                        if line.get("ambiguous_glyph"):
-                            warnings.append(
-                                [
-                                    p,
-                                    "形近字未能确认，按原图检查 · "
-                                    + line["text"][:100],
-                                ]
-                            )
-                if p in degraded_toc:
-                    for line in lines:
-                        line["toc"] = True
-                tables = ocr_grids(page, lines) if obs and p not in degraded_toc else []
-                warnings.append(
-                    [p, "OCR 文字和网格待核对" if obs else "缺少可信文字，请核对原页"]
-                )
+                warnings.append([p, review_reason or "OCR 文字和网格待核对"])
+                ambiguous = [line for line in lines if line.get("ambiguous_glyph")]
+                for line in ambiguous:
+                    warnings.append(
+                        [p, "OCR 字形或单位未确认，请核对原图 · " + line["text"][:100]]
+                    )
             else:
                 lines = native_lines(page_nodes, sections, toc)
                 tables = None
+            lines, printed = margins.strip(p, height, lines, decorations)
             drawings = (
                 page.get_drawings()
                 if tables is None
                 and any(x["table_payload"] for x in page_nodes)
-                or any(FIGURE.match(l["text"]) for l in lines)
+                or any(FIGURE.match(line["text"]) for line in lines)
                 else []
             )
+            if display_layout:
+                drawings = [
+                    dict(d, rect=d["rect"] * page.rotation_matrix) for d in drawings
+                ]
             images = [
                 n["native_locator"]["bbox"]
                 for n in page_nodes
@@ -477,13 +450,15 @@ def compile_program(bundle, progress=None, ocr=True):
             ]
             if tables is None:
                 tables = reconcile(page, page_nodes, lines, drawings)
-            figs = figure_regions(page, lines, tables, images, drawings)
+            figs = figure_regions(page, lines, tables, images, drawings, frame=frame)
             bind_media(tables, images, drawings)
             for b in images:
                 # A watermark or page background must not own normal paragraphs.
                 if (
                     sum(
-                        1 for l in lines if inside(b, l["box"]) and len(l["text"]) >= 24
+                        1
+                        for line in lines
+                        if inside(b, line["box"]) and len(line["text"]) >= 24
                     )
                     > 2
                 ):
@@ -522,60 +497,44 @@ def compile_program(bundle, progress=None, ocr=True):
             ):
                 warnings.append([p, "子表缺少父格定位"])
             if any(
-                l["text"].startswith("图")
-                and FIGURE.match(l["text"])
-                and not any(inside(f["box"], l["box"]) for f in figs)
-                for l in lines
+                line["text"].startswith("图")
+                and FIGURE.match(line["text"])
+                and not any(inside(f["box"], line["box"]) for f in figs)
+                for line in lines
             ):
                 warnings.append([p, "图题与图形归属待核对"])
             if len([g for g in tables if g["box"][3] - g["box"][1] < 25]) > 2:
                 warnings.append([p, "多个小型表格需核对边界"])
-            for fig in figs:
-                labels = [
-                    l["text"]
-                    for l in lines
-                    if inside(fig["box"], l["box"]) and l["text"] not in fig["caption"]
-                ]
-                page_items.append(
-                    {
-                        "kind": "图",
-                        "box": fig["box"],
-                        "text": "\n".join([fig["caption"]] + labels).strip(),
-                        "refs": [fig["ref"]],
-                        "parts": fig["parts"],
-                    }
-                )
-            for g in tables:
+            page_items.extend(figure_record(fig, lines, page_nodes) for fig in figs)
+            for g in sorted(tables, key=lambda g: (g["box"][1], g["box"][0])):
                 key = f"T{len(grids) + 1:04d}"
                 g.update(page=p, continues=links.get(g["ref"]))
                 if p not in visual:
+                    if not page.rotation:
+                        restore_grid_edges(g, drawings, tables)
+                        restore_clipped_cells(page, g, drawings)
                     restore_cell_lines(page, g)
                     align_identifiers(page, g)
-                records = table_records(g, key, grids, warnings)
+                    restore_dense_cells(page, g)
+                    restore_cell_scripts(page, g, drawings)
+                records = table_records(
+                    g, key, grids, warnings, page=page if p not in visual else None
+                )
+                if p not in visual and not page.rotation:
+                    record_open_edges(g, drawings)
                 page_items.extend(records)
                 grids[key] = g
             outside = [
-                l
-                for l in lines
-                if not any(inside(t["box"], l["box"]) for t in figs + tables)
+                line
+                for line in lines
+                if not any(inside(t["box"], line["box"]) for t in figs + tables)
             ]
-            formulas = extract_formulae(page, outside)
+            formulas = extract_formulae(page, outside, display_layout=display_layout)
             if formulas:
                 page_items.extend(formulas)
                 warnings.append([p, "分式已按原图保留，请核对分子、分母及编号"])
             text_items = paragraphs(outside, width)
-            if (
-                p == 1
-                and not tables
-                and not any(r["kind"] == "章节" for r in text_items)
-                and any(
-                    re.search(r"发布|实施|代替|封面|发布日期", r["text"])
-                    for r in text_items
-                )
-            ):
-                for record in text_items:
-                    if record["kind"] == "正文":
-                        record["kind"] = "封面"
+            outline.begin_page(p, printed, text_items, bool(tables))
             for r in text_items:
                 if m := re.match(r"^\[\s*([√✓xX]?)\s*\]", r["text"]):
                     r["option_state"] = "checked" if m.group(1) else "unchecked"
@@ -595,6 +554,10 @@ def compile_program(bundle, progress=None, ocr=True):
                 ):
                     decorations.append(dict(last, page=p, kind="结束线"))
                     page_items.remove(last)
+            if review_reason and not lines:
+                page_items.append(
+                    {"kind": "原页", "box": full, "text": "", "refs": [f"page-{p}"]}
+                )
             if not page_items:
                 pix = page.get_pixmap(
                     matrix=pymupdf.Matrix(0.8, 0.8), colorspace=pymupdf.csGRAY
@@ -606,37 +569,52 @@ def compile_program(bundle, progress=None, ocr=True):
                     warnings.append([p, "可见内容缺少独立锚点"])
                 else:
                     anchors.append([p, "空白页"])
-            if page.rotation:
+            if display_layout:
+                unrotate_result(
+                    page,
+                    [*tables, *page_items, *(d for d in decorations if d["page"] == p)],
+                )
+            elif page.rotation and not projected:
                 for key, grid in grids.items():
                     if grid["page"] == p:
                         native_grid_coordinates(
                             page, grid, [r for r in page_items if r.get("table") == key]
                         )
             for r in sorted(
-                page_items, key=lambda x: (round(x["box"][1] / 3), x["box"][0])
+                page_items,
+                key=lambda x: (
+                    round(x.get("display_box", x["box"])[1] / 3),
+                    x.get("display_box", x["box"])[0],
+                ),
             ):
-                if r["kind"] in ("前言", "目录", "封面"):
-                    path = r["kind"]
-                if r["kind"] == "章节":
-                    label = str(r["label"]).replace("．", ".")
-                    parent = label.rpartition(".")[0]
-                    path = " / ".join(filter(None, [history.get(parent), r["text"]]))
-                    history[label] = path
-                    if label.endswith(".0") and label.count(".") == 1:
-                        history[parent] = r["text"]
-                        path = r["text"]
-                        history[label] = path
+                outline.assign(r)
                 r.update(
                     page=p,
                     id=f"SRC-{len(items) + 1:05d}",
-                    section=path,
-                    method="OCR" if p in visual else "PDF",
+                    method="原页"
+                    if r["kind"] == "原页"
+                    else "OCR"
+                    if p in visual
+                    else "PDF",
                 )
+                if review_reason:
+                    r["review_reason"] = review_reason
+                elif any(
+                    line["ref"] in r["refs"]
+                    or inside(r["box"], line["box"])
+                    or line["text"] in r.get("context", "")
+                    for line in ambiguous
+                ):
+                    r["review_reason"] = "OCR 字形或单位未确认，请核对原图"
                 r["box"] = [round(x, 2) for x in r["box"]]
                 if r.get("row_key"):
                     grids[r["table"]]["last_record"] = r["id"]
                 items.append(r)
+    bind_table_context(items, grids, warnings)
+    bind_media_references(items)
     mark_running_headers(items, heights)
+    bind_list_context(items)
+    bind_clause_links(items, grids)
     return {
         "version": VERSION,
         "sha256": sha,
