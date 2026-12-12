@@ -5,6 +5,40 @@ from copy import deepcopy
 import pymupdf
 
 
+def text_line_boxes(item):
+    """Only grouped text uses parts for separate line anchors (figures use shapes)."""
+    return (item.get("parts") or ()) if item["kind"] in ("正文", "对照原文") else ()
+
+
+def display_area(page, box):
+    """Return x/y/width/height percentages on the rotated, cropped page image."""
+    bounds = page.rect
+    rect = (pymupdf.Rect(box) * page.rotation_matrix) & bounds
+    if rect.is_empty:
+        return None
+    return [
+        round(100 * value / span, 6)
+        for value, span in zip(
+            (rect.x0 - bounds.x0, rect.y0 - bounds.y0, rect.width, rect.height),
+            (bounds.width, bounds.height) * 2,
+        )
+    ]
+
+
+def display_regions(pdf, items):
+    """Keep hit areas out of immutable records and reuse them between selections."""
+    regions = {}
+    page = None
+    for item in items:
+        if page is None or page.number + 1 != item["page"]:
+            page = pdf[item["page"] - 1]
+        boxes = text_line_boxes(item) or (item["box"],)
+        parts = [area for box in boxes if (area := display_area(page, box))]
+        if parts:
+            regions[item["id"]] = parts
+    return regions
+
+
 def display_is_upright(page):
     """A rotated scan and a rotated text layout do not imply the same line order."""
     evidence = page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)

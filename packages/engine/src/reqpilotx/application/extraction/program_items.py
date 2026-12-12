@@ -10,8 +10,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .program_list_context import bind_list_context
-from .program_clause_links import bind_clause_links
+from .program_clause_links import bind_clause_links, bind_clause_navigation
 from .program_cell_bounds import restore_clipped_cells
 from .program_cells import restore_cell_scripts, restore_grid_edges
 from .program_geometry import display_is_upright, unrotate_nodes, unrotate_result
@@ -24,14 +23,16 @@ from .program_layout import (
     reconcile,
     union,
 )
+from .program_parallel import bind_parallel_lists
+from .program_obligations import split_obligations
 from .program_ocr import render_annotations
 from .program_rows import bind_table_context, table_records
 from .program_seams import record_open_edges
 from .program_native_order import restore_dense_cells
-from .program_sections import Outline, PageMargins
+from .program_sections import Outline, PageMargins, glossary_heading
 from .program_text import bind_media_references, paragraphs
 
-VERSION = "program-items/4"
+VERSION = "program-items/10"
 
 
 def read(path):
@@ -69,7 +70,27 @@ def native_lines(nodes, sections, toc):
                         ),
                     }
                 )
-    return sorted(lines, key=lambda x: (round(x["box"][1] / 3), x["box"][0]))
+    ordered = sorted(lines, key=lambda x: (round(x["box"][1] / 3), x["box"][0]))
+    # A bilingual contents heading and a run of leaders are local page evidence.
+    # Stop before the first non-index row, even when the body begins on this page.
+    for index, line in enumerate(ordered[:5]):
+        if re.fullmatch(r"(?:目\s*[次录]|(?:table of )?contents)", line["text"], re.I):
+            end = index + 1
+            if end < len(ordered) and re.fullmatch(
+                r"(?:目\s*[次录]|(?:table of )?contents)", ordered[end]["text"], re.I
+            ):
+                end += 1
+            start = end
+            while end < len(ordered) and re.search(
+                r"(?:[.．·]{4,}|…{2,})\s*(?:\d{1,4}|[IVXLCDM]{1,6})$",
+                ordered[end]["text"], re.I,
+            ):
+                end += 1
+            if end - start >= 2:
+                for entry in ordered[index:end]:
+                    entry.update(toc=True, label=None)
+                break
+    return ordered
 
 
 def mark_running_headers(items, heights):
@@ -336,6 +357,33 @@ def _visual_page(root, page, p, enabled, is_toc, warnings):
     return lines, tables, ""
 
 
+def _page_records(page_items, outline, page, *, display_layout):
+    caption_refs = set()
+    ordered = sorted(
+        page_items,
+        key=lambda x: (
+            round(x.get("display_box", x["box"])[1] / 3),
+            x.get("display_box", x["box"])[0],
+        ),
+    )
+    for i, row in enumerate(ordered):
+        # Number, name and definition retain their independent text and boxes.
+        title = glossary_heading(ordered, i, outline)
+        if title:
+            row.update(label=row["text"].strip(), kind="章节")
+        outline.assign(
+            row,
+            follows_caption=bool(caption_refs.intersection(row.get("refs", ()))),
+            heading_title=title,
+        )
+        caption_refs = (
+            set(row.get("refs", ()))
+            if row["kind"] in ("图题", "表题") or row["kind"] == "图" and row.get("caption")
+            else set()
+        )
+        yield from split_obligations(page, row, display_layout=display_layout)
+
+
 def compile_program(bundle, progress=None, ocr=True):
     root = Path(bundle)
     data = read(root / "manifest.json")
@@ -533,7 +581,7 @@ def compile_program(bundle, progress=None, ocr=True):
             if formulas:
                 page_items.extend(formulas)
                 warnings.append([p, "分式已按原图保留，请核对分子、分母及编号"])
-            text_items = paragraphs(outside, width)
+            text_items = paragraphs(outside, width, with_source_lines=True)
             outline.begin_page(p, printed, text_items, bool(tables))
             for r in text_items:
                 if m := re.match(r"^\[\s*([√✓xX]?)\s*\]", r["text"]):
@@ -580,14 +628,12 @@ def compile_program(bundle, progress=None, ocr=True):
                         native_grid_coordinates(
                             page, grid, [r for r in page_items if r.get("table") == key]
                         )
-            for r in sorted(
+            for r in _page_records(
                 page_items,
-                key=lambda x: (
-                    round(x.get("display_box", x["box"])[1] / 3),
-                    x.get("display_box", x["box"])[0],
-                ),
+                outline,
+                page if p not in visual else None,
+                display_layout=display_layout,
             ):
-                outline.assign(r)
                 r.update(
                     page=p,
                     id=f"SRC-{len(items) + 1:05d}",
@@ -613,8 +659,9 @@ def compile_program(bundle, progress=None, ocr=True):
     bind_table_context(items, grids, warnings)
     bind_media_references(items)
     mark_running_headers(items, heights)
-    bind_list_context(items)
+    bind_parallel_lists(items)
     bind_clause_links(items, grids)
+    bind_clause_navigation(items)
     return {
         "version": VERSION,
         "sha256": sha,

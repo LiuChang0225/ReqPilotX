@@ -35,8 +35,10 @@ SERVER = (
     "api/routers/program.py",
     "application/__init__.py",
     "application/program_analysis.py",
+    "application/program_quantities.py",
     "adapters/models/__init__.py",
     "adapters/models/opencode_go.py",
+    "adapters/models/program_provider.py",
 )
 
 

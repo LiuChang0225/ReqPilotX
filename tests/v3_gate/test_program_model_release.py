@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from reqpilotx_server.application import program_analysis as ai
+from reqpilotx_server.adapters.models import program_provider as provider
 
 
 def item(rid="A", text="传感器输入电压应为 24 V", **extra):
@@ -18,8 +19,9 @@ def row(rid="A", **extra):
 
 class ModelReplyTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(provider, 'pair_installed', return_value=False))
         self.config = ai.ModelConfig(provider="qwen", model="m", key="test-only")
-        post = patch.object(ai.httpx, "post")
+        post = patch.object(provider.httpx, "post")
         self.http = post.start()
         self.addCleanup(post.stop)
         self.http.return_value.status_code = 200

@@ -23,6 +23,7 @@ import pymupdf
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "packages" / "engine" / "src"))
 
+from reqpilotx.application.extraction.program_geometry import display_area, text_line_boxes  # noqa: E402
 from reqpilotx.application.extraction.program_ocr import render_annotations  # noqa: E402
 
 TEMPLATE = HERE / "templates" / "offline_review.html"
@@ -138,9 +139,14 @@ def snapshot(task):
         "rows",
         "row_key",
         "header_from",
+        "logical_table",
         "context",
         "continuation_of",
         "pending_binding",
+        "binding_issue",
+        "references",
+        "split",
+        "parameter_candidates",
         "review_reason",
         "label",
     )
@@ -152,7 +158,10 @@ def snapshot(task):
             "sha": state["sha"],
             "version": version,
             "pages": program["pages"],
-            "items": [{k: r[k] for k in fields if k in r} for r in items],
+            "items": [
+                {k: r[k] for k in fields if k in r} | {"lines": text_line_boxes(r)}
+                for r in items
+            ],
             "tables": {k: project_table(g) for k, g in program["tables"].items()},
             "warnings": list(dict.fromkeys((p, msg) for p, msg in program["warnings"])),
             "reviews": reviews,
@@ -173,25 +182,11 @@ def page_assets(out, source, data):
             raise ValueError("PDF 页数与拆解版本不一致。")
         for n, page in enumerate(pdf, 1):
             bounds = page.rect
+
             for item in by_page[n]:
-                # program.json uses unrotated crop-relative coordinates. The
-                # pixmap already includes PDF rotation. Clip in display space.
-                rect = (pymupdf.Rect(item["box"]) * page.rotation_matrix) & bounds
-                if rect.is_empty:
-                    item["area"] = None
-                    continue
-                item["area"] = [
-                    round(100 * x / span, 6)
-                    for x, span in zip(
-                        (
-                            rect.x0 - bounds.x0,
-                            rect.y0 - bounds.y0,
-                            rect.width,
-                            rect.height,
-                        ),
-                        (bounds.width, bounds.height) * 2,
-                    )
-                ]
+                item["area"] = display_area(page, item["box"])
+                if lines := item.pop("lines", ()):
+                    item["areas"] = [hit for box in lines if (hit := display_area(page, box))]
             scale = min(3, 2100 / max(bounds.width, bounds.height))
             pix = page.get_pixmap(
                 matrix=pymupdf.Matrix(scale, scale), annots=render_annotations(page)

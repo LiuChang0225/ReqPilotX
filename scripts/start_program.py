@@ -1,6 +1,7 @@
 """Bootstrap and run the local V3 workbench. No provider is called at startup."""
 
 import argparse
+import errno
 import hashlib
 import importlib
 import os
@@ -159,9 +160,17 @@ def serve(storage, port, args):
         try:
             listener.bind((HOST, port))
             listener.listen()
-        except OSError:
+        except PermissionError:
             raise SystemExit(
-                f"本机端口 {port} 已占用或不可用。请检查现有窗口，或更改 REQPILOT_V3_PORT。"
+                f"当前环境无权监听本机端口 {port}。完整版未启动。如有离线工作台，可直接打开 HTML 审阅。"
+            ) from None
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                raise SystemExit(
+                    f"本机端口 {port} 已被占用。请检查现有窗口，或更改 REQPILOT_V3_PORT。"
+                ) from None
+            raise SystemExit(
+                f"本机端口 {port} 无法监听（系统错误 {error.errno}）。完整版未启动。"
             ) from None
         uvicorn, create_app = dependencies(args.check, args.use_system)
         app = create_app()

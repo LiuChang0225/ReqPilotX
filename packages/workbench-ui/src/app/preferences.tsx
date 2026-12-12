@@ -68,3 +68,8 @@ export function usePreferences(): PreferencesContextValue {
   }
   return context;
 }
+
+/** The standalone review entry shares the same preferences as the full app. */
+export function EnsurePreferences({ children }: PropsWithChildren) {
+  return useContext(PreferencesContext) ? <>{children}</> : <PreferencesProvider>{children}</PreferencesProvider>;
+}

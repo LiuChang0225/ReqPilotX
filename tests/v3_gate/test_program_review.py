@@ -68,7 +68,7 @@ class ReviewVersions(TestCase):
         self.assertFalse(first.get("reviews"))
         rid = self.entry["id"]
         wb = openpyxl.load_workbook(BytesIO(self.excel(second)))
-        row = next(r for r in wb["需求矩阵"].iter_rows(min_row=5) if r[0].value == rid)
+        row = next(r for r in wb["原文台账"].iter_rows(min_row=5) if r[0].value == rid)
         self.assertEqual([row[11].value, row[12].value], ["已核对", "=1+2"])
         self.assertEqual(row[12].data_type, "s")
         self.assertEqual(self.save(note="overwrite").status_code, 409)

@@ -6,6 +6,10 @@
 
 ---
 
+## 2026-12-12 本地 V3 进展
+
+独立工作台 `/v3` 的连接测试、分类与分析已接入 PAIR 0.3.0-rc.6 的 OpenCode Go 与百炼适配器。当前仍使用 V3 本地设置窗和页面内存中的密钥。Azure API Key 走独立调用。统一 React 设置组件、Copilot 与 Azure 登录，以及云端联调不计入这次完成范围。[安装和调用边界](../deployment/program-v3.md)列出源码和便携版差异。以下为原始规格。
+
 ## 1. 背景与目标
 
 当前 ReqPilotX 的模型配置处于严重分裂且不可用的状态：
@@ -13,7 +17,7 @@
 - 后端存在三套互不相通的配置：`RuntimeSettings`（硬编码仅认 `opencode-go` 的单个 `deepseek-v4.1-flash` 模型或 `azure`）、旧 `processing_profile`（检查 `aliyun` + `Qdrant` 并在 `/api/runtime-readiness` 报错）、以及独立 `REQPILOT_READING_AI_PROVIDER`。
 - 前端 `SettingsPanel.tsx` 只是一个只读报错看板：没有配置入口、没有模型选择、没有连通性测试，甚至存在双层“管理员设置”标题重叠、状态徽章三元表达式写反（永远返回 `"warning"`）、以及旧 Skill ID 硬编码展示等明显缺陷。
 
-与此同时，兄弟仓库 `Pair-LLM-Provider`（本机路径：`C:\Users\uib03712\WorkBuddy\spaces\2026_12_10_16-27-38\Pair-LLM-Provider`）已经建立了面向企业合规的**四平台统一模型服务**（`github-copilot`、`azure-openai`、`qwen-bailian`、`opencode-go`）及标准「设置 → 模型」交互参考（`examples/frontend-reference/`），且正在完成面向复杂应用的多模态/结构化/长超时整改。
+与此同时，兄弟仓库 `Pair-LLM-Provider`已经建立了面向企业合规的**四平台统一模型服务**（`github-copilot`、`azure-openai`、`qwen-bailian`、`opencode-go`）及标准「设置 → 模型」交互参考（`examples/frontend-reference/`），且正在完成面向复杂应用的多模态/结构化/长超时整改。
 
 **本 Track 目标**：
 

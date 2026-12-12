@@ -115,6 +115,11 @@ main.wide #paper {max-width:1700px}
 .block .body.small {font-size:13px; line-height:1.7; color:#385666}
 #identity {font-size:16px; font-weight:650; color:var(--green)}
 .block .inline {flex-wrap:wrap}
+.block button.text {white-space:normal; text-align:left; line-height:1.55}
+.block .trace {display:flex; flex-direction:column; align-items:flex-start; gap:8px}
+.trace button {justify-content:flex-start; overflow-wrap:anywhere}
+.block .parts {display:flex; flex-wrap:wrap; gap:5px}
+.parts button {padding:0 8px; height:30px}
 .flag {color:#834f0d; background:var(--sand); padding:10px 12px; font-size:13px; border-radius:6px; white-space:pre-wrap}
 .insight {background:#f1f7f5; color:var(--green); line-height:1.6; font-size:13px; font-weight:550; padding:9px 11px; border-radius:5px}
 dl {display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13px; margin-bottom:0}
@@ -201,7 +206,10 @@ dialog.large {width:min(1260px,92vw)}
     <div id="filters" class="inline">
       <select id="kind" aria-label="条目类型"><option value="">全部类型</option></select>
       <select id="scope" aria-label="筛选范围">
-        <option value="">全部条目</option><option value="review">有复核提示</option><option value="notes">有离线备注</option><option value="saved">已有复核</option><option value="ocr">OCR 识别</option>
+        <option value="">全部条目</option><option value="review">有复核提示</option>
+        <option value="split">拆分条目</option><option value="cross">跨页关联</option>
+        <option value="navigation">仅供回查</option><option value="lines">逐行定位</option>
+        <option value="notes">有离线备注</option><option value="saved">已有复核</option><option value="ocr">OCR 识别</option>
       </select>
     </div>
     <div id="list"></div>
@@ -274,6 +282,11 @@ const items = data.items;
 const main = document.querySelector('main');
 const byId = new Map(items.map(r => [r.id, r]));
 const notes = new Map();
+const tableParts = new Map();
+const trail = [];
+function crosses(r) {
+  return r.continuation_of || r.references?.some(ref => ref.page && ref.page !== r.page);
+}
 const risks = data.warnings.map(([page, message]) => ({page, message}));
 const byPage = Array.from({length:data.pages + 1}, () => []);
 const stage = !data.model ? '模型未运行' : data.analysis_model ? '分析草稿' : '分类草稿 · 未分析';
@@ -389,10 +402,20 @@ function normalize(value) {
 
 for (const r of items) {
   byPage[r.page].push(r);
+  if (r.table && r.logical_table) {
+    if (!tableParts.has(r.logical_table)) tableParts.set(r.logical_table, new Map());
+    const parts = tableParts.get(r.logical_table);
+    if (!parts.has(r.table)) parts.set(r.table, r);
+  }
   r.assessment = data.assessments[r.continuation_of || r.id];
   r.issues = [];
   r.review = data.reviews[r.continuation_of || r.id];
   if (r.review_reason) r.issues.push(r.review_reason);
+  if (r.binding_issue && r.binding_issue !== r.review_reason) r.issues.push(r.binding_issue);
+  if (r.pending_binding && !r.binding_issue && !r.review_reason) r.issues.push('本条的归属待核对。');
+  for (const ref of r.references || []) {
+    if (!byId.has(ref.id)) r.issues.push((ref.label || ref.kind) + ' · 待定位');
+  }
   if (!r.continuation_of && ['需修订','待澄清'].includes(r.review?.decision)) {
     r.issues.push('工程师决定 · ' + r.review.decision);
   }
@@ -452,6 +475,10 @@ function filterItems(prefer, destination) {
   matches = items.filter(r => (!kind || r.kind === kind)
     && (!q || r.search.includes(q))
     && (scope !== 'review' || r.issues.length || flaggedPages.has(r.page))
+    && (scope !== 'split' || r.split)
+    && (scope !== 'cross' || crosses(r))
+    && (scope !== 'navigation' || r.references?.some(ref => ref.navigation_only))
+    && (scope !== 'lines' || r.areas?.length > 1)
     && (scope !== 'notes' || notes.has(r.id))
     && (scope !== 'saved' || Object.hasOwn(data.reviews,r.id))
     && (scope !== 'ocr' || r.method === 'OCR'));
@@ -469,7 +496,15 @@ function filterItems(prefer, destination) {
   choose(destination && !prefer ? null : current,destination);
 }
 
-function jumpTo(r, destination) {
+function follow(r) {
+  if (!r || !selected || selected.id === r.id) return;
+  trail.push([selected, $('query').value, $('kind').value, $('scope').value]);
+  if (trail.length > 50) trail.shift();
+  jumpTo(r, r.page, true);
+}
+
+function jumpTo(r, destination, linked = false) {
+  if (!linked) trail.length = 0;
   $('query').value = $('kind').value = $('scope').value = '';
   filterItems(r,destination);
 }
@@ -524,13 +559,14 @@ function showPage(n) {
   areas.replaceChildren();
   for (const r of byPage[n]) {
     if (!r.area || !matches.includes(r)) continue;
-    const hit = button('', () => choose(r), 'hit' + (r === selected ? ' current' : ''));
-    hit.tabIndex = -1;
-    hit.title = r.id + ' · ' + r.kind;
-    hit.setAttribute('aria-label',hit.title);
-    const [x,y,w,h] = r.area;
-    Object.assign(hit.style, {left:x+'%',top:y+'%',width:w+'%',height:h+'%'});
-    areas.append(hit);
+    for (const [x,y,w,h] of r.areas || [r.area]) {
+      const hit = button('', () => choose(r), 'hit' + (r === selected ? ' current' : ''));
+      hit.tabIndex = -1;
+      hit.title = r.id + ' · ' + r.kind;
+      hit.setAttribute('aria-label',hit.title);
+      Object.assign(hit.style, {left:x+'%',top:y+'%',width:w+'%',height:h+'%'});
+      areas.append(hit);
+    }
   }
   reveal(changed);
 }
@@ -589,10 +625,33 @@ function renderDetail() {
   id.id = 'identity';
   const top = el('div','inline');
   top.append(id,el('span','chip',r.kind),el('span','flex'),el('span','sub',r.method + ' · 第 ' + r.page + ' 页'));
+  if (trail.length) {
+    summary.append(button('← 返回第 ' + trail.at(-1)[0].page + ' 页原条目', () => {
+      const [from, q, kind, scope] = trail.pop();
+      $('query').value = q;
+      $('kind').value = kind;
+      $('scope').value = scope;
+      filterItems(from);
+    }));
+  }
   summary.append(top);
+  if (r.split) summary.append(el('p','insight','同段共 ' + r.split.count + ' 条 · 当前第 ' + r.split.index + ' 条，可单独复核'));
+  if (r.areas?.length > 1) summary.append(el('p','sub','原页逐行高亮 · 共 ' + r.areas.length + ' 行'));
+  const parts = tableParts.get(r.logical_table);
+  if (parts?.size > 1) {
+    const bar = el('div','parts');
+    bar.append(el('span','sub','对照原表'));
+    for (const part of parts.values()) {
+      const active = part.table === r.table;
+      const b = button('第 ' + part.page + ' 页', () => follow(part), active ? 'primary' : '');
+      b.setAttribute('aria-pressed',String(active));
+      bar.append(b);
+    }
+    summary.append(bar);
+  }
   if (r.section) summary.append(el('p','sub',r.section));
   if (r.continuation_of) {
-    summary.append(button('承接主项 ' + r.continuation_of,() => jumpTo(byId.get(r.continuation_of))));
+    summary.append(button('承接主项 ' + r.continuation_of,() => follow(byId.get(r.continuation_of))));
   }
   for (const msg of r.issues) summary.append(el('p','flag',msg));
   if (flaggedPages.has(r.page)) {
@@ -601,7 +660,6 @@ function renderDetail() {
   const body = section('原文');
   body.append(el('p','body',r.text || '请核对左侧的原页图像。'));
   if (r.table) {
-    if (r.pending_binding) summary.append(el('p','flag','本条的原表归属待核对。'));
     const grid = data.tables[r.table];
     const table = section('原表定位');
     const range = r.rows[0] === r.rows[1] ? r.rows[0] : r.rows.join('–');
@@ -617,7 +675,24 @@ function renderDetail() {
     }
     table.append(controls);
   }
-  if (r.context) section(r.table ? '表头与共同条件' : '核对说明').append(el('p','body small',r.context));
+  if (r.context) section(r.table ? '表头与共同条件' : '关联上下文').append(el('p','body small',r.context));
+  const refs = (r.references || []).filter(ref => byId.has(ref.id));
+  if (refs.length || r.parameter_candidates) {
+    const links = el('div','trace');
+    section('原文关联').append(links);
+    for (const ref of refs) {
+      const target = byId.get(ref.id);
+      const label = (ref.label || ref.kind) + ' · 第 ' + target.page + ' 页' + (ref.navigation_only ? ' · 仅供回查' : '');
+      links.append(button(label, () => follow(target)));
+    }
+    for (const [key, ids] of Object.entries(r.parameter_candidates || {})) {
+      links.append(el('p','sub',key + ' 尚未选定原表行，点击候选只查看原文。'));
+      for (const id of ids) {
+        const target = byId.get(id);
+        if (target) links.append(button('候选 · 第 ' + target.page + ' 页 · ' + target.text, () => follow(target)));
+      }
+    }
+  }
   if (r.review) {
     const saved = section(r.continuation_of ? '主项已存复核 · 同版 Excel' : '已存复核 · 同版 Excel');
     saved.append(dl([['工程师决定',r.review.decision || '尚未填写'],['备注',r.review.note]]));
@@ -634,7 +709,7 @@ function renderDetail() {
   const children = items.filter(c => c.continuation_of === r.id);
   if (children.length) {
     const continuations = section('跨页续段');
-    for (const c of children) continuations.append(button(c.id + ' · 第 ' + c.page + ' 页',() => jumpTo(c)));
+    for (const c of children) continuations.append(button(c.id + ' · 第 ' + c.page + ' 页',() => follow(c)));
   }
 }
 
@@ -805,7 +880,12 @@ $('riskCount').textContent = '复核提示 ' + risks.length;
 $('flagList').disabled = !risks.length;
 for (const kind of new Set(items.map(r => r.kind))) $('kind').append(new Option(kind,kind));
 updateNotes();
-for (const example of data.examples || []) {
+const shortcuts = data.examples || [
+  ['待核表格', items.find(r => r.review_reason && tableParts.get(r.logical_table)?.size > 1)],
+  ['跨页引用', items.find(r => r.references?.some(ref => ref.page && ref.page !== r.page && !ref.navigation_only))],
+  ['拆分条目', items.find(r => r.split)]
+].filter(([,r]) => r).map(([label,r]) => ({label,id:r.id}));
+for (const example of shortcuts) {
   $('examples').hidden = false;
   $('examples').append(button(example.label, () => jumpTo(byId.get(example.id)), 'example'));
 }

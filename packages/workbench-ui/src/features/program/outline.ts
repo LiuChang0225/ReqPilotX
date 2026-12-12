@@ -1,6 +1,6 @@
 import { requirements, type Delivery, type RecordRow } from "./program";
 
-export type Stage = "structure" | "source" | "requirements" | "analysis";
+export type Stage = "source" | "requirements" | "analysis";
 export type Section = {
   id: string;
   title: string;
@@ -46,11 +46,14 @@ export function buildOutline(data: Delivery) {
   const figures = new Map<string, Visual>();
   const tableNames = new Map<string, string>();
   const related = new Map<string, RecordRow[]>();
+  const byPage = new Map<number, RecordRow[]>();
   const stack: Section[] = [];
-  const warnings = new Set(data.warnings.map(([p]) => p));
 
   data.items.forEach((r, index) => {
     records.set(r.id, r);
+    const page = byPage.get(r.page) || [];
+    page.push(r);
+    byPage.set(r.page, page);
     const parts = related.get(keyFor(r)) || [];
     parts.push(r);
     related.set(keyFor(r), parts);
@@ -93,14 +96,26 @@ export function buildOutline(data: Delivery) {
       if (r.table) tableNames.set(r.table, visual.title);
     }
   });
+  const warningLocations = data.warnings.map(([page, warning]) => {
+    const separator = " · ";
+    const [key] = warning.split(separator, 1);
+    const table = warning.includes(separator) ? tableNames.get(key) : undefined;
+    const reason = table ? warning.slice(key.length + separator.length) : warning;
+    const matches = (byPage.get(page) || []).filter((row) => (!table || row.table === key) &&
+      (row.binding_issue === reason || row.review_reason?.split("\n").some((line) =>
+        line === warning || line === reason)));
+    return { page, text: table ? table + " · " + reason : warning, row: matches.length === 1 ? matches[0] : undefined };
+  });
+  const pending = data.items.filter((r) => needsCheck(r, records)).length;
   const primary = data.items.filter((r) => !r.continuation_of);
   const classified = primary.filter((r) => data.results[r.id]?.category);
+  const undecided = classified.filter((r) => data.results[r.id].category === "待判定").length;
   const demands = classified.filter((r) => isRequirement(data, r));
   const analyzed = demands.filter((r) => !!data.results[r.id]?.status);
   const missing = primary.length - classified.length;
   const insufficient = analyzed.filter((r) => data.results[r.id].status === "证据不足").length;
   return {
-    owner, roots, sections, records, figures, tableNames, related, warnings, missing,
+    owner, roots, sections, records, figures, related, warningLocations, missing, pending, undecided,
     primary, demands, analyzed, insufficient, classified, reviews: Object.keys(data.reviews || {}).length,
   };
 }
@@ -112,19 +127,27 @@ export function stageMatches(stage: Stage, data: Delivery, row: RecordRow) {
   return true;
 }
 
+function needsCheck(r: RecordRow, records: Map<string, RecordRow>) {
+  return r.pending_binding || r.binding_issue || r.review_reason || r.method === "OCR" ||
+    r.references?.some((ref) => !records.has(ref.id));
+}
+
 export function matches(
   r: RecordRow, data: Delivery, outline: Outline, filter: string, term: string,
 ) {
   const d = data.results[keyFor(r)];
   const review = data.reviews?.[keyFor(r)];
   const match = filter === "全部" || filter === r.kind ||
-    (filter === "待核对" && (outline.warnings.has(r.page) || r.pending_binding || r.review_reason ||
-      r.method === "OCR" || r.references?.some((ref) => !ref.id))) ||
+    (filter === "待核对" && needsCheck(r, outline.records)) ||
+    (filter === "拆分条目" && r.split) ||
+    (filter === "跨页关联" && (r.continuation_of || r.references?.some((ref) => ref.page && ref.page !== r.page))) ||
+    (filter === "仅供回查" && r.references?.some((ref) => ref.navigation_only)) ||
+    (filter === "逐行定位" && r.kind === "正文" && (r.parts?.length || 0) > 1) ||
     (filter === "未复核" && !review) || (filter === "有复核意见" && !!review) ||
     filter === review?.decision || (filter === "未分类" && !d?.category) ||
     (filter === "需求" && isRequirement(data, r)) || filter === d?.category || filter === d?.status;
   return match && (!term || [
-    r.id, r.text, r.section, r.context, r.row_key, r.continuation_of, r.review_reason, r.caption,
+    r.id, r.text, r.section, r.context, r.row_key, r.continuation_of, r.binding_issue, r.review_reason, r.caption,
     r.table_caption, r.shared_context, r.shared_notes?.map((n) => n.text).join(" "),
     d?.classification, d?.analysis, d?.quote, d?.citation, review?.note,
   ].join("\n").toLowerCase().includes(term));

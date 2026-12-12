@@ -21,15 +21,16 @@ const record: RecordRow = {
   section: "装配", method: "PDF", text: "联动条件",
 };
 const cell = (row: number, col: number, text: string, rs = 1, cs = 1) => ({ row, col, text, rs, cs });
-function mount(selected: RecordRow, grids: Record<string, unknown>) {
+function mount(selected: RecordRow, grids: Record<string, unknown>, records = [selected]) {
   const request = vi.fn(async (path: string) => Response.json(grids[path.split("/").at(-1)!]));
   vi.stubGlobal("fetch", request);
   const outline = buildOutline({
-    version: "first", items: [selected], warnings: [], results: {}, meta: {},
+    version: "first", items: records, warnings: [], results: {}, meta: {},
   });
   const pick = vi.fn();
   const view = (row: RecordRow) => (
-    <SourceTable base="/task" rows={[row]} selected={row} outline={outline} pick={pick} jump={vi.fn()} />
+    <SourceTable base="/task" rows={records.length === 1 ? [row] : records}
+      selected={row} outline={outline} pick={pick} jump={vi.fn()} />
   );
   const { rerender } = render(view(selected));
   return { request, pick, select: (row: RecordRow) => rerender(view(row)) };
@@ -63,6 +64,43 @@ it("shows a nested grid inside its exact parent cell and keeps the six-row condi
   expect(pick).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "关闭原表" }));
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("provides one keyboard stop per selectable item in the long original table", async () => {
+  const user = userEvent.setup();
+  const later = { ...record, id: "later", rows: [33, 35] as [number, number] };
+  const { pick } = mount(record, { local: {
+    page: 2, rows: 40, cols: 2,
+    cells: Array.from({ length: 40 }, (_, row) => cell(row, 0, "实测记录 " + (row + 1))),
+  } }, [record, later]);
+  await user.click(await screen.findByRole("button", { name: "查看原表" }));
+  const table = within(screen.getByRole("table", { name: "第 2 页原表" }));
+  expect(table.queryAllByRole("button")).toHaveLength(2);
+  table.getByRole("button", { name: "定位第 33–35 行" }).focus();
+  await user.keyboard("{Enter}");
+  expect(pick).toHaveBeenCalledExactlyOnceWith(later);
+  expect(table.getByText("实测记录 36").closest("tr")).not.toHaveClass("pv-selectable");
+});
+
+it("scrolls a selected row out from under the actual sticky column labels", async () => {
+  const later = { ...record, id: "later", rows: [2, 2] as [number, number] };
+  const { select } = mount(record, { local: {
+    page: 2, rows: 3, cols: 1, cells: [cell(0, 0, "初始读数"), cell(1, 0, "复测读数")],
+  } }, [record, later]);
+  const grid = await screen.findByRole("table", { name: "第 2 页原表预览" });
+  const scroller = grid.parentElement!;
+  const row = within(grid).getByText("复测读数").closest("tr")!;
+  Object.defineProperty(scroller, "clientHeight", { value: 220 });
+  scroller.getBoundingClientRect = () => new DOMRect(0, 100, 400, 220);
+  grid.querySelector("thead")!.getBoundingClientRect = () => new DOMRect(0, 100, 400, 48);
+  row.getBoundingClientRect = () => new DOMRect(0, 136, 400, 30);
+  scroller.scrollTop = 100;
+  select(later);
+  expect(scroller.scrollTop).toBeLessThanOrEqual(88);
+  row.getBoundingClientRect = () => new DOMRect(0, 170, 400, 30);
+  scroller.scrollTop = 85;
+  select({ ...later });
+  expect(scroller.scrollTop).toBe(85);
 });
 
 it("retains an unresolved child for review without linking it to a different parent span", async () => {

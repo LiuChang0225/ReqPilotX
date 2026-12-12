@@ -137,6 +137,42 @@ def split_grid(g):
     return [g]
 
 
+def _has_table_caption(box, lines):
+    return any(
+        TABLE.match(line["text"]) and 0 <= box.y0 - line["box"][3] < 40
+        for line in lines
+    )
+
+
+def _is_prose_callout(g, lines, drawings):
+    """A painted background with a narrow accent stripe can look like two cells."""
+    if g["rows"] != 1 or g["cols"] != 2 or len(g["cells"]) != 2:
+        return False
+    stripe, content = sorted(g["cells"], key=lambda c: bool(c["text"]))
+    box = Rect(g["box"])
+    if (
+        stripe["text"]
+        or not content["text"]
+        or not stripe["box"]
+        or Rect(stripe["box"]).width > box.width * 0.06
+        or _has_table_caption(box, lines)
+    ):
+        return False
+    # Require both independent fill shapes. A stroked grid, a wide empty
+    # column or a blank cell by itself is insufficient evidence of decoration.
+    fills = [d["rect"] for d in drawings if d["type"] == "f" and d.get("fill")]
+    for region in (box, Rect(stripe["box"])):
+        if not any(max(abs(a - b) for a, b in zip(r, region)) < 1 for r in fills):
+            return False
+    physical = [line for line in lines if inside(box, line["box"])]
+    native = "".join("".join(line["text"].split()) for line in physical)
+    if not native or native != "".join(content["text"].split()):
+        return False
+    for line in physical:
+        line.setdefault("overlay_refs", []).append(g["ref"])
+    return True
+
+
 def _is_prose_background(g, lines, drawings):
     """White word highlights may resemble cells. Demand independent native prose."""
     if g["cols"] < 5:
@@ -154,10 +190,7 @@ def _is_prose_background(g, lines, drawings):
             and min(r.y1, box.y1) - max(r.y0, box.y0) > 5
         ):
             return False
-    if paint < 5 or any(
-        TABLE.match(line["text"]) and 0 <= box.y0 - line["box"][3] < 40
-        for line in lines
-    ):
+    if paint < 5 or _has_table_caption(box, lines):
         return False
     physical = []
     crossing = 0
@@ -204,6 +237,7 @@ def reconcile(page, nodes, lines, drawings):
     if not original:
         return []
     strict = []
+    ruled = set()
     if not page.rotation and drawings:
         finder = page.find_tables(strategy="lines_strict", paths=drawings)
         for t in finder.tables:
@@ -226,6 +260,9 @@ def reconcile(page, nodes, lines, drawings):
                     / max((Rect(t.bbox) | Rect(g["box"])).get_area(), 1)
                 ),
             )
+            # Even a sparsely populated ruled table is a real grid. It can
+            # veto a decorative fallback without replacing the native grid.
+            ruled.add(owner["ref"])
             g = strict_grid(t, owner["ref"])
             if sum(bool(c["text"]) for c in g["cells"]) >= 2:
                 strict.append(g)
@@ -239,10 +276,13 @@ def reconcile(page, nodes, lines, drawings):
             > 0.18 * Rect(g["box"]).get_area()
         ]
         if (
-            not same
+            g["ref"] not in ruled
             and not page.rotation
             and drawings
-            and _is_prose_background(g, lines, drawings)
+            and (
+                _is_prose_callout(g, lines, drawings)
+                or _is_prose_background(g, lines, drawings)
+            )
         ):
             continue
         coverage = sum(
@@ -285,7 +325,8 @@ def reconcile(page, nodes, lines, drawings):
             and g in original
             and g["rows"] <= 2
             and len(txt) <= 4
-            and not any(g["ref"] == s["ref"] for s in same)
+            and g["ref"] not in ruled
+            and not _has_table_caption(Rect(box), lines)
         ):
             if any((Rect(s["box"]) & Rect(box)).get_area() > 0 for s in strict):
                 continue

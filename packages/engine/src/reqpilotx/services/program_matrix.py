@@ -7,10 +7,17 @@ import math
 import unicodedata
 from collections import Counter, defaultdict
 from io import BytesIO
+from itertools import zip_longest
 from typing import NamedTuple
 
 import pymupdf
 import xlsxwriter
+
+from reqpilotx.application.extraction.program_geometry import text_line_boxes
+from reqpilotx.services.program_engineering import (
+    engineering_rows,
+    requirement_category,
+)
 
 
 def _assessment(item, decision, has_knowledge):
@@ -69,6 +76,22 @@ def _pieces(body):
         yield current
 
 
+def _response_parts(text, width):
+    """Fit each column into Excel's maximum row height without losing content."""
+    if not text:
+        yield ""
+        return
+    for part in _pieces(text):
+        while _height(part, width) > 20:
+            cut = min(len(part) - 1, (width - 4) * 10)
+            while cut > 1 and _height(part[:cut], width) > 20:
+                cut //= 2
+            yield part[:cut]
+            part = part[cut:]
+        if part:
+            yield part
+
+
 def _header_bands(grid):
     if grid.get("header_bands"):
         return grid["header_bands"]
@@ -76,7 +99,7 @@ def _header_bands(grid):
 
 
 def _role(category):
-    if category in ("功能", "质量", "约束", "项目", "过程"):
+    if requirement_category(category):
         return "需求"
     return category
 
@@ -99,6 +122,7 @@ class _Navigation:
         self.groups = defaultdict(list)
         self.captions = {}
         self.references = defaultdict(list)
+        self.parameters = defaultdict(dict)
         self.incoming = defaultdict(dict)
         self.next_table = {}
         self.visual = {}
@@ -160,7 +184,8 @@ class _Navigation:
             or target is source
             or target["kind"] != ref.get("kind")
             or target["page"] != ref.get("page")
-            or target["kind"] not in ("图", "表", "正文")
+            or target["kind"] not in ("图", "表", "正文", "对照原文")
+            or (target["kind"] == "对照原文" and not ref.get("navigation_only"))
         ):
             return None
         label = f"{ref['label']} · P{target['page']}"
@@ -193,10 +218,20 @@ class _Navigation:
             ):
                 return None
             if target is row:
+                if not ref.get("navigation_only") and not row.get("review_reason"):
+                    self.parameters[source["id"]][row["id"]] = row
                 self.incoming[row["table"]][source["id"]] = source
                 return self.source(row["id"], label)
             label += f" · 第{span[0] + 1}–{span[1]}字"
-        if target["kind"] == "正文":
+        if ref.get("row_key") and (
+            target["kind"] != "表" or ref["row_key"] != target.get("row_key")
+        ):
+            return None
+        if target["kind"] in ("正文", "对照原文") or (
+            target["kind"] == "表"
+            and target.get("row_key")
+            and (ref.get("row_key") or ref.get("navigation_only"))
+        ):
             return _Link(label, "原文定位", self.anchors[target["id"]])
         key = target.get("table") or target["id"]
         self.incoming[key][source["id"]] = source
@@ -266,7 +301,7 @@ class _Navigation:
 
     def source(self, rid, label):
         return (
-            _Link(label, "需求矩阵", self.matrix[rid]) if rid in self.matrix else label
+            _Link(label, "原文台账", self.matrix[rid]) if rid in self.matrix else label
         )
 
     def cells(self, key, rows=None):
@@ -340,8 +375,9 @@ def write_matrix(
     counts = Counter(a[2] for a in assessments.values())
     classified = len(main_items) - categories["未分类"]
     analyzed = sum(counts[s] for s in ("符合", "部分符合", "不符合", "证据不足"))
+    responses = list(engineering_rows(records, assessments, classified, nav.parameters))
     if not classified:
-        stage = "拆解草稿 · 未分类"
+        stage = "工程预审草稿 · 未分类"
     elif not meta.get("kb"):
         stage = "分类草稿 · 未使用知识库"
     else:
@@ -455,6 +491,30 @@ def write_matrix(
             sh.repeat_rows(0, 3)
             return sh
 
+        # Keep the engineering response compact. The full extraction ledger is
+        # an immutable record of the exported revision, not a second input form.
+        pending = categories["未分类"] + categories["待判定"]
+        if classified:
+            scope = f"已判为需求 {len(responses)} 项   ·   待判定或未分类 {pending} 项见原文台账"
+        else:
+            scope = f"程序初筛 {len(responses)} 项   ·   仅供预审，完整原文见台账"
+        response = sheet(
+            "需求矩阵",
+            f"{filename}    /    {scope}    /    点条款查原文，蓝色列供填写。",
+            [
+                "条款",
+                "客户要求" if classified else "待核条款",
+                "适用条件与关联参数",
+                *(["分析建议与依据" if analyzed else "需求类别"] if classified else []),
+                "工程师决定",
+                "回复与措施",
+                "原页",
+            ],
+            [20, 52, 32, *([32 if analyzed else 14] if classified else []), 16, 31, 10],
+        )
+        response.activate()
+        response.set_zoom(80 if classified else 85)
+        response.set_paper(9)
         overview = sheet(
             "交付概览", filename, ("检查项", "当前结果", "核对说明"), [26, 33, 70]
         )
@@ -464,8 +524,8 @@ def write_matrix(
         widths += [14, 21, 21, 40]
         widths += [18] * reference_count + [38] * note_count
         matrix = sheet(
-            "需求矩阵",
-            "按 Q 列筛选需求。点编号查坐标，点类型看原图或首个引用。R 列起可查原格、表头和全部引用。主项蓝色列供工程师填写。",
+            "原文台账",
+            "完整快照，按 Q 列筛选。点编号查坐标，点类型看原图或首个引用。L、M 列为导出时的复核记录。请在「需求矩阵」填写回复。",
             [
                 "原文编号",
                 "PDF 页",
@@ -478,8 +538,8 @@ def write_matrix(
                 "分析说明",
                 "知识库来源",
                 "依据原文",
-                "工程师决定",
-                "工程师备注 / 措施",
+                "原复核决定",
+                "原复核备注 / 措施",
                 "原表行键",
                 "表头与共同条件",
                 "续行归属",
@@ -495,7 +555,7 @@ def write_matrix(
         )
         evidence = sheet(
             "图表原件",
-            "每幅图表仅展示一次。点对应条目回矩阵，点原格查看独立单元格。引用正文、表题与续表按原件关联。",
+            "每幅图表仅展示一次。点对应条目回台账，点原格查看独立单元格。引用正文、表题与续表按原件关联。",
             [
                 "编号",
                 "页码",
@@ -520,7 +580,7 @@ def write_matrix(
         )
         raw = sheet(
             "原表数据",
-            "点表号看原图，点条目回矩阵。行列从 1 开始，合并格只记左上格和跨度。M 列查看同格多项。"
+            "点表号看原图，点条目回台账。行列从 1 开始，合并格只记左上格和跨度。M 列查看同格多项。"
             + ("N 列回父格，O 列起进入子表。" if child_count else ""),
             [
                 "表号",
@@ -543,7 +603,7 @@ def write_matrix(
         )
         anchors = sheet(
             "原文定位",
-            "PDF 物理页，坐标为未旋转原页点数。OCR 内容需回原页核对。",
+            "PDF 物理页，坐标为未旋转原页点数。D 列为外接框，跨行拆分正文按 K 列逐行定位。OCR 内容需回原页核对。",
             [
                 "编号",
                 "页码",
@@ -555,8 +615,9 @@ def write_matrix(
                 "图表原件",
                 "表头来源",
                 "上一段",
+                "逐行原文框",
             ],
-            [17, 10, 15, 34, 20, 52, 43, 22, 22, 16],
+            [17, 10, 15, 34, 20, 52, 43, 22, 22, 16, 43],
         )
         warnings = list(dict.fromkeys((p, msg) for p, msg in program["warnings"]))
         review, issue_rows = nav.table_issues(warnings)
@@ -596,7 +657,6 @@ def write_matrix(
 
         tr = ar = mr = 4
         warning_texts = set(warnings)
-        editable_ranges = []
         script_formats = {
             name: fmt(font_script=n)
             for name, n in (("superscript", 1), ("subscript", 2))
@@ -872,6 +932,10 @@ def write_matrix(
                     nav.image(rowid, rowid) if rowid in nav.visual else "",
                     header_link,
                     nav.image(previous, previous) if previous else "",
+                    "\n".join(
+                        ", ".join(str(round(x, 2)) for x in part)
+                        for part in text_line_boxes(r)
+                    ),
                 ],
             )
             pieces = nav.pieces[rid]
@@ -909,29 +973,73 @@ def write_matrix(
                     matrix.write(
                         mr, 7, values[7], soft if values[7] == "符合" else warn
                     )
-                if not parent and not pos:
-                    for col in (11, 12):
-                        if values[col]:
-                            matrix.write_string(mr, col, values[col], editable)
-                        else:
-                            matrix.write_blank(mr, col, None, editable)
-                    if editable_ranges and editable_ranges[-1][1] == mr - 1:
-                        editable_ranges[-1][1] = mr
-                    else:
-                        editable_ranges.append([mr, mr])
                 mr += 1
             ar += 1
-        for first, last in editable_ranges:
-            matrix.data_validation(
+
+        # Clauses link to exact ledger rows, page numbers to the original anchor.
+        # Only the first line of an extended response owns editable fields.
+        first_input = 4 if classified else 3
+        letter = "E" if classified else "D"
+        response_row = 4
+        input_ranges = []
+        for entry in responses:
+            detail = reviews.get(entry.key, {})
+            blocks = [
+                _response_parts(entry.text, 52),
+                _response_parts(entry.context, 32),
+            ]
+            if classified:
+                blocks.append(_response_parts(entry.analysis, 32 if analyzed else 14))
+            for position, fields in enumerate(zip_longest(*blocks, fillvalue="")):
+                label = entry.clause if not position else entry.clause + "（续）"
+                write_row(
+                    response,
+                    response_row,
+                    [
+                        nav.source(entry.key, label),
+                        *fields,
+                        detail.get("decision", "") if not position else "",
+                        detail.get("note", "") if not position else "",
+                        _Link(entry.pages, "原文定位", nav.anchors[entry.key]),
+                    ],
+                    38,
+                )
+                if not position:
+                    for offset, key in enumerate(("decision", "note")):
+                        value = detail.get(key, "")
+                        column = first_input + offset
+                        if value:
+                            response.write_string(response_row, column, value, editable)
+                        else:
+                            response.write_blank(response_row, column, None, editable)
+                    if input_ranges and input_ranges[-1][1] == response_row - 1:
+                        input_ranges[-1][1] = response_row
+                    else:
+                        input_ranges.append([response_row, response_row])
+                response_row += 1
+        for first, last in input_ranges:
+            response.data_validation(
                 first,
-                11,
+                first_input,
                 last,
-                11,
+                first_input,
                 {
                     "validate": "list",
                     "source": ["已核对", "需修订", "待澄清", "接受", "偏离", "不适用"],
                 },
             )
+        if not responses:
+            response.merge_range(
+                4,
+                0,
+                4,
+                len(column_widths[response]) - 1,
+                "本版暂无已判定的需求，请核对原文台账与复核清单。"
+                if classified
+                else "未筛出预审条款，请核对原文台账。",
+                warn,
+            )
+            response.set_row(4, 40)
         for j, (p, origin, msg, note, *tables) in enumerate(review, 4):
             owner = nav.source(origin, origin)
             if origin == "原文捕获" and p in nav.first_on_page:
@@ -942,6 +1050,7 @@ def write_matrix(
             else:
                 risks.write_blank(j, 3, None, editable)
         for sh, rows, last in [
+            (response, response_row, len(column_widths[response]) - 1),
             (matrix, mr, len(widths) - 1),
             (anchors, ar, len(column_widths[anchors]) - 1),
             (raw, tr, len(column_widths[raw]) - 1),
@@ -964,7 +1073,7 @@ def write_matrix(
             [
                 "物理表格",
                 len(program["tables"]),
-                "点击需求矩阵中的表格类型查看原表，原表数据可筛选。",
+                "点击原文台账中的表格类型查看原表，原表数据可筛选。",
             ],
             [
                 "复核提示",
@@ -995,7 +1104,11 @@ def write_matrix(
                 counts["证据不足"],
                 "不得视为已满足。分析建议仅供工程师复核。",
             ],
-            ["工程师已填写", filled, "统计已填写决定的主项。仅填写备注的条目不计入。"],
+            [
+                "工程师已填写",
+                filled,
+                "统计矩阵中已填的决定及矩阵外已有的复核决定。仅填写备注不计入。",
+            ],
             [
                 "知识库版本",
                 meta.get("kb") or "本版未使用",
@@ -1006,16 +1119,26 @@ def write_matrix(
                 sum(n for c, n in categories.items() if _role(c) == "需求")
                 if classified
                 else "尚未分类",
-                "在需求矩阵 Q 列筛选「需求」。未分类、待判定、非需求及续段不计入。",
+                "需求矩阵在分类后只列需求主项。预审草稿的候选条款数不计入已判定需求。",
             ],
         ]
         for i, values in enumerate(summary, 4):
             write_row(overview, i, values)
-        if mr > 4:
-            overview.write_formula(12, 1, f"=COUNTA('需求矩阵'!L5:L{mr})", soft, filled)
+        if response_row > 4:
+            outside = filled - sum(
+                bool(reviews.get(r.key, {}).get("decision")) for r in responses
+            )
+            overview.write_formula(
+                12,
+                1,
+                f"=COUNTA('需求矩阵'!{letter}5:{letter}{response_row})+{outside}",
+                soft,
+                filled,
+            )
         overview.set_column(1, 1, 35)
         shortcuts = [
-            ("需求矩阵", "工程师决定", "L", "需求判定、原格与引用图表", "Q"),
+            ("需求矩阵", "客户条款", "B", "工程师决定", letter),
+            ("原文台账", "全部条目", "E", "原文判定、原格与引用图表", "Q"),
             ("图表原件", "对应原文条目", "D", "引用正文与跨页续表", "I"),
             ("原表数据", "单元格原文", "G", "条目、首读文字与所属表", "I"),
             ("原文定位", "原表行范围", "E", "原图、表头来源与上一段", "H"),

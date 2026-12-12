@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from reqpilotx.application.extraction.program_items import paragraphs
 from reqpilotx_server.api.routers import program
 from reqpilotx_server.application import program_analysis as ai
+from reqpilotx_server.adapters.models import program_provider as provider
 
 
 def sample():
@@ -142,16 +143,17 @@ class ProgramTest(unittest.TestCase):
         wb = openpyxl.load_workbook(
             BytesIO(self.client.get(self.url + "/excel").content)
         )
-        self.assertEqual(len(wb.sheetnames), 6)
+        self.assertEqual(len(wb.sheetnames), 7)
+        self.assertEqual(wb.active.title, "需求矩阵")
         self.assertEqual(wb["交付概览"]["B7"].value, len(rows))
         self.assertTrue(
             any(
                 r[4].value == "=1+2" and r[4].data_type == "s"
-                for r in wb["需求矩阵"].iter_rows(min_row=5)
+                for r in wb["原文台账"].iter_rows(min_row=5)
             )
         )
-        self.assertEqual(wb["需求矩阵"].freeze_panes, "C5")
-        self.assertTrue(wb["需求矩阵"]["A5"].hyperlink.location)
+        self.assertEqual(wb["原文台账"].freeze_panes, "C5")
+        self.assertTrue(wb["原文台账"]["A5"].hyperlink.location)
         self.assertTrue(wb["图表原件"]._images)
         self.assertTrue(
             all(
@@ -265,14 +267,15 @@ class ProgramTest(unittest.TestCase):
         self.assertEqual(self.client.get(new + "/source").content, self.pdf)
         self.assertEqual(self.client.get(self.url + "/items").json(), original)
 
-    def test_model_transport_without_network(self):
+    @patch.object(provider, "pair_installed", return_value=False)
+    def test_model_transport_without_network(self, installed):
         class Stub:
             status_code = 200
 
             def json(self):
                 return {"choices": [{"message": {"content": '{"ok":true}'}}]}
 
-        with patch.object(ai.httpx, "post", return_value=Stub()) as mock:
+        with patch.object(provider.httpx, "post", return_value=Stub()) as mock:
             self.assertEqual(
                 self.client.post("/api/v3/test", json=self.cfg).status_code, 200
             )

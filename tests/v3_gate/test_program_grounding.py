@@ -386,7 +386,7 @@ class ParameterLinks(unittest.TestCase):
     def test_duplicate_keys_are_not_chosen_by_source_order_or_across_sections(self):
         for scope, page, expected in [
             ("测量", 1, ""),
-            ("测量", 3, "G"),
+            ("测量", 3, ""),  # Distance alone cannot select a physical row.
             ("复查", 1, "G"),
         ]:
             with self.subTest(scope=scope, page=page):

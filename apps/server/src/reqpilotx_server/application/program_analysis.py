@@ -2,44 +2,27 @@
 
 import json
 import math
-import operator
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from decimal import Decimal
 from pathlib import Path
-from typing import Literal
-
-import httpx
-from pydantic import BaseModel, Field, SecretStr, model_validator
 from reqpilotx.application.extraction.program_text import OBLIGATION
 
-from reqpilotx_server.adapters.models.opencode_go import BASE_URL, MODEL
+from reqpilotx_server.application.program_quantities import (
+    protect_classification,
+    quantitative_gap,
+    default_conditions,
+    subject_terms_text,
+)
+from reqpilotx_server.adapters.models.program_provider import (
+    BatchTooLarge,
+    ModelConfig as ModelConfig,
+    completion,
+    with_recovery,
+)
 
 CATEGORIES = ("功能", "质量", "约束", "项目", "过程", "非需求", "待判定")
 VERDICTS = ("符合", "部分符合", "不符合", "证据不足")
-
-
-class ModelConfig(BaseModel):
-    provider: Literal["qwen", "go", "azure"]
-    model: str = Field(min_length=1, max_length=150, pattern=r"^[\w./:-]+$")
-    analysis_model: str = Field(default="", max_length=150, pattern=r"^[\w./:-]*$")
-    key: SecretStr = Field(min_length=1, max_length=1024)
-    resource: str = Field(default="", max_length=64, pattern=r"^[a-zA-Z0-9-]*$")
-
-    @model_validator(mode="after")
-    def valid_provider(self):
-        key = self.key.get_secret_value().strip()
-        if not key or not key.isascii() or not key.isprintable() or " " in key:
-            raise ValueError("请检查 API Key")
-        self.key = SecretStr(key)
-        if self.provider == "azure" and not self.resource:
-            raise ValueError("请填写 Azure 资源名")
-        if self.provider == "go" and (
-            self.model != MODEL or self.analysis_model not in ("", MODEL)
-        ):
-            raise ValueError("OpenCode Go 使用工作台指定的模型")
-        return self
 
 
 def _unique_fields(pairs):
@@ -66,32 +49,7 @@ def _reply(choice):
     return json.loads(fenced[1] if fenced else value, object_pairs_hook=_unique_fields)
 
 
-class _BatchTooLarge(RuntimeError):
-    """Only a smaller group can be retried, never split an individual item."""
-
-
-def _too_large(response):
-    if response.status_code != 400:
-        return response.status_code == 413
-    try:
-        code = response.json()["error"]["code"]
-    except (ValueError, KeyError, TypeError):
-        return False
-    return code == "context_length_exceeded"
-
-
 def invoke(config, guide, payload, analysis=False):
-    url = {
-        "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "go": BASE_URL,
-        "azure": f"https://{config.resource}.openai.azure.com/openai/v1",
-    }[config.provider]
-    key = config.key.get_secret_value()
-    headers = (
-        {"api-key": key}
-        if config.provider == "azure"
-        else {"Authorization": "Bearer " + key}
-    )
     model = (config.analysis_model or config.model) if analysis else config.model
     body = {
         "model": model,
@@ -105,32 +63,9 @@ def invoke(config, guide, payload, analysis=False):
         ],
     }
     try:
-        response = httpx.post(
-            url + "/chat/completions",
-            headers=headers,
-            json=body,
-            timeout=120,
-            follow_redirects=False,
+        return _reply(
+            completion(config, body, 20 if isinstance(payload, dict) else 120)
         )
-        code = response.status_code
-        if _too_large(response):
-            raise _BatchTooLarge(
-                f"模型服务返回 HTTP {code}，内容过长，请使用支持更长上下文的模型。"
-            )
-        if not 200 <= code < 300:
-            hint = {
-                400: "请检查模型名称、请求长度和模型兼容性。",
-                401: "请检查供应商与密钥。",
-                403: "请检查密钥权限、模型授权和服务区域。",
-                404: "请检查模型名称、资源名和部署名称。",
-                429: "服务限流或额度不足，请核对额度并稍后继续。",
-            }.get(code, "请检查服务状态并稍后继续。")
-            raise RuntimeError(f"模型服务返回 HTTP {code}，{hint}")
-        return _reply(response.json()["choices"][0])
-    except httpx.TimeoutException:
-        raise RuntimeError("连接模型失败，请求超时，请稍后继续。") from None
-    except httpx.HTTPError:
-        raise RuntimeError("连接模型失败，请检查网络及模型服务。") from None
     except (AttributeError, KeyError, IndexError, TypeError, ValueError):
         raise ValueError("模型返回格式错误，未写入结果。") from None
 
@@ -268,76 +203,22 @@ def citation_conflict(item, evidence, quote, *, require_match=False):
     return ""
 
 
-_MEASURE = re.compile(
-    r"(?<![A-Za-z0-9.])([+-]?\d+(?:\.\d+)?)\s*"
-    r"(°C|%|[μmkM]?(?:V|A|W|Ω|Hz|Pa)|[μmn]?s|mm|cm|kg|N)(?![A-Za-z])"
-)
-
-
-def _bound(measure):
-    before = measure.string[: measure.start()].rstrip().lower()
-    if re.search(r"[±~]|范围|\d\s*[-–—]\s*\d$", before[-16:]):
-        return None
-    for pattern, compare in (
-        (
-            r"≤|<=|不(?:得|应)?(?:超过|大于|高于)|至多|at most|not exceed|no[t]? more than",
-            operator.le,
-        ),
-        (r"≥|>=|不(?:得|应)?(?:小于|低于)|至少|at least|no[t]? less than", operator.ge),
-        (r"<|小于|低于|less than", operator.lt),
-        (r">|大于|高于|more than", operator.gt),
-    ):
-        if re.search(f"(?:{pattern})$", before):
-            return compare
-    if re.search(
-        r"[<>≤≥±~]|以内|以上|以下|最[大小高低]|超过|exceed|minimum|maximum|\d\s*[-–—]\s*\d",
-        measure.string,
-        re.I,
-    ):
-        return None
-    return operator.eq
-
-
-def _outside_limit(required, cited):
-    """Check one fixed value or bound. Leave complex ranges to engineering review."""
-    limit, offered = _bound(required), _bound(cited)
-    if not limit or not offered:
-        return False
-    target, actual = Decimal(required[1]), Decimal(cited[1])
-    if offered is not operator.eq:
-        if limit is operator.eq or (limit in (operator.lt, operator.le)) != (
-            offered in (operator.lt, operator.le)
-        ):
-            return True
-        if limit is offered and actual == target:
-            return False
-    return not limit(actual, target)
-
-
-def _support_gap(item, quote, reason):
+def _support_gap(item, quote, reason, passage=""):
     """Conservative checks for a full positive verdict, never infer compliance."""
     if re.search(
-        r"(?:证据|依据)不足|无法(?:确认|证明|判定)|(?:未|待)(?:验证|测试)|"
+        r"(?:证据|依据)不足|无法(?:确认|证明|判定)|(?:未|待)(?:验证|测试|记录|保存|测量|测)|耗时未知|仅为目标|"
         r"\b(?:insufficient evidence|not (?:verified|tested))\b",
         quote + "\n" + reason,
         re.I,
     ):
         return "引文或分析说明中有未核实的条件，请补充依据。"
-    text = unicodedata.normalize("NFKC", item.get("text", "")).replace("−", "-")
-    quote = unicodedata.normalize("NFKC", quote).replace("−", "-")
-    required = list(_MEASURE.finditer(text))
-    if required:
-        cited = list(_MEASURE.finditer(quote))
-        if not {m[2] for m in required} <= {m[2] for m in cited}:
-            return "引文缺少对应数值或单位，请核对限值和单位换算。"
-        if len(required) == len(cited) == 1 and _outside_limit(required[0], cited[0]):
-            return "引文中的数值与条目要求不一致，请核对工况和限值。"
-    # A number and its unit alone cannot identify the subject being assessed.
-    shared = terms(text + " " + item.get("context", "")) & terms(
-        _MEASURE.sub(" ", quote)
-    )
+    if gap := quantitative_gap(item, quote, passage):
+        return gap
+    shared = terms(
+        subject_terms_text(item.get("text", "")) + " " + item.get("context", "")
+    ) & terms(subject_terms_text(quote))
     shared -= {"the", "a", "an", "be", "is", "to", "shall", "must", "and", "of", "for"}
-    if not shared:
+    if not shared and not default_conditions(item.get("text", ""), quote):
         return "引文与条目未找到共同关键词，请核对适用对象。"
     return ""
 
@@ -346,6 +227,7 @@ def decision(config, pack, analysis):
     guide = (
         "仅依据每条自己的 evidence 判断，禁止跨条引用。客户原文、图表定位和表注不能充当内部依据。"
         "按本行行键和原列逐项核对对象、工况、数值、单位、版本和例外。其他行的豁免不能证明本行符合。"
+        "逐个对比每件样件及各工况的上下限、正负公差和单位，单件越界不能用均值抵消。缺少计时或实测记录不能证明合格。"
         "全部要求有直接依据才可判符合，部分符合要说明哪些要求已满足，判不符合要指出明确矛盾。"
         "仅同名、版本不符、适用性不明或缺少依据时返回证据不足。引文须包含判定所需条件及数值，"
         "逐字复制连续原文，保留空白和标点，禁止改写或拼接。没有可用引文时 ref 和 quote 留空。结果结构 "
@@ -354,6 +236,7 @@ def decision(config, pack, analysis):
         if analysis
         else "逐条判断原文是否需要独立评审。以正文及适用范围为准，保留前置页或编号正文中的独立义务。"
         "同条中外文、续行、表头和共享条件不重复计项。按行键与列号核对原格，表注和例外仅适用于原文所指范围。"
+        "独立的上限、下限、公差或时限即便没有应字、单独换行或承接同条交付对象也不能遗漏。区分条件和判据，数字本身不构成需求。"
         "可测性能和限值归质量，强制技术方案归约束，交付节点归项目，独立执行流程归过程，"
         "可观察行为归功能。目录、单独标题、背景或仅作关联的说明为非需求，缺少上下文时待判定。"
         '{"rows":[{"id":"原ID","category":"功能|质量|约束|项目|过程|非需求|待判定","reason":"简短中文理由"}]}'
@@ -381,6 +264,7 @@ def decision(config, pack, analysis):
             if r.get("category") not in CATEGORIES:
                 raise ValueError("未知分类。")
             result = {"category": r["category"], "classification": reason}
+            protect_classification(item, result)
         else:
             if r.get("status") not in VERDICTS:
                 raise ValueError("未知结论。")
@@ -398,7 +282,7 @@ def decision(config, pack, analysis):
                 positive = result["status"] == "符合"
                 conflict = citation_conflict(item, ev, quote, require_match=positive)
                 if positive and not conflict:
-                    conflict = _support_gap(item, quote, reason)
+                    conflict = _support_gap(item, quote, reason, ev["text"])
                 if conflict:
                     result.update(status="证据不足", analysis=conflict)
             elif result["status"] != "证据不足":
@@ -536,6 +420,10 @@ def _apply_references(sources, rows):
     for rid, source in sources.items():
         row = rows[source.get("continuation_of") or rid]
         for link in source.get("references", []):
+            # Navigation must not import source text or propagate a dispute
+            # backwards into the evidence that the engineer is looking at.
+            if link.get("navigation_only") is True:
+                continue
             key = link.get("parameter")
             if key and source["kind"] == "表":
                 # A back-link is navigation only. Paragraphs may contain other duties.
@@ -690,13 +578,16 @@ def _structural_reason(r):
         # obligation in a legacy cover or heading still needs classification.
         text = re.sub(r"\brequired\b(?!\s+to\b)", "", r["text"], flags=re.I)
         if not OBLIGATION.search(text) and not re.search(
-            r"[<>≤≥]=?\s*[+-]?\d|不超过|不低于|仅限|仅适用于", text
+            r"[<>≤≥]=?\s*[+-]?\d|不超过|不低于|不大于|不小于|上限|下限|±|仅限|仅适用于",
+            text,
         ):
             return f"{kind}保留为结构上下文。"
     return ""
 
 
-def run_analysis(program, config, evidence, results, save, progress):
+def run_analysis(
+    program, config, evidence, results, save, progress, *, check_stop=None
+):
     index = KnowledgeIndex(evidence)
     records = analysis_records(program)
     for analysis in (False, True):
@@ -707,19 +598,17 @@ def run_analysis(program, config, evidence, results, save, progress):
         def flush(group, analysis=analysis):
             if not group:
                 return
-            progress(
-                "知识库分析" if analysis else "判断分类",
-                len(
-                    [
-                        x
-                        for x in results.values()
-                        if ("status" if analysis else "category") in x
-                    ]
-                ),
-            )
+            title = "需求分析" if analysis else "判断分类"
+            field = "status" if analysis else "category"
+            done = sum(field in item for item in results.values())
+            progress(title, done)
             try:
-                updates = decision(config, group, analysis)
-            except (ValueError, _BatchTooLarge):
+                updates = with_recovery(
+                    lambda: decision(config, group, analysis),
+                    notify=lambda notice: progress(f"{title} · {notice}", done),
+                    check_stop=check_stop,
+                )
+            except (ValueError, BatchTooLarge):
                 if len(group) < 2:
                     raise
                 half = len(group) // 2

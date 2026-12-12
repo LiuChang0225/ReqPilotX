@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>ReqPilotX · 原文拆解 · 开发核对</title>
+<style>
+*{box-sizing:border-box}
+:root{--green:#146148;--dim:#68736d;--edge:#dfe6e1;--flag:#99521c;--soft:#f2f6f3}
+body{margin:0;color:#1c2e27;background:#fbfcfb;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+header{border-bottom:1px solid var(--edge);background:white}
+header div,main{max-width:1240px;margin:auto;padding:0 4vw}
+header div{height:54px;display:flex;align-items:center;gap:16px;color:var(--dim);font-size:13px}
+header strong{font-size:18px;color:#193d30;letter-spacing:-.7px}
+header em{font-style:normal;margin-left:auto}
+h1{margin:26px 0 4px;font-size:25px;font-weight:620;letter-spacing:-.4px}
+p{margin:0;color:var(--dim)}
+#summary{background:white;border-block:1px solid var(--edge);margin:20px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr))}
+article{padding:18px 22px;border-left:1px solid var(--edge)}
+article:first-child{border:0}
+article h2{font-size:14px;margin:0 0 7px;display:flex;justify-content:space-between;align-items:center}
+small{color:var(--dim);font-size:12px;font-weight:400}
+strong.metric{display:block;font-weight:560;color:#19392c;font-size:19px;letter-spacing:-.3px;margin:8px 0}
+.stat{font-weight:550;display:flex;justify-content:space-between;align-items:baseline}
+.stat small{font-variant-numeric:tabular-nums}
+article details{margin-top:10px;border-top:1px solid var(--edge);padding-top:8px}
+article summary{font-size:13px;cursor:pointer;color:var(--dim)}
+.track b.low{background:var(--flag)}
+.track{height:6px;background:#ebefed;position:relative;margin:5px 0 11px}
+.track b{display:block;height:100%;background:#559579}
+.track::after{content:"";position:absolute;top:-4px;bottom:-4px;width:1px;left:var(--target);background:#263d33}
+article p{font-size:13px}
+fieldset{margin:24px 0 12px;padding:0;border:0;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+select,input,button{font:inherit;font-size:13px;color:inherit;border:1px solid #cfd8d2;background:#fff;border-radius:6px;padding:6px 9px;min-height:34px}
+button{cursor:pointer}
+button:hover,select:hover{background:var(--soft)}
+input{min-width:190px;flex:1;max-width:380px}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+#count{font-size:13px;color:var(--dim);margin-left:auto;padding:0 6px}
+.sheet{border:1px solid var(--edge);border-radius:8px;overflow:auto;max-height:60vh;background:white}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;text-align:left;min-width:830px}
+th,td{vertical-align:top;border-bottom:1px solid var(--edge);padding:10px 12px}
+th{position:sticky;top:0;background:var(--soft);color:#426153;font-size:12px;white-space:nowrap;z-index:1}
+th:nth-child(5){min-width:23em;width:46%}
+td:nth-child(1),td:nth-child(3),td:nth-child(4){white-space:nowrap}
+tbody tr:hover{background:#f6faf8}
+td:nth-child(6){width:132px;font-size:12px;font-family:ui-monospace,monospace;color:#425f52}
+td span{font-size:12px;padding:3px 6px;border-radius:4px;background:#eff2f1;color:#57665d}
+.partial,.missing{background:#fff1df;color:var(--flag)}
+.complete{background:#e5f4eb;color:#17563a}
+.unchecked{background:#eaf1ff;color:#30567c}
+#empty{text-align:center;color:var(--dim);padding:30px}
+footer{margin:18px 0 36px}
+footer p{font-size:13px;margin:4px 0}
+@media(max-width:690px){article{border-left:0;border-top:1px solid var(--edge);padding:12px 0}#summary{padding:0 14px}.sheet{max-height:none}header em{display:none}}
+@media print{fieldset,button{display:none}.sheet{max-height:none;overflow:visible}th{position:static}tr,article{break-inside:avoid}main{padding:0}table{min-width:0}article{padding:6px}}
+</style>
+<header><div><strong>ReqPilotX</strong> 本地验收 <em>原文拆解 · 逐项复核</em></div></header>
+<main>
+<h1>原文拆解 · 开发核对</h1>
+<p id="intro"></p>
+<section id="summary" aria-label="按原件核对拆解质量"></section>
+<fieldset aria-label="清单筛选">
+<select id="doc" aria-label="文件"><option value="">所有文件</option></select>
+<select id="type" aria-label="检查类别"><option value="">所有类别</option></select>
+<select id="status" aria-label="判定结果"><option value="open">需核对的问题</option><option value="">全部结果</option></select>
+<input id="search" type="search" placeholder="查编号、章节、问题或条目" aria-label="搜索检查项">
+<button id="reset">查看全部</button><span id="count" role="status"></span>
+</fieldset>
+<div class="sheet" tabindex="0" aria-label="验收问题明细">
+<table><thead><tr><th>文件 · 编号</th><th>位置</th><th>类别</th><th>判定</th><th>核对说明</th><th>原文条目</th></tr></thead><tbody></tbody></table>
+<div id="empty" hidden>当前筛选没有匹配项。</div></div>
+<footer>
+<p>原文还原核对内容、顺序和位置。条目拆分核对边界和层级，召回率按标注单元数计算，精确率按程序输出条目数计算。每个单元与输出条目最多匹配一次。</p>
+<p>清单中的评审位置只适用于所列原件及拆解版本。用原文条目编号在相应工作台任务内定位。同文反复调试的结果仅供回归，整批质量仍需独立验收。</p>
+</footer></main>
+<script id="report" type="application/json">__REPORT__</script>
+<script>
+const data=JSON.parse(document.getElementById('report').textContent);
+const $=id=>document.getElementById(id);
+const labels={source:'原文拆解',requirement:'需求参考',condition:'条件',uncertain:'待定',excluded:'排除',structure:'结构检查'};
+const states={partial:'部分匹配',missing:'漏项',unchecked:'待核对',complete:'完整',excluded:'排除'};
+const pct=n=>n===null?'待复核':Number((n*100).toFixed(2))+'%';
+const node=(tag,t='',cls='')=>{const el=document.createElement(tag);el.textContent=t;el.className=cls;return el};
+const scopes={development:'开发回归',holdout:'留出整文',structure:'结构节选'};
+const title=d=>(scopes[d.scope]||'文件')+' '+d.key;
+document.documentElement.style.setProperty('--target',pct(data.target));
+$('intro').textContent='只对有完整原文标注的 PDF 计分。原文还原率、拆分召回率和拆分精确率各以 '+pct(data.target)+' 为目标。需求参考、模型分类和分析结果均不计入。';
+if(data.documents.some(d=>d.scope==='holdout'))$('intro').append(node('br'),'开发样本已用于规则调整。留出整文在本轮先冻结原件清单，再检查拆解结果。两组分开判断，结构节选不计整文分数。');
+const rows=[];
+for(const d of data.documents){
+ const s=d.summary,a=node('article'),h=node('h2',title(d));
+ h.append(node('small',d.pages+' 页 · '+d.version));a.append(h);
+ const x=s.source;
+ if(!d.checked) a.append(node('strong','版本已变化','metric'),node('p','已撤回旧版核对结果。'));
+ else if(x){
+  a.append(node('strong',s.gate==='met'?'两项达标':s.gate==='below_target'?'未达标':'待核对','metric'));
+  for(const [label,value,num,den] of [
+   ['原文还原率',x.restoration,x.restored,x.units],['拆分召回率',x.split_recall,x.segmented,x.units],
+   ['拆分精确率',x.split_precision,x.segmented,x.items]]){
+   const stat=node('div',label,'stat');
+   stat.append(node('small',value==null?'待核对':num+' / '+den+' · '+pct(value)));
+   a.append(stat);
+   if(value!=null){
+    const track=node('div','','track'),bar=node('b');
+    bar.style.width=pct(value);
+    if(value<data.target)bar.className='low';
+    track.append(bar);a.append(track);
+   }
+  }
+ }else if(d.scope==='structure'){
+  a.append(node('strong','结构抽查','metric'));
+  if(d.structure){let o=d.structure;for(const [name,value] of Object.entries({'标题':o.headings,'非表格原文行':o.non_table_lines,'原格':o.cells,'非表头行':o.rows_excluding_headers})){
+   if(!value)continue;const n=value.passed??value.heading_label??value.one_owner??value.exact;
+   a.append(node('p',name+' '+n+' / '+value.total));
+  }if(o.grids)a.append(node('p','物理表格 '+o.grids.geometry+' / '+o.grids.total+'（位置）'));
+  } else a.append(node('p','待核对独立结构预标。'));
+ }
+ else a.append(node('strong','尚未计分','metric'),node('p','尚无整文原文标注。'));
+ if(s.expected!=null && d.checked){
+  const note=node('details');
+  note.append(node('summary','需求参考 · '+s.expected+' 个预标核对点'));
+  if(s.linked!=null) note.append(node('p','已关联核对点 '+s.linked+' / '+s.expected+'。'));
+  if(s.recall!=null)note.append(node('p','可独立评审 '+s.complete+' / '+s.expected+'。'));
+  if(s.shared_checks)note.append(node('p',s.shared_checks+' 个核对点共用 '+s.shared_sources+' 条原文。'));
+  if(s.predicted!=null)note.append(node('p','需求清单召回率 '+pct(s.classified_recall)+'，精确率 '+pct(s.precision)+'。'));
+  if(d.previous?.summary?.recall!=null)note.append(node('p',d.previous.version+' 可独立评审 '+d.previous.summary.complete+' / '+d.previous.summary.expected+'。'));
+  a.append(note);
+ }
+ $('summary').append(a);$('doc').add(new Option(title(d),d.key));
+ for(const c of d.checks)rows.push({...c,key:d.key});
+}
+for(const [k,v] of Object.entries(labels))$('type').add(new Option(v,k));
+if(rows.some(c=>c.type==='source'))$('type').value='source';
+if(rows.some(c=>c.previous_status&&c.status!==c.previous_status))$('status').add(new Option('结论有变化','changed'));
+for(const [k,v] of Object.entries(states))$('status').add(new Option(v,k));
+function filter(){
+ const st=$('status').value,t=$('type').value,q=$('search').value.toLowerCase().trim(),doc=$('doc').value;
+ const shown=rows.filter(r=>(!doc||doc===r.key)&&(!t||t===r.type)&&(!st||(st==='changed'?r.previous_status&&r.previous_status!==r.status:st==='open'?['partial','missing','unchecked'].includes(r.status):st===r.status))
+ &&[r.id,r.section,r.review_point,r.reason,...r.tags,...r.source_ids].join(' ').toLowerCase().includes(q));
+ const body=document.querySelector('tbody');body.replaceChildren();
+ for(const r of shown){
+  const tr=node('tr'),s=node('td');s.append(node('span',states[r.status],r.status));
+  if(r.previous_status&&r.status!==r.previous_status)s.append(node('br'),node('small',"原为"+states[r.previous_status]));
+  const note=node('td');if(r.review_point)note.append(node('strong',r.review_point),node('br'));
+  note.append(r.reason);if(r.tags.length)note.append(node('br'),node('small',r.tags.join(' · ')));
+  tr.append(node('td',r.key+' · '+r.id),node('td','P'+r.page+' / '+r.section),node('td',labels[r.type]),s,note,node('td',r.source_ids.join(' ')||'按页复核'));
+  body.append(tr);
+ }
+ $('count').textContent=shown.length+' / '+rows.filter(r=>(!doc||doc===r.key)&&(!t||t===r.type)).length+' 项';$('empty').hidden=!!shown.length;document.querySelector('.sheet').scrollTop=0;
+}
+for(const id of ['doc','type','status','search'])$(id).addEventListener('input',filter);
+$('reset').addEventListener('click',()=>{for(const id of ['doc','type','status','search'])$(id).value='';filter()});
+filter();
+</script></html>

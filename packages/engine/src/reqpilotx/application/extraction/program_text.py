@@ -12,10 +12,11 @@ from .program_layout import (
     TABLE,
     union,
 )
+from .structure_boundary_rules import explicit_section_label_from_text
 
 MEASUREMENT = re.compile(
     r"^\d+\.\d+\s*(?:[fpnuμµmkMG]?(?:V|A|W|Ω|Hz|Pa|N|F|s|m|g|J|H|K)|"
-    r"min|rpm|bar|dB|°C|℃|%|±|[+−~～-]\s*\d)(?![A-Za-z])"
+    r"min|rpm|bar|dB|ppm|°[CF]|℃|%\s*(?:RH)?|毫秒|秒|毫米|±|[+−~～-]\s*\d)(?![A-Za-z])"
 )
 HAN = re.compile(r"[\u3400-\u9fff]")
 OBLIGATION = re.compile(
@@ -101,6 +102,16 @@ def _record(line):
     t = line["text"]
     label = line.get("label")
     section = NUMBER.match(t)
+    # The source tree suppresses section labels inside candidate grids. Once
+    # native text and the painted background agree, rerun the same grammar on
+    # the restored paragraph. Measurements and contents entries still veto it.
+    normalized = t.replace("．", ".")
+    if not label and line.get("overlay_refs") and (
+        section or re.match(r"^\d+(?:\.\d+)+[\u3400-\u9fff]", normalized)
+    ):
+        candidate = explicit_section_label_from_text(normalized, native_heading=False)
+        if candidate and "." in candidate:
+            label = candidate
     if (
         section
         and not label
@@ -112,7 +123,7 @@ def _record(line):
         serial = re.match(r"^(\d+(?:\.\d+){1,6})(?=[\u3400-\u9fffA-Za-z ])", t)
         if serial and len(t) < 45 and not re.search(r"[。；，]", t):
             label = serial[1]
-    if MEASUREMENT.match(t):
+    if MEASUREMENT.match(normalized):
         label = None
     record = dict(
         kind="正文",
@@ -152,6 +163,8 @@ def _append(prev, row):
     prev["text"] += "\n" + row["text"]
     prev["box"] = union([prev["box"], row["box"]])
     prev["refs"] = list(dict.fromkeys(prev["refs"] + row["refs"]))
+    if "_source_lines" in prev:
+        prev["_source_lines"].extend(row["_source_lines"])
 
 
 def _wrap(prev, line, width, *, numeric_fragment=False):
@@ -237,6 +250,13 @@ def _paired_enumeration(zh, en):
     if zh["kind"] != "正文" or en["kind"] not in ("正文", "章节"):
         return False
     a, b = zh["box"], en["box"]
+    quoted = re.match(r'^[a-zA-Z][)）]\s*[“"]([A-Z0-9_-]{2,12})[”"]\s*[：:]', zh["text"])
+    if quoted:
+        return (
+            bool(re.match(r'[“"]' + re.escape(quoted[1]) + r'[”"]\s*[:：]\s*[a-zA-Z]', en["text"]))
+            and bool(HAN.search(zh["text"])) and not HAN.search(en["text"])
+            and abs(a[0] - b[0]) < 25 and -2 <= b[1] - a[3] < 12
+        )
     first = re.match(r"^(\d{1,3})[、）]", zh["text"])
     second = LOCAL_NUMBER.match(en["text"])
     return (
@@ -272,12 +292,16 @@ def _parallel(zh, en):
     return not (numbers and other and numbers.isdisjoint(other))
 
 
-def paragraphs(lines, width):
+def paragraphs(lines, width, *, with_source_lines=False):
     """Preserve distinct numbered items and pair only adjacent bilingual evidence."""
     blocks = []
     previous = None
     for line in join_markers(lines):
         row = _record(line)
+        if with_source_lines:
+            row["_source_lines"] = [
+                {key: row[key] for key in ("text", "box", "refs")}
+            ]
         prev = blocks[-1] if blocks else None
         if (
             prev
@@ -290,6 +314,8 @@ def paragraphs(lines, width):
             _append(prev, row)
         elif prev and _paired_enumeration(prev, row):
             _append(prev, row)
+            if with_source_lines:
+                prev["_paired"] = True
         elif (
             prev
             and prev["kind"] == "正文"
@@ -315,6 +341,8 @@ def paragraphs(lines, width):
             len(pairs) >= 2 or blocks[i - 1]["refs"][-1] == row["refs"][0]
         ):
             _append(result[-1], row)
+            if with_source_lines:
+                result[-1]["_paired"] = True
         else:
             result.append(row)
     return result

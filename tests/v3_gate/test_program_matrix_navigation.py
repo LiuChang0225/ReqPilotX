@@ -168,7 +168,7 @@ class MatrixNavigation(unittest.TestCase):
         self.assertEqual(before, self.program)
         self.book = openpyxl.load_workbook(dest)
         self.addCleanup(self.book.close)
-        self.matrix = self.book["需求矩阵"]
+        self.matrix = self.book["原文台账"]
         self.data = self.book["原表数据"]
         self.images = self.book["图表原件"]
         self.rows = {r[0].value: r[0].row for r in self.matrix.iter_rows(min_row=5)}
@@ -185,7 +185,7 @@ class MatrixNavigation(unittest.TestCase):
 
     def test_forward_and_reverse_links_survive_wrapping_and_missing_targets(self):
         self.export()
-        self.assertEqual(len(self.book.sheetnames), 6)
+        self.assertEqual(len(self.book.sheetnames), 7)
         self.assertEqual(len(self.images._images), 3)
         self.assertEqual(self.target(self.matrix["C5"]).value, "I")
         self.assertEqual(self.matrix["D5"].value, "2 方法 / 2.1 核对")
@@ -295,6 +295,16 @@ class MatrixNavigation(unittest.TestCase):
         start = body["text"].index("tProbe")
         self.assertIn(f"第{start + 1}–{start + 6}字", reverse.value)
         self.assertEqual(self.book["复核清单"].max_row, 4)
+
+    def test_only_a_validated_parameter_can_supply_the_engineering_condition(self):
+        body, row = self.parameter_pair()
+        row.update(text="tProbe | 150 | ms", context="参数 | 最大值 | 单位")
+        self.export({"S": {"category": "质量"}})
+        self.assertIn("最大值　150", self.book.active["C5"].value)
+        self.assertIn("单位　ms", self.book.active["C5"].value)
+        body["references"][1]["span"] = [0, 6]
+        self.export({"S": {"category": "质量"}})
+        self.assertNotIn("150", self.book.active["C5"].value or "")
 
     def test_stale_parameter_span_or_physical_key_is_not_a_table_shortcut(self):
         body, _ = self.parameter_pair()

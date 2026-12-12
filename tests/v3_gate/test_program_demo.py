@@ -90,7 +90,7 @@ class DemoTest(TestCase):
         original = self.client.get(self.url + "/excel").content
         wb = openpyxl.load_workbook(BytesIO(original))
         self.assertEqual(
-            [r[13].value for r in wb["需求矩阵"].iter_rows(min_row=5) if r[13].value],
+            [r[13].value for r in wb["原文台账"].iter_rows(min_row=5) if r[13].value],
             [r["row_key"] for r in trials],
         )
 
@@ -222,7 +222,7 @@ class DemoTest(TestCase):
             BytesIO(self.client.get(self.url + "/excel").content)
         )
         main = next(
-            r for r in wb["需求矩阵"].iter_rows(min_row=5) if r[0].value == trial["id"]
+            r for r in wb["原文台账"].iter_rows(min_row=5) if r[0].value == trial["id"]
         )
         self.assertEqual(
             [main[j].value for j in (7, 11, 12, 13)],
@@ -231,3 +231,33 @@ class DemoTest(TestCase):
         self.assertFalse(
             any(self.key.encode() in p.read_bytes() for p in self.dir.glob("*.json"))
         )
+
+    def test_reextract_copies_only_verified_originals_to_a_fresh_local_task(self):
+        initial = self.client.get(self.url + "/items").json()
+        initial_book = self.client.get(self.url + "/excel").content
+        knowledge = self.state()["knowledge"]
+        with patch.object(analysis, "invoke", side_effect=AssertionError("no model")):
+            res = self.client.post(self.url + "/reextract")
+            self.assertEqual(res.status_code, 200)
+            next_task = res.json()
+            self.assertNotEqual(next_task["id"], self.dir.name)
+            base = "/api/v3/tasks/" + next_task["id"]
+            copy = self.client.get(base + "/items").json()
+            self.assertEqual(copy["results"], {})
+            self.assertEqual(copy["reviews"], {})
+            self.assertNotEqual(initial["version"], copy["version"])
+            self.assertEqual(next_task["knowledge"], knowledge)
+            self.assertEqual(
+                (self.dir.parent / next_task["id"] / "knowledge-0.md").read_bytes(),
+                (EXAMPLE / "Demo-Evidence.md").read_bytes(),
+            )
+            self.assertEqual(
+                self.client.get(base + "/source").content,
+                self.client.get(self.url + "/source").content,
+            )
+            self.assertEqual(self.client.get(self.url + "/items").json(), initial)
+            self.assertEqual(self.client.get(self.url + "/excel").content, initial_book)
+            self.assertFalse(copy["outdated_extraction"])
+            (self.dir / "knowledge-0.md").write_text("changed")
+            self.assertEqual(self.client.post(self.url + "/reextract").status_code, 409)
+            self.assertEqual(len(self.client.get("/api/v3/tasks").json()), 2)

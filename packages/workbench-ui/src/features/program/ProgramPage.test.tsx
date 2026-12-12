@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProgramPage } from "./ProgramPage";
@@ -63,7 +63,7 @@ it("uploads locally, links the physical page, and publishes a master review to t
   expect(((upload?.[1]?.body as FormData).get("pdf") as File).name).toBe("source.pdf");
   expect(button("未分类 1")).toBeEnabled();
   await user.click(screen.getByText("24 V"));
-  expect(screen.getByRole("img", { hidden: true })).toHaveAttribute("src", base + "/page/2?item=SRC-00002");
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2?item=SRC-00002");
   await user.click(button("人工复核"));
   const editor = within(screen.getByRole("dialog", { name: "人工复核" }));
   await user.selectOptions(editor.getByLabelText("工程师决定"), assessment.decision);
@@ -73,13 +73,13 @@ it("uploads locally, links the physical page, and publishes a master review to t
   const submission = request.mock.calls.find(([path]) => path === base + "/review");
   expect(JSON.parse(String(submission?.[1]?.body))).toEqual({ version: v1, id: primary.id, ...assessment });
   expect(screen.getAllByText(assessment.note)).toHaveLength(2);
-  expect(screen.getByRole("img", { hidden: true })).toHaveAttribute("src", base + "/page/2?item=SRC-00002");
-  expect(screen.getByRole("link", { name: "导出 Excel" })).toHaveAttribute("href", base + "/excel?version=" + v2);
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2?item=SRC-00002");
+  expect(screen.getByRole("link", { name: "矩阵导出" })).toHaveAttribute("href", base + "/excel?version=" + v2);
   await user.selectOptions(screen.getByLabelText("交付版本"), v1);
   await screen.findByText("历史版本只读");
   expect(screen.queryByRole("button", { name: "人工复核" })).not.toBeInTheDocument();
   expect(screen.queryByText(assessment.note)).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "导出 Excel" })).toHaveAttribute("href", base + "/excel?version=" + v1);
+  expect(screen.getByRole("link", { name: "矩阵导出" })).toHaveAttribute("href", base + "/excel?version=" + v1);
   expect(request.mock.calls.some(([path]) => path.endsWith("/run") || path.endsWith("/test"))).toBe(false);
 });
 
@@ -112,7 +112,23 @@ it("waits for online confirmation, keeps the key in memory and filters insuffici
   await user.click(await screen.findByRole("button", { name: "证据不足 1" }));
   expect(screen.getByLabelText("筛选条目")).toHaveValue("证据不足");
   expect(screen.getAllByText("未找到适用条款")).toHaveLength(2);
-  expect(screen.getByRole("link", { name: "导出 Excel" })).toHaveAttribute("href", base + "/excel?version=" + v2);
+  expect(screen.getByRole("link", { name: "矩阵导出" })).toHaveAttribute("href", base + "/excel?version=" + v2);
+});
+
+it("surfaces unresolved quantities once per primary item and explains them on the source", async () => {
+  const user = userEvent.setup();
+  const reason = "量化条件需核对适用范围与分类";
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === tasks) return Response.json([ready]);
+    if (path === base + "/items?version=" + v1) return Response.json({
+      ...original, results: { [primary.id]: { category: "待判定", classification: reason } },
+    });
+    throw new Error(path);
+  });
+  render(<ProgramPage />);
+  await user.click(await screen.findByRole("button", { name: "待判定 1" }));
+  expect(screen.getByLabelText("筛选条目")).toHaveValue("待判定");
+  expect(screen.getAllByText(reason)).toHaveLength(2);
 });
 
 it("keeps the review draft after a save conflict and continues to export the old version", async () => {
@@ -131,7 +147,7 @@ it("keeps the review draft after a save conflict and continues to export the old
   expect(screen.getByLabelText("复核备注")).toHaveValue("保留这条意见");
   await user.click(button("关闭"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(screen.getByRole("link", { name: "导出 Excel" })).toHaveAttribute("href", base + "/excel?version=" + v1);
+  expect(screen.getByRole("link", { name: "矩阵导出" })).toHaveAttribute("href", base + "/excel?version=" + v1);
 });
 
 it("pauses a local extraction and resumes it without any model credentials", async () => {
@@ -198,7 +214,7 @@ it("loads the original grid on demand, restores merged cells and leaves the sele
   await user.click(button("关闭原表"));
   expect(button("原表 · 第 2 页")).toHaveAttribute("aria-pressed", "true");
   expect(request.mock.calls.filter(([path]) => path.includes("/tables/"))).toHaveLength(1);
-  expect(screen.getByRole("img", { hidden: true })).toHaveAttribute("src", base + "/page/2?item=SRC-00002");
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2?item=SRC-00002");
 });
 
 const firstTitle = "1 安装";
@@ -228,6 +244,7 @@ const sample = [
     ...source("stress", "表", "静载 | 动载", 6, [firstTitle, childTitle]),
     table: "gridB", logical_table: "gridA", table_caption: "表一 载荷条件", rows: [1, 1],
     previous_table: "gridA", header_from: "gridA", header_rows: [1, 1], shared_context: "室温下读取",
+    review_reason: "复核载荷",
     shared_notes: [{ id: "note", text: "两次读数取均值", page: 6, rows: [2, 2], table: "gridB" }],
   },
   source("note", "表注", "两次读数取均值", 6, [firstTitle, childTitle]),
@@ -268,9 +285,9 @@ function setupDocument(classified = false) {
 it("separates cover and contents, navigates saved sections and never starts a model while reading", async () => {
   const user = userEvent.setup();
   const request = setupDocument();
-  const tree = within(await screen.findByRole("complementary", { name: "原文导航" }));
+  const tree = within(await screen.findByRole("complementary", { name: "文档结构" }));
   expect(button("需求清单")).toBeDisabled();
-  expect(button("知识分析")).toBeDisabled();
+  expect(button("需求分析")).toBeDisabled();
   expect(screen.getByLabelText("跳转页码")).toHaveValue("3");
   await user.click(tree.getByText("封面"));
   expect(screen.getByLabelText("跳转页码")).toHaveValue("1");
@@ -283,9 +300,8 @@ it("separates cover and contents, navigates saved sections and never starts a mo
   expect(tree.queryByText(childTitle)).not.toBeInTheDocument();
   await user.click(button("展开 " + firstTitle));
   await user.click(tree.getByText(childTitle));
-  await user.click(button("文档结构"));
-  expect(screen.getByRole("region", { name: "文档结构概览" })).toHaveTextContent(childTitle);
-  await user.click(button("原文条目"));
+  expect(tree.getByRole("treeitem", { name: childTitle })).toHaveAttribute("aria-current", "true");
+  expect(screen.queryByRole("region", { name: "文档结构概览" })).not.toBeInTheDocument();
   await user.click(button("图一 · 第 4 页"));
   expect(screen.getByLabelText("跳转页码")).toHaveValue("4");
   expect(screen.getByAltText("图 · 第 4 页")).toHaveAttribute("src", base + "/crop/drawing");
@@ -299,7 +315,7 @@ it("separates cover and contents, navigates saved sections and never starts a mo
   await user.click(button("文档任务"));
   expect(screen.getByRole("dialog", { name: "文档任务" })).toBeVisible();
   await user.click(button("关闭"));
-  await user.click(button("收起导航"));
+  await user.click(button("收起文档结构"));
   await user.click(button("原件对照"));
   expect(screen.queryByLabelText("跳转页码")).not.toBeInTheDocument();
   await user.click(button("原件对照"));
@@ -311,7 +327,7 @@ it("groups physical grids, restores explicit column headers and renders shared c
   const user = userEvent.setup();
   setupDocument();
   await user.click(await screen.findByRole("button", { name: "图表 2" }));
-  const tree = within(screen.getByRole("complementary", { name: "原文导航" }));
+  const tree = within(screen.getByRole("complementary", { name: "文档结构" }));
   expect(tree.getAllByText("表一 载荷条件")).toHaveLength(1);
   await user.click(tree.getByRole("button", { name: "第 6 页" }));
   const preview = await screen.findByRole("table", { name: "第 6 页原表预览" });
@@ -325,15 +341,15 @@ it("groups physical grids, restores explicit column headers and renders shared c
   await user.click(screen.getByText("第 6 页表注"));
   expect(screen.getByAltText("PDF 第 6 页")).toHaveAttribute("src", base + "/page/6?item=note");
   await user.click(button("复核提示 1"));
-  await user.click(screen.getByText(/复核载荷/));
+  await user.click(screen.getByRole("button", { name: /复核载荷/ }));
   expect(screen.getByAltText("PDF 第 6 页")).toHaveAttribute("src", base + "/page/6?item=stress");
 });
 
-it("keeps the true requirement and PDF focus across all four views, excluding undecided rows", async () => {
+it("keeps the true requirement and PDF focus across the three views, excluding undecided rows", async () => {
   const user = userEvent.setup();
   setupDocument(true);
   await user.click(await screen.findByText("支架示意详见图一。"));
-  for (const stage of ["文档结构", "原文条目", "需求清单", "知识分析"]) {
+  for (const stage of ["原文条目", "需求清单", "需求分析"]) {
     await user.click(button(stage));
     expect(screen.getByAltText("PDF 第 3 页")).toHaveAttribute("src", base + "/page/3?item=target");
   }
@@ -435,7 +451,7 @@ it("refuses to pair records from a different revision with the requested workboo
   });
   render(<ProgramPage />);
   expect(await screen.findByRole("alert")).toHaveTextContent("条目版本与所选版本不一致");
-  expect(screen.queryByRole("link", { name: "导出 Excel" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "矩阵导出" })).not.toBeInTheDocument();
 });
 
 it("follows an exact parameter reference in both directions alongside the general table link", async () => {
@@ -475,4 +491,307 @@ it("follows an exact parameter reference in both directions alongside the genera
   expect(screen.getByAltText("PDF 第 1 页")).toHaveAttribute("src", base + "/page/1?item=line");
   await user.click(button("返回"));
   expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2?item=second");
+});
+
+it("locates a warning at its flagged record and opens page-only warnings without a foreign highlight", async () => {
+  const user = userEvent.setup();
+  const table = "grid";
+  const section = ["环境校验"];
+  const normal = { ...source("normal", "表", "常温测量", 1, section), table, rows: [1, 1] };
+  const pending = {
+    ...source("pending", "表", "高温段末行", 1, section), table, rows: [2, 2],
+    pending_binding: true, binding_issue: "末行适用范围未明确",
+  };
+  const general = source("general", "正文", "记录冷却用时", 2, section);
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === tasks) return Response.json([ready]);
+    if (path === base + "/items?version=" + v1) return Response.json({
+      ...original, items: [normal, pending, general],
+      warnings: [[1, table + " · " + pending.binding_issue], [1, table + " · 边框有重叠"], [2, "页内图像有遮挡"]],
+    });
+    if (path === base + "/tables/" + table) return Response.json({
+      page: 1, rows: 2, cols: 1, cells: [
+        { row: 0, col: 0, rs: 1, cs: 1, text: normal.text },
+        { row: 1, col: 0, rs: 1, cs: 1, text: pending.text },
+      ],
+    });
+    throw new Error(path);
+  });
+  render(<ProgramPage />);
+  await user.click(await screen.findByRole("button", { name: "复核提示 3" }));
+  screen.getByRole("button", { name: /末行适用范围未明确/ }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByAltText("PDF 第 1 页")).toHaveAttribute("src", base + "/page/1?item=pending");
+  expect(screen.getByText("末行适用范围未明确", { exact: true })).toBeVisible();
+  expect(screen.getByLabelText("原文内容").querySelector('[data-focus="true"]')).toHaveFocus();
+  await user.selectOptions(screen.getByLabelText("筛选条目"), "待核对");
+  expect(screen.getByText("1 条", { exact: true })).toBeVisible();
+  await user.click(button("复核提示 3"));
+  await user.click(screen.getByRole("button", { name: /边框有重叠/ }));
+  expect(screen.getByAltText("PDF 第 1 页")).toHaveAttribute("src", base + "/page/1");
+  expect(screen.getByText("第 1 页 · 原页对照")).toBeVisible();
+  await user.click(button("返回"));
+  await user.click(button("复核提示 3"));
+  await user.click(screen.getByRole("button", { name: /页内图像有遮挡/ }));
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2");
+  expect(screen.getByLabelText("原文定位")).toHaveFocus();
+  await user.click(button("返回"));
+  expect(screen.getByLabelText("筛选条目")).toHaveValue("待核对");
+  expect(screen.getByAltText("PDF 第 1 页")).toHaveAttribute("src", base + "/page/1?item=pending");
+});
+
+it("returns from a keyboard cross-page jump to the matching source record and its filter", async () => {
+  const user = userEvent.setup();
+  const main = source("main", "正文", "校验完成后记录读数。", 1, ["校验"]);
+  const condition = { ...source("condition", "正文", "稳定后再读数。", 2), continuation_of: main.id };
+  const unlinked = source("unlinked", "正文", "单独记录环境。", 2);
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === tasks) return Response.json([ready]);
+    if (path === base + "/items?version=" + v1)
+      return Response.json({ ...original, items: [main, unlinked, condition] });
+    throw new Error(path);
+  });
+  render(<ProgramPage />);
+  const search = await screen.findByLabelText("搜索");
+  await user.type(search, "校验完成");
+  await user.click(button("原件对照"));
+  const jump = button("续段 · 第 2 页");
+  jump.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2?item=condition");
+  expect(screen.getByText(condition.text).closest("article")).toHaveFocus();
+  button("返回").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByLabelText("搜索")).toHaveValue("校验完成");
+  expect(screen.getByText(main.text).closest("article")).toHaveFocus();
+  expect(screen.queryByText(unlinked.text)).not.toBeInTheDocument();
+  expect(screen.getByAltText("PDF 第 1 页")).toHaveAttribute("src", base + "/page/1?item=main");
+});
+
+it("shows the source behind a disputed parameter and returns to its filtered row without choosing a value", async () => {
+  const user = userEvent.setup();
+  const items = [
+    {
+      ...source("fan", "正文", "等待 tHold 后启动", 1),
+      split: { index: 1, count: 2 }, parts: [[0, 0, 20, 5], [0, 6, 8, 11]],
+      references: [
+        { kind: "正文", id: "guard", label: "所属状态", page: 2 },
+        { kind: "表", id: "", label: "tHold", page: null },
+      ],
+      parameter_candidates: { tHold: ["near", "far"] }, review_reason: "原表行归属待核对。",
+    },
+    source("near", "表", "tHold | 12 ms", 1),
+    source("far", "表", "tHold | 30 ms", 2),
+    {
+      ...source("guard", "正文", "仅在风道接通时", 2),
+      references: [{ kind: "正文", id: "fan", label: "子项", page: 1, navigation_only: true }],
+    },
+  ];
+  const request = vi.fn(async (path: string) => {
+    if (path === tasks) return Response.json([ready]);
+    if (path === base + "/items?version=" + v1) return Response.json({ ...original, items });
+    throw new Error(path);
+  });
+  vi.stubGlobal("fetch", request);
+  render(<ProgramPage />);
+  await user.click(await screen.findByRole("button", { name: "待核对 1" }));
+  expect(screen.getByText("同段共 2 条 · 当前第 1 条，可单独复核")).toBeVisible();
+  expect(screen.getByText("原页逐行高亮 · 共 2 行")).toBeVisible();
+  expect(screen.getByText("待核对 · 暂不自动判定")).toBeVisible();
+  expect(button("候选 · 第 1 页 · tHold | 12 ms")).toBeVisible();
+  await user.click(button("候选 · 第 2 页 · tHold | 30 ms"));
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2?item=far");
+  await user.click(button("返回"));
+  const filter = screen.getByLabelText("筛选条目");
+  expect(filter).toHaveValue("待核对");
+  await user.click(button("承接第 2 页 · 仅在风道接通时"));
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2?item=guard");
+  await user.selectOptions(filter, "仅供回查");
+  await user.click(button("子项 · 第 1 页 · 仅供回查"));
+  for (const kind of ["拆分条目", "跨页关联", "逐行定位"]) {
+    await user.selectOptions(filter, kind);
+    expect(screen.getByAltText("PDF 第 1 页")).toHaveAttribute("src", base + "/page/1?item=fan");
+  }
+  expect(request.mock.calls.some(([url]) => url.endsWith("/review"))).toBe(false);
+});
+
+it("keeps the document and active review visible when the navigation switches to a narrow drawer", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("innerWidth", 1366);
+  setupDocument();
+  expect(await screen.findByRole("img", { name: "ReqPilotX V3" })).toBeVisible();
+  const source = await screen.findByText("支架示意详见图一。");
+  await user.click(source);
+  expect(button("收起文档结构")).toHaveAttribute("aria-expanded", "true");
+  vi.stubGlobal("innerWidth", 800);
+  window.dispatchEvent(new Event("resize"));
+  const open = await screen.findByRole("button", { name: "展开文档结构" });
+  await user.click(open);
+  expect(button("章节")).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(open).toHaveFocus();
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  expect(source.closest("article")).toHaveAttribute("data-focus", "true");
+  await user.click(open);
+  const tree = within(screen.getByRole("complementary", { name: "文档结构" }));
+  await user.click(tree.getByText("封面"));
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByAltText("PDF 第 1 页")).toBeInTheDocument();
+  await user.click(screen.getByText("内部评审稿"));
+  await user.click(button("清除筛选"));
+  expect(screen.getByText("内部评审稿").closest("article")).toHaveAttribute("data-focus", "true");
+  expect(screen.getByText("章节索引")).toBeVisible();
+  vi.stubGlobal("innerWidth", 1366);
+  window.dispatchEvent(new Event("resize"));
+  expect(await screen.findByRole("button", { name: "收起文档结构" })).toHaveAttribute("aria-expanded", "true");
+});
+
+it("offers page and width fitting while keeping the same original and an accessible zoom state", async () => {
+  const user = userEvent.setup();
+  setupDocument();
+  const full = await screen.findByRole("button", { name: "适应整页" });
+  const width = button("适应页宽");
+  const image = screen.getByAltText("PDF 第 3 页");
+  expect(full).toHaveAttribute("aria-pressed", "true");
+  await user.click(width);
+  expect(width).toHaveAttribute("aria-pressed", "true");
+  expect(image).not.toHaveClass("pv-fit");
+  await user.click(button("放大"));
+  expect(image).toHaveStyle({ width: "125%" });
+  expect(width).toHaveAttribute("aria-pressed", "false");
+  await user.click(full);
+  expect(image).toHaveClass("pv-fit");
+  expect(screen.getByAltText("PDF 第 3 页")).toBe(image);
+});
+
+it("offers a fresh local extraction for an older snapshot and opens the new task without model calls", async () => {
+  const user = userEvent.setup();
+  const fresh = {...ready, id:"b".repeat(32), version:v2, versions:[v2]};
+  let copied = false;
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === tasks) return Response.json(copied ? [fresh, ready] : [ready]);
+    if (path === base + "/items?version=" + v1) return Response.json({...original, outdated_extraction:true});
+    if (path === base + "/reextract" && init?.method === "POST") {
+      copied = true;
+      return Response.json(fresh);
+    }
+    if (path === tasks + "/" + fresh.id + "/items?version=" + v2)
+      return Response.json({...original, items:[{...primary,text:"新版原文"}]});
+    throw new Error(path);
+  });
+  vi.stubGlobal("fetch", request);
+  render(<ProgramPage />);
+  await user.click(await screen.findByRole("button", {name:"用新版重新拆解"}));
+  expect(await screen.findByText("新版原文")).toBeInTheDocument();
+  expect(screen.queryByText("用新版重新拆解")).not.toBeInTheDocument();
+  expect(request.mock.calls.some(([path]) => path.endsWith("/run") || path.endsWith("/test"))).toBe(false);
+});
+
+it("uses the installed PAIR runtime for Go, drops the previous key, and tests only the configured model", async () => {
+  const user = userEvent.setup();
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === tasks) return Response.json([]);
+    if (path === "/api/v3/model-runtime") return Response.json({pair:"0.3.0-rc.6"});
+    if (path === "/api/v3/test" && init?.method === "POST") return Response.json({ok:true});
+    throw new Error(path);
+  });
+  vi.stubGlobal("fetch", request);
+  render(<ProgramPage />);
+  await user.click(await screen.findByRole("button", {name:"模型设置"}));
+  await user.type(screen.getByLabelText("API Key"),"old-key");
+  await user.selectOptions(screen.getByRole("combobox",{name:"模型服务"}),"go");
+  expect(screen.getByLabelText("API Key")).toHaveValue("");
+  expect(await screen.findByText(/PAIR · 0.3.0-rc.6/)).toBeVisible();
+  await user.type(screen.getByLabelText("API Key"),"go-only");
+  await user.click(button("测试连接"));
+  expect(await screen.findByText(/连接成功/)).toBeVisible();
+  const call = request.mock.calls.find(([path]) => path === "/api/v3/test");
+  expect(JSON.parse(String(call?.[1]?.body))).toEqual({provider:"go",model:"deepseek-v4.1-flash",analysis_model:"",resource:"",key:"go-only"});
+  expect(localStorage.getItem("reqpilotx-v3-model")).toBeNull();
+});
+
+it("normalizes an obsolete saved Go model before displaying its read-only field", async () => {
+  const user = userEvent.setup();
+  localStorage.setItem("reqpilotx-v3-model", JSON.stringify({
+    provider: "go", model: "old-model", analysis_model: "old-analyzer", resource: "inactive",
+  }));
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === tasks) return Response.json([]);
+    if (path === "/api/v3/model-runtime") return Response.json({ pair: null });
+    throw new Error(path);
+  });
+  render(<ProgramPage />);
+  await user.click(await screen.findByRole("button", { name: "模型设置" }));
+  expect(screen.getByLabelText("分类与分析模型")).toHaveValue("deepseek-v4.1-flash");
+  expect(screen.getByLabelText("API Key")).toHaveValue("");
+  expect(await screen.findByText(/本机直连/)).toBeVisible();
+});
+
+it("selects a PDF region without repainting the page, and locates a checklist issue with its original version", async () => {
+  const user = userEvent.setup();
+  const doc = {
+    ...original, items: [
+      { ...primary, kind: "正文", text: "检查前提" },
+      { ...primary, kind: "正文", id: "second", text: "确认电压" },
+      { ...primary, kind: "正文", id: "third", page: 2, text: "保持 3 s" },
+    ],
+    regions: { [primary.id]: [[0, 5, 40, 10]], second: [[9, 18, 80, 3], [9, 22, 32, 3]], third: [[20, 30, 50, 6]] },
+    accuracy: {
+      summary: { expected: 2, complete: 1, recall: 0.5, precision: null },
+      checks: [
+        { id: "R1", page: 1, status: "complete", type: "requirement", source_ids: ["second"], tags: [], reason: "已定位" },
+        { id: "R2", page: 2, status: "partial", type: "requirement", source_ids: ["third"], tags: ["误合"], reason: "保持时间待拆分" },
+      ],
+    },
+  };
+  const request = vi.fn(async (url: string) => {
+    if (url === tasks) return Response.json([ready]);
+    if (url === base + "/items?version=" + v1) return Response.json(doc);
+    throw new Error(url);
+  });
+  vi.stubGlobal("fetch", request);
+  render(<ProgramPage />);
+  const image = await screen.findByAltText("PDF 第 1 页");
+  expect(image).toHaveAttribute("src", base + "/page/1");
+  fireEvent.load(image);
+  const part = button("定位 second · 2");
+  expect(part).toHaveStyle({ top: "22%", left: "9%", width: "32%", height: "3%" });
+  await user.hover(part);
+  expect(button("定位 second")).toHaveAttribute("data-hover", "true");
+  await user.click(part);
+  expect(button("定位 second")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByAltText("PDF 第 1 页")).toBe(image);
+  expect(document.querySelector('.pv-entry[data-focus="true"]')).toHaveTextContent("确认电压");
+  await user.click(button("工作台设置"));
+  await user.click(screen.getByLabelText("用虚线标出未选中的 PDF 条目"));
+  expect(image.closest(".pv-sheet")).toHaveAttribute("data-outlines", "false");
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", {name: "关闭"}));
+  await user.click(button("开发核对"));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(/暂不计分/)).toBeVisible();
+  expect(dialog.queryByText("50.00%")).toBeNull();
+  await user.click(dialog.getByText("问题与待核 1"));
+  expect(dialog.queryByText("已定位")).toBeNull();
+  await user.click(dialog.getByText("保持时间待拆分"));
+  expect(screen.getByAltText("PDF 第 2 页")).toHaveAttribute("src", base + "/page/2");
+  expect(document.querySelector('.pv-entry[data-focus="true"]')).toHaveTextContent("保持 3 s");
+  await user.click(button("返回"));
+  expect(document.querySelector('.pv-entry[data-focus="true"]')).toHaveTextContent("确认电压");
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("keeps unscored tasks out of the accuracy totals and translates the shell without changing source content", async () => {
+  const user = userEvent.setup();
+  setupDocument();
+  await screen.findByRole("tree");
+  expect(screen.queryByRole("button", { name: "开发核对" })).toBeNull();
+  expect(document.querySelector(".pv-score")).toBeNull();
+  await user.click(button("切换主题"));
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  await user.click(button("切换为英文"));
+  await screen.findByRole("button", { name: "Workspace settings" });
+  expect(screen.getByRole("link", { name: "Export matrix" })).toBeVisible();
+  expect(screen.getByRole("treeitem", { name: firstTitle })).toBeVisible();
+  await user.click(button("Switch to Chinese"));
+  await user.click(button("切换主题"));
 });

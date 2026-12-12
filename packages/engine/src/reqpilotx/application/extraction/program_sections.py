@@ -118,7 +118,7 @@ class Outline:
                     break
                 r["kind"] = "文档标题"
 
-    def assign(self, r):
+    def assign(self, r, *, follows_caption=False, heading_title=None):
         label = str(r.get("label") or "").replace("．", ".")
         kind = r["kind"]
         role = r.get("table_role")
@@ -126,6 +126,22 @@ class Outline:
         in_table = kind == "表" and role in ("section", "section_content")
         if in_table and (m := re.match(r"^(\d+(?:\.\d+)*)(?:、|\s+)(?=\D)", first)):
             label = m[1]
+        # Caption and following prose can share one source node. Promote only a
+        # printed, consecutive sibling, never an arbitrary decimal in a figure.
+        if (
+            follows_caption
+            and kind == "正文"
+            and not label
+            and (
+                match := re.match(
+                    r"^(\d{1,3}(?:\.\d{1,3})*)\.(\d{1,3})\s+[^\d\s]", first
+                )
+            )
+            and self.headings.get(f"{match[1]}.{int(match[2]) - 1}") == self.path
+            and not MEASUREMENT.match(first)
+            and OBLIGATION.search(first)
+        ):
+            label = r["label"] = f"{match[1]}.{match[2]}"
         # A numbered heading can start in a grid and continue in the body.
         if (
             not label
@@ -150,7 +166,9 @@ class Outline:
                 parent = label.rpartition(".")[0]
                 if label.endswith(".0") and label.count(".") == 1:
                     parent = ""
-                title = r["text"] if kind == "章节" else first if in_table else label
+                title = first if in_table else label
+                if kind == "章节":
+                    title = heading_title or r["text"]
                 self.path = [*self.headings.get(parent, []), title]
                 self.headings[label] = self.path
                 if label.endswith(".0") and label.count(".") == 1:
@@ -162,3 +180,71 @@ class Outline:
                 )
             path = self.path
         r.update(section_path=path, section=" / ".join(path))
+
+
+_TERM_CODE = re.compile(
+    r"(?P<code>[A-Z][A-Za-z0-9_/-]{1,19})\s*[(（][A-Za-z][A-Za-z \-/,.'’]{2,120}[)）]"
+)
+
+
+def _plain_term_part(row):
+    return (
+        row["kind"] == "正文"
+        and not row.get("label")
+        and not row.get("review_reason")
+        and not row.get("table")
+    )
+
+
+def _beside(first, second, *, max_indent):
+    if first.get("page") != second.get("page"):
+        return False
+    a = first.get("display_box") or first["box"]
+    b = second.get("display_box") or second["box"]
+    return -5 <= b[0] - a[0] <= max_indent and -2 <= b[1] - a[3] <= 15
+
+
+def glossary_heading(rows, index, outline):
+    """Confirm a separately printed glossary number using its following text.
+
+    The containing section is required. A value with a unit, ordinary list
+    number, or isolated abbreviation without a definition cannot open a branch.
+    """
+    row = rows[index]
+    if not _plain_term_part(row) or index + 1 >= len(rows):
+        return None
+    number = re.fullmatch(r"(\d{1,3})\.\d{1,3}", row["text"].strip())
+    if not number:
+        return None
+    parent = outline.headings.get(number[1])
+    if (
+        not parent
+        or outline.path[: len(parent)] != parent
+        or not re.search(r"术语|terms and definitions", parent[-1], re.I)
+    ):
+        return None
+    term = rows[index + 1]
+    if not _plain_term_part(term) or not _beside(row, term, max_indent=32):
+        return None
+    title, _, definition = term["text"].strip().partition("\n")
+    if (
+        definition.strip()
+        and re.search(r"[\u3400-\u9fff]", title)
+        and re.search(r"[a-zA-Z]{2,}", title)
+    ):
+        return number[0]
+    # An acronym with its expansion may be a complete line in bold, with a
+    # separately indented definition underneath. Never guess missing letters.
+    name = _TERM_CODE.fullmatch(title.strip())
+    if not name:
+        return None
+    if not definition.strip() and index + 2 < len(rows):
+        body = rows[index + 2]
+        if not _plain_term_part(body) or not _beside(term, body, max_indent=5):
+            return None
+        definition = body["text"]
+    if not re.search(r"[\u3400-\u9fff]{2,}", definition) or OBLIGATION.search(
+        definition
+    ):
+        return None
+    return f"{number[0]} {name['code']}"

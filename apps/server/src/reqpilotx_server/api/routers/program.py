@@ -15,11 +15,22 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from reqpilotx.application.extraction.program_items import compile_program, read
+from reqpilotx.application.extraction.program_geometry import display_regions, text_line_boxes
+from reqpilotx.application.extraction.program_items import (
+    VERSION,
+    compile_program,
+    read,
+)
+from reqpilotx.application.extraction.program_list_hierarchy import with_list_hierarchy
 from reqpilotx.application.extraction.program_ocr import render_annotations
 from reqpilotx.application.fast_source_capture import capture_fast_source
 from reqpilotx.services.program_matrix import write_matrix
 
+from reqpilotx_server.adapters.models.program_provider import (
+    with_recovery,
+    pair_installed,
+    PAIR_VERSION,
+)
 from reqpilotx_server.application.program_analysis import (
     ModelConfig,
     invoke,
@@ -32,7 +43,7 @@ _pdf_lock = Lock()
 _mutex = Lock()
 _active = set()
 _reviewing = set()
-_POLICY = "program-assessment/3"
+_POLICY = "program-assessment/5"
 
 
 class ReviewChange(BaseModel):
@@ -84,6 +95,44 @@ def bound_program(root, state):
     ):
         raise SourceChanged
     return doc
+
+
+def accuracy_for(root, doc):
+    """Load a local audit only when both the original and the entire extraction match."""
+    path = root.parent / "accuracy.json"
+    if not path.is_file():
+        return None
+    try:
+        candidates = read(path)["documents"]
+        for audit in candidates:
+            if (audit["sha256"], audit["pages"], audit["version"]) != (
+                doc["sha256"], doc["pages"], doc["version"]
+            ):
+                continue
+            canonical = json.dumps(
+                doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            )
+            if hashlib.sha256(canonical.encode()).hexdigest() != audit["snapshot"]:
+                continue
+            if audit.get("checked") is False or not isinstance(audit["summary"], dict):
+                return None
+            pages = {item["id"]: item["page"] for item in doc["items"]}
+            for check in audit["checks"]:
+                ids = check["source_ids"]
+                if (
+                    not isinstance(ids, list)
+                    or not set(ids) <= pages.keys()
+                    or not 1 <= check["page"] <= doc["pages"]
+                    or (ids and pages[ids[0]] != check["page"])
+                    or not isinstance(check["tags"], list)
+                    or not all(isinstance(tag, str) for tag in check["tags"])
+                ):
+                    return None
+            return audit
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        # A damaged or obsolete sidecar must not block access to the original.
+        return None
+    return None
 
 
 def bound_delivery(root, state, version, *, workbook=False):
@@ -257,6 +306,7 @@ def _run(root, model):
         results = {}
         reviews = {}
         if model:
+            model.bind_task(root.name)
             reviews = bound_delivery(root, state, state["version"]).get("reviews", {})
             entries = []
             for entry in state["knowledge"]:
@@ -273,6 +323,7 @@ def _run(root, model):
             meta = {
                 "policy": _POLICY,
                 "provider": model.provider,
+                "runtime": model.runtime,
                 "model": model.model,
                 "resource": model.resource,
                 "analysis_model": (model.analysis_model or model.model)
@@ -296,19 +347,29 @@ def _run(root, model):
                 previous = read(root / "categories.json")
                 if all(
                     previous["meta"].get(k) == meta[k]
-                    for k in ("policy", "provider", "model", "resource", "snapshot")
+                    for k in (
+                        "policy",
+                        "provider",
+                        "runtime",
+                        "model",
+                        "resource",
+                        "snapshot",
+                    )
                 ):
                     results = previous["results"]
 
             def checkpoint(data):
                 save(snapshot, data)
 
-            def progress(title, n):
+            def check_stop():
                 if (root / "stop").exists():
                     raise Stopped
+
+            def progress(title, n):
+                check_stop()
                 total = (
                     sum(1 for r in program["items"] if not r.get("continuation_of"))
-                    if title == "判断分类"
+                    if title.startswith("判断分类")
                     else sum(
                         v["category"] not in ("非需求", "待判定")
                         for v in results.values()
@@ -322,7 +383,15 @@ def _run(root, model):
                     message=f"{title} · {n}/{total}",
                 )
 
-            run_analysis(program, model, entries, results, checkpoint, progress)
+            run_analysis(
+                program,
+                model,
+                entries,
+                results,
+                checkpoint,
+                progress,
+                check_stop=check_stop,
+            )
         if (root / "stop").exists():
             raise Stopped
         update(root, message="写入并校验 Excel")
@@ -398,6 +467,10 @@ def build(storage):
             states.append(state)
         return states
 
+    @router.get("/model-runtime")
+    def model_runtime():
+        return {"pair": PAIR_VERSION if pair_installed() else None}
+
     @router.post("/test")
     def test(value: dict):
         model = config(value)
@@ -407,8 +480,11 @@ def build(storage):
                 if model.analysis_model and model.analysis_model != model.model
                 else [False]
             ):
-                reply = invoke(
-                    model, '请返回 {"ok":true}', {"check": "ReqPilotX"}, analysis
+                reply = with_recovery(
+                    lambda analysis=analysis: invoke(
+                        model, '请返回 {"ok":true}', {"check": "ReqPilotX"}, analysis
+                    ),
+                    delays=(2,),
                 )
                 if not isinstance(reply, dict) or reply.get("ok") is not True:
                     raise ValueError()
@@ -441,24 +517,61 @@ def build(storage):
                 if b"%PDF-" not in f.read(1024):
                     raise HTTPException(400, "PDF 格式无效。")
             refs = store_knowledge(knowledge, root)
-            with _mutex:
-                state = update(
-                    root,
-                    id=root.name,
-                    name=Path(pdf.filename).name,
-                    sha=file_hash(source),
-                    phase="queued",
-                    message="等待拆解",
-                    knowledge=refs,
-                    done=0,
-                    total=1,
-                )
-                _active.add(root)
+            return queue_extraction(
+                root, background, Path(pdf.filename).name, file_hash(source), refs
+            )
         except Exception:
             shutil.rmtree(root)
             raise
+
+    def queue_extraction(root, background, name, sha, refs):
+        with _mutex:
+            state = update(
+                root,
+                id=root.name,
+                name=name,
+                sha=sha,
+                phase="queued",
+                message="等待拆解",
+                knowledge=refs,
+                done=0,
+                total=1,
+            )
+            _active.add(root)
         background.add_task(_run, root, None)
         return state
+
+    @router.post("/tasks/{job}/reextract")
+    def reextract(job: str, background: BackgroundTasks):
+        """Start over from checked inputs. IDs, cached decisions and reviews belong to the old task."""
+        original = directory(job)
+        previous = read(original / "state.json")
+        if not previous.get("version"):
+            raise HTTPException(409, "请先完成原任务拆解。")
+        verified(original)
+        root = storage / uuid4().hex
+        root.mkdir(mode=0o700)
+        try:
+            refs = previous["knowledge"]
+            inputs = [("original.pdf", previous["sha"])]
+            for entry in refs:
+                name = entry["key"]
+                if not re.fullmatch(r"knowledge-\d+\.(pdf|docx|xlsx|md|txt)", name):
+                    raise HTTPException(409, "知识文件记录无效，请重新选择文件。")
+                inputs.append((name, entry["sha"]))
+            for name, sha in inputs:
+                source = original / name
+                if source.is_symlink() or not source.is_file():
+                    raise HTTPException(409, "原件或知识文件不可用，请重新选择文件。")
+                shutil.copyfile(source, root / name)
+                if file_hash(root / name) != sha:
+                    raise HTTPException(409, "原件或知识文件已改变，请重新选择文件。")
+            return queue_extraction(
+                root, background, previous["name"], previous["sha"], refs
+            )
+        except Exception:
+            shutil.rmtree(root)
+            raise
 
     @router.post("/tasks/{job}/knowledge")
     def new_knowledge(job: str, knowledge: Annotated[list[UploadFile], File()]):
@@ -588,13 +701,16 @@ def build(storage):
                     # display coordinates. Preserve the original unmarked pixels.
                     clip = ((rect * page.rotation_matrix) + (-3, -3, 3, 3)) & page.rect
                 else:
-                    page.draw_rect(
-                        rect,
-                        color=(0.01, 0.5, 0.4),
-                        width=1,
-                        fill=(0.1, 0.9, 0.65),
-                        fill_opacity=0.17,
-                    )
+                    for box in text_line_boxes(record) or (rect,):
+                        part = pymupdf.Rect(box) & rect
+                        if not part.is_empty:
+                            page.draw_rect(
+                                part,
+                                color=(0.01, 0.5, 0.4),
+                                width=1,
+                                fill=(0.1, 0.9, 0.65),
+                                fill_opacity=0.17,
+                            )
             scale = min(3.0 if crop else 2.5, 1850 / max(clip.width, clip.height))
             return Response(
                 page.get_pixmap(
@@ -695,11 +811,18 @@ def build(storage):
             ],
         }
 
-    def view(doc, delivery, version):
+    def view(root, doc, delivery, version):
+        import pymupdf
+
+        with _pdf_lock, pymupdf.open(root / "original.pdf") as pdf:
+            regions = display_regions(pdf, doc["items"])
         return {
+            "regions": regions,
+            "accuracy": accuracy_for(root, doc),
             "version": version,
             "extraction_version": doc["version"],
-            "items": doc["items"],
+            "outdated_extraction": doc["version"] != VERSION,
+            "items": with_list_hierarchy(doc["items"]),
             "excluded": doc.get("excluded", []),
             "warnings": doc["warnings"],
             "results": delivery["results"],
@@ -712,7 +835,7 @@ def build(storage):
         root = directory(job)
         v = revision(root, version)
         doc = verified(root)
-        return view(doc, checked_version(root, v), v)
+        return view(root, doc, checked_version(root, v), v)
 
     @router.post("/tasks/{job}/review")
     def review(job: str, change: ReviewChange):
@@ -747,7 +870,7 @@ def build(storage):
             version = change.version
             if after != before:
                 version = publish(root, state, doc, delivery)
-            return view(doc, delivery, version)
+            return view(root, doc, delivery, version)
         except SourceChanged:
             raise HTTPException(409, "原件或拆解版本已改变，请重新上传原件。") from None
         except (OSError, ValueError, zipfile.BadZipFile, RuntimeError):
